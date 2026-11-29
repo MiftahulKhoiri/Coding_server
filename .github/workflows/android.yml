@@ -16,6 +16,7 @@ on:
 
 permissions:
   contents: write
+  actions: write   # untuk menghapus artifact build lama
 
 concurrency:
   group: android-${{ github.ref }}
@@ -99,6 +100,7 @@ jobs:
         continue-on-error: true
         with:
           name: android-build
+          retention-days: 14
           path: |
             ${{ runner.temp }}/CodingServer.apk
             android/app/build/reports/tests/
@@ -116,3 +118,15 @@ jobs:
             --title "Coding Server Android (build #${{ github.run_number }})" \
             --notes "$NOTE" \
             --target "${{ github.sha }}" --latest=false
+
+      - name: Bersihkan artifact build lama (sisakan 3 terbaru)
+        if: always() && github.event_name != 'pull_request' && github.ref == 'refs/heads/main'
+        continue-on-error: true
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh api --paginate "repos/${{ github.repository }}/actions/artifacts?per_page=100" \
+            --jq '.artifacts[] | select(.expired == false and .name == "android-build") | [.created_at, .id] | @tsv' \
+            | sort -r | tail -n +4 | cut -f2 | while read -r id; do
+              echo "hapus artifact $id"; gh api -X DELETE "repos/${{ github.repository }}/actions/artifacts/$id" || true
+            done
