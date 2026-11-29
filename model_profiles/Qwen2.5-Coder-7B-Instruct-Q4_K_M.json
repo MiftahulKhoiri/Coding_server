@@ -1,0 +1,117 @@
+{
+  "model": "Qwen2.5-Coder-7B-Instruct-Q4_K_M",
+  "family": "qwen2.5-coder",
+  "thinking_supported": false,
+  "source": "kalibrasi",
+  "status": "ok",
+  "active": true,
+  "kegunaan": [
+    "chat_umum",
+    "penjelasan_coding",
+    "pelaksana_coding"
+  ],
+  "catatan": "Kalibrasi 29 Nov 2026: kualitas = varian B (Seimbang (suhu 0,5), skor 63.3, 73 dtk/kasus); cepat = varian B (Seimbang (suhu 0,5), skor 63.3, 73 dtk/kasus).",
+  "prompt_tambahan": "",
+  "preset": {
+    "kualitas": {
+      "temperature": 0.5,
+      "top_p": 0.8,
+      "top_k": 20,
+      "min_p": null,
+      "presence_penalty": null,
+      "repeat_penalty": 1.05,
+      "thinking": null,
+      "max_tokens": 2048
+    },
+    "cepat": {
+      "temperature": 0.5,
+      "top_p": 0.8,
+      "top_k": 20,
+      "min_p": null,
+      "presence_penalty": null,
+      "repeat_penalty": 1.05,
+      "thinking": null,
+      "max_tokens": 2048
+    }
+  },
+  "kalibrasi": {
+    "tanggal": 1795973944.735599,
+    "run_id": "22d0904b95c2",
+    "pilihan": {
+      "kualitas": "B",
+      "cepat": "B"
+    },
+    "varian": [
+      {
+        "key": "A",
+        "label": "Resmi",
+        "params": {
+          "temperature": 0.7,
+          "top_p": 0.8,
+          "top_k": 20,
+          "min_p": null,
+          "presence_penalty": null,
+          "repeat_penalty": 1.05,
+          "thinking": null,
+          "max_tokens": 2048
+        },
+        "score": 63.3,
+        "avg_seconds": 95.1,
+        "format_ok": 6,
+        "total": 6,
+        "passed": 3,
+        "avg_tps": 2.02,
+        "thinking_tokens": 0
+      },
+      {
+        "key": "B",
+        "label": "Seimbang (suhu 0,5)",
+        "params": {
+          "temperature": 0.5,
+          "top_p": 0.8,
+          "top_k": 20,
+          "min_p": null,
+          "presence_penalty": null,
+          "repeat_penalty": 1.05,
+          "thinking": null,
+          "max_tokens": 2048
+        },
+        "score": 63.3,
+        "avg_seconds": 73.9,
+        "format_ok": 6,
+        "total": 6,
+        "passed": 3,
+        "avg_tps": 2.01,
+        "thinking_tokens": 0
+      },
+      {
+        "key": "C",
+        "label": "Suhu rendah (0,2)",
+        "params": {
+          "temperature": 0.2,
+          "top_p": 0.8,
+          "top_k": 20,
+          "min_p": null,
+          "presence_penalty": null,
+          "repeat_penalty": 1.05,
+          "thinking": null,
+          "max_tokens": 2048
+        },
+        "score": 47.5,
+        "avg_seconds": 74.1,
+        "format_ok": 6,
+        "total": 6,
+        "passed": 2,
+        "avg_tps": 2.01,
+        "thinking_tokens": 0
+      }
+    ],
+    "saran": []
+  },
+  "updated_at": 1795973944.7356813,
+  "kegunaan_label": [
+    "Chat umum",
+    "Penjelasan kode / tanya-jawab teknis",
+    "Pelaksana coding (edit file, build, test)"
+  ]
+}
