@@ -33,8 +33,6 @@ import id.codingserver.android.ui.theme.AppFonts
 import id.codingserver.android.ui.theme.AppTextScales
 import id.codingserver.android.ui.theme.appFontFamily
 import id.codingserver.android.ui.common.TitleWithInfo
-import id.codingserver.android.ui.editor.EditorPresetRow
-import id.codingserver.android.ui.terminal.TERMINAL_THEMES
 
 /** Pengaturan → Font: jenis & ukuran huruf tampilan aplikasi (editor & terminal diatur di layarnya masing-masing). */
 @OptIn(ExperimentalLayoutApi::class)
@@ -66,41 +64,9 @@ fun FontSettingsCard(vm: AppViewModel) {
     }
 }
 
-/** Pengaturan → Warna: tema aplikasi, warna Code Editor, tema Terminal. */
-@OptIn(ExperimentalLayoutApi::class)
+/** Pengaturan → Warna: hanya warna tampilan aplikasi. Warna editor ada di Code Editor → ⋮ → Pengaturan editor,
+ *  tema terminal di Terminal → ⚙. */
 @Composable
 fun ColorSettingsCards(vm: AppViewModel) {
     ThemeSettingsCard(vm)
-    val ed by vm.editorPrefs.collectAsState()
-    val term by vm.terminalPrefs.collectAsState()
-    Card(Modifier.fillMaxWidth()) {
-        Column(Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-            TitleWithInfo("Warna Code Editor", "Preset mengatur warna teks & latar editor sekaligus mode gelap/terang. " +
-                "Warna HEX sendiri bisa diatur di Code Editor → ⋮ → Pengaturan warna editor.")
-            Row(verticalAlignment = Alignment.CenterVertically) {
-                Text("Editor gelap", Modifier.weight(1f)); Switch(ed.darkTheme, { vm.setEditorPrefs(ed.copy(darkTheme = it)) })
-            }
-            EditorPresetRow { p -> vm.setEditorPrefs(ed.copy(textColor = p.text, backgroundColor = p.background, darkTheme = p.dark)) }
-            if (ed.textColor.isNotBlank() || ed.backgroundColor.isNotBlank()) TextButton(onClick = {
-                vm.setEditorPrefs(ed.copy(textColor = "", backgroundColor = ""))
-            }) { Text("Kembalikan warna otomatis") }
-        }
-    }
-    Card(Modifier.fillMaxWidth()) {
-        Column(Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-            Text("Tema Terminal", style = MaterialTheme.typography.titleMedium)
-            FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                TERMINAL_THEMES.forEach { t ->
-                    val sel = term.theme == t.key
-                    Column(Modifier.background(t.bg, RoundedCornerShape(8.dp))
-                            .border(if (sel) 3.dp else 1.dp, if (sel) MaterialTheme.colorScheme.primary else Color.Gray,
-                                    RoundedCornerShape(8.dp))
-                            .clickable { vm.setTerminalPrefs(term.copy(theme = t.key)) }.padding(horizontal = 10.dp, vertical = 6.dp)) {
-                        Text("$ ls", color = t.fg, fontFamily = FontFamily.Monospace)
-                        Text(t.label, color = t.accent, style = MaterialTheme.typography.labelSmall)
-                    }
-                }
-            }
-        }
-    }
 }

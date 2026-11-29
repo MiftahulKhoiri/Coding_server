@@ -20,7 +20,7 @@ import androidx.compose.ui.unit.dp
 import id.codingserver.android.ui.AppViewModel
 import id.codingserver.android.ui.common.InfoButton
 
-/** Pengaturan perilaku Code Editor (font & warna ada di Pengaturan → Font / Warna). */
+/** Semua pengaturan Code Editor: huruf, perilaku, dan warna (preset gelap/terang). */
 @Composable
 fun EditorSettingsDialog(vm: AppViewModel, onDismiss: () -> Unit) {
     val prefs by vm.editorPrefs.collectAsState()
@@ -56,7 +56,14 @@ fun EditorSettingsDialog(vm: AppViewModel, onDismiss: () -> Unit) {
                 Toggle("Word wrap", prefs.wordWrap) { vm.setEditorPrefs(prefs.copy(wordWrap = it)) }
                 Text("Lebar tab: ${prefs.tabSize}", style = MaterialTheme.typography.bodyMedium)
                 Slider(prefs.tabSize.toFloat(), { vm.setEditorPrefs(prefs.copy(tabSize = it.toInt())) }, valueRange = 2f..8f, steps = 5)
-                Text("Warna editor: Pengaturan → Warna, atau ⋮ → Pengaturan warna editor.",
+                androidx.compose.material3.HorizontalDivider()
+                Text("Warna", style = MaterialTheme.typography.titleSmall)
+                Toggle("Editor gelap", prefs.darkTheme) { vm.setEditorPrefs(prefs.copy(darkTheme = it)) }
+                EditorPresetRow { p -> vm.setEditorPrefs(prefs.copy(textColor = p.text, backgroundColor = p.background, darkTheme = p.dark)) }
+                if (prefs.textColor.isNotBlank() || prefs.backgroundColor.isNotBlank()) TextButton(onClick = {
+                    vm.setEditorPrefs(prefs.copy(textColor = "", backgroundColor = ""))
+                }) { Text("Kembalikan warna otomatis") }
+                Text("Warna HEX sendiri: ⋮ → Pengaturan warna editor.",
                      style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
             }
         },

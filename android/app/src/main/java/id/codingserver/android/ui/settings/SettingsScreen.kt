@@ -44,7 +44,7 @@ import java.io.File
 
 /**
  * Pengaturan aplikasi — hanya: 1. Profil, 2. Manajer akun, 3. Pembaruan aplikasi, 4. Font, 5. Warna.
- * Pengaturan lain ada di tempatnya: perilaku editor di Code Editor → ⋮ → Pengaturan editor, tampilan terminal di
+ * Pengaturan lain ada di tempatnya: huruf, perilaku & warna editor di Code Editor → ⋮ → Pengaturan editor, tampilan terminal di
  * Terminal → ⚙, semua tentang AI di Model AI, backup server di Server Monitor.
  */
 @Composable
@@ -60,7 +60,8 @@ fun SettingsScreen(vm: AppViewModel, onServers: () -> Unit) {
         FontSettingsCard(vm)
         SectionHeader("5 · Warna")
         ColorSettingsCards(vm)
-        Text("Pengaturan lain ada di tempatnya: Code Editor → ⋮ → Pengaturan editor · Terminal → ⚙ · " +
+        Text("Pengaturan lain ada di tempatnya: Code Editor → ⋮ → Pengaturan editor (huruf, perilaku, warna) · " +
+             "Terminal → ⚙ (huruf, tema, kursor) · " +
              "AI Pengaturan (semua tentang AI) · Server Monitor → Backup.",
              style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant,
              modifier = Modifier.padding(4.dp))

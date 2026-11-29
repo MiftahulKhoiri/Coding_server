@@ -1,5 +1,12 @@
 # Changelog
 
+## 1.7.4 — 2026-11-29
+### Diubah
+- **Warna Code Editor** (Editor gelap, preset One Dark/Dracula/…/Kertas, kembalikan warna otomatis) pindah dari
+  Pengaturan → Warna ke **Code Editor → ⋮ → Pengaturan editor**.
+- Kartu **Tema Terminal** dihapus dari Pengaturan → Warna (sudah ada di **Terminal → ⚙**).
+- Pengaturan → Warna kini hanya berisi warna tampilan aplikasi.
+
 ## 1.7.3 — 2026-11-29
 ### Ditambah
 - **Ikon Git di Project Explorer** (⟳) — muncul **hanya** untuk proyek repo Git yang remote `origin`-nya ke GitHub

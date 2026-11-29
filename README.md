@@ -8,7 +8,7 @@ menguji, dan memperbaiki kode dari HP. Kodenya tersimpan dan dijalankan di Pi, d
 
 | | |
 |---|---|
-| Versi server | **1.7.3** (FastAPI, Python 3) |
+| Versi server | **1.7.4** (FastAPI, Python 3) |
 | Aplikasi | Android 8.0+ (Kotlin + Jetpack Compose), dibangun otomatis oleh GitHub Actions |
 | Platform uji | Raspberry Pi 5 16 GB · Debian 13 (trixie) aarch64 · kernel 6.x · NVMe |
 | Port bawaan | `8800` · API `/api/v1` · dokumentasi interaktif `/docs` |
@@ -257,8 +257,8 @@ kerja harian dan `admin` hanya untuk pemulihan.
 | Git | proyek hasil clone GitHub: ikon **⟳ Git** di toolbar Explorer → **Simpan & Push** (commit + push sekali ketuk), Pull, Diff, Riwayat. Menu Git lengkap untuk branch/remote. Token: tautkan GitHub (izinkan push) atau tombol "Token Git" |
 | Database | menu Database → pilih/buat DB → query |
 | Uji API | menu HTTP Client |
-| Ubah tampilan | Pengaturan → **Warna** (tema aplikasi, warna editor, tema terminal) · **Font** (huruf & ukuran teks tampilan aplikasi) |
-| Atur editor | Code Editor → ⋮ → **Pengaturan editor** (jenis & ukuran huruf, LSP, ketuk = keyboard, tombol ekstra, simpan otomatis, word wrap, tab) |
+| Ubah tampilan | Pengaturan → **Warna** (tema aplikasi) · **Font** (huruf & ukuran teks tampilan aplikasi) |
+| Atur editor | Code Editor → ⋮ → **Pengaturan editor** (jenis & ukuran huruf, LSP, ketuk = keyboard, tombol ekstra, simpan otomatis, word wrap, tab, **warna**: editor gelap & preset) · Terminal → ⚙ (huruf, tema, kursor) |
 | Atur terminal | Terminal → ⚙ (jenis & ukuran huruf, tema, kursor, tombol) |
 | Foto & latar profil | Pengaturan → Profil → **Ubah profil** (foto, latar di belakang foto); ketuk foto = tampilan penuh |
 | Backup | Server Monitor → Backup server (admin utama) |
