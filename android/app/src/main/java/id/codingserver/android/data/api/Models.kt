@@ -204,7 +204,11 @@ import kotlinx.serialization.json.JsonElement
 // ---------- git ----------
 @Serializable data class GitProject(val project_id: String)
 @Serializable data class GitFile(val index: String = " ", val worktree: String = " ", val path: String)
-@Serializable data class GitStatus(val branch: String = "", val files: List<GitFile> = emptyList(), val clean: Boolean = true)
+@Serializable data class GitStatus(
+    val branch: String = "", val files: List<GitFile> = emptyList(), val clean: Boolean = true,
+    val branch_name: String = "", val upstream: String? = null, val ahead: Int = 0, val behind: Int = 0,
+    val remote_url: String = "", val remote_host: String = "", val github: Boolean = false,
+)
 @Serializable data class GitResult(val exit_code: Int? = null, val stdout: String = "", val stderr: String = "", val ok: Boolean = false)
 @Serializable data class GitCommit(val project_id: String, val message: String, val add_all: Boolean = true)
 @Serializable data class Commit(val hash: String, val author: String = "", val email: String = "", val date: String = "", val message: String = "")

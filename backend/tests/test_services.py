@@ -192,6 +192,20 @@ def test_git_head_file(client, auth, project):
     assert r["tracked"] is False and r["repo"] is True
 
 
+def test_git_status_remote_info(client, auth, project):
+    """Status Git menyertakan info remote (tanpa kredensial) supaya Explorer tahu proyek hasil clone GitHub."""
+    client.post("/api/v1/git/init", json={"project_id": project}, headers=auth)
+    st = client.get("/api/v1/git/status", params={"project_id": project}, headers=auth).json()
+    assert st["github"] is False and st["remote_url"] == "" and st["ahead"] == 0
+    client.post("/api/v1/git/remote", json={"project_id": project, "name": "origin",
+                                            "url": "https://github.com/a/b.git"}, headers=auth)
+    st = client.get("/api/v1/git/status", params={"project_id": project}, headers=auth).json()
+    assert st["github"] is True and st["remote_host"] == "github.com"
+    assert st["remote_url"] == "https://github.com/a/b.git"
+    from backend.services.git_service import GitService
+    assert GitService._strip_userinfo("https://u:rahasia@github.com/a/b.git") == "https://github.com/a/b.git"
+
+
 def test_terminal_cwd_pip_venv_and_deps(client, auth, token, project):
     """Terminal bisa dibuka di subfolder; pip otomatis memakai .venv proyek; `deps` memasang dependensi;
     file rc terminal tidak bisa diubah dari dalam sandbox (dipakai semua pengguna)."""

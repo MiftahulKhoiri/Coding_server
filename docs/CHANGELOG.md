@@ -1,5 +1,15 @@
 # Changelog
 
+## 1.7.3 — 2026-11-29
+### Ditambah
+- **Ikon Git di Project Explorer** (⟳) — muncul **hanya** untuk proyek repo Git yang remote `origin`-nya ke GitHub
+  (hasil clone); proyek lokal biasa tidak menampilkannya. Badge = jumlah file berubah + commit belum di-push.
+- Panel Git cepat: **Simpan & Push ke GitHub** (commit semua + push sekali ketuk, pesan commit boleh kosong →
+  otomatis "Update dari Coding Server <tanggal>"), Pull, Commit saja, Push saja, Diff, Riwayat, pintasan ke Git lengkap.
+  Memperingatkan file editor yang belum disimpan dan memberi petunjuk bila GitHub menolak login.
+- `GET /git/status` kini juga mengirim `branch_name`, `upstream`, `ahead`, `behind`, `remote_url` (tanpa kredensial),
+  `remote_host`, `github`.
+
 ## 1.7.2 — 2026-11-29
 ### Diubah
 - Menu **"Model AI" → "AI Pengaturan"**, urutan: AI Chat · AI Agent · AI Pengaturan (ikon tetap).

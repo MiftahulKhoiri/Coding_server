@@ -131,7 +131,23 @@ class GitService:
         lines = r["stdout"].splitlines()
         branch = lines[0][3:] if lines and lines[0].startswith("##") else ""
         files = [{"index": l[0], "worktree": l[1], "path": l[3:]} for l in lines[1:] if len(l) > 3]
-        return {"branch": branch, "files": files, "clean": not files}
+        # "## main...origin/main [ahead 1, behind 2]" -> nama branch, upstream, ahead/behind
+        m = re.match(r"^(.*?)(?:\.\.\.(\S+))?(?: \[(.*)\])?$", branch)
+        name, upstream, track = (m.group(1), m.group(2), m.group(3) or "") if m else (branch, None, "")
+        ahead = int(a.group(1)) if (a := re.search(r"ahead (\d+)", track)) else 0
+        behind = int(b.group(1)) if (b := re.search(r"behind (\d+)", track)) else 0
+        rr = await self._git(repo, ["remote", "get-url", "origin"], user=user)
+        remote_url = self._strip_userinfo(rr["stdout"].strip()) if rr["ok"] else ""
+        host = (urlparse(remote_url).hostname or "") if "://" in remote_url else \
+            (remote_url.split("@", 1)[-1].split(":", 1)[0] if remote_url else "")
+        return {"branch": branch, "files": files, "clean": not files, "branch_name": name, "upstream": upstream,
+                "ahead": ahead, "behind": behind, "remote_url": remote_url, "remote_host": host.lower(),
+                "github": host.lower() == "github.com"}
+
+    @staticmethod
+    def _strip_userinfo(url: str) -> str:
+        """Buang user:token@ dari URL https supaya kredensial tidak terkirim ke klien."""
+        return re.sub(r"^(https?://)[^/@]+@", r"\1", url)
 
     async def add(self, repo: Path, user: dict, paths: list[str]) -> dict:
         self._ensure_repo(repo)

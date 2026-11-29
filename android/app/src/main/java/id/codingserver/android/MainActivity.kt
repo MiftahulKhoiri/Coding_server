@@ -399,7 +399,7 @@ private fun NavGraph(nav: NavHostController, vm: AppViewModel, editor: EditorCon
             }, onOpenTerminal = { path ->
                 vm.openTerminalAt(path)
                 nav.navigate("terminal") { launchSingleTop = true }
-            })
+            }, onOpenGit = { nav.navigate("git") { launchSingleTop = true } })
         }
         composable("editor") { EditorScreen(vm, editor, onMenu) { nav.navigate("output") { launchSingleTop = true } } }
         composable("terminal") { TerminalScreen(vm, terminal, onMenu) }

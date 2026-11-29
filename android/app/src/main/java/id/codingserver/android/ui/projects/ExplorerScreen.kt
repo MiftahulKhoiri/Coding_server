@@ -22,6 +22,9 @@ import androidx.compose.material.icons.filled.MoreVert
 import androidx.compose.material.icons.automirrored.filled.NoteAdd
 import androidx.compose.material.icons.filled.Refresh
 import androidx.compose.material.icons.filled.Search
+import androidx.compose.material.icons.filled.Sync
+import androidx.compose.material3.Badge
+import androidx.compose.material3.BadgedBox
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.HorizontalDivider
@@ -51,6 +54,7 @@ import id.codingserver.android.data.api.FileCreate
 import id.codingserver.android.data.api.FileEntry
 import id.codingserver.android.data.api.FileMove
 import id.codingserver.android.data.api.FileRename
+import id.codingserver.android.data.api.GitStatus
 import id.codingserver.android.data.api.apiCall
 import id.codingserver.android.ui.AppViewModel
 import id.codingserver.android.ui.common.ConfirmDialog
@@ -75,7 +79,8 @@ private fun join(parent: String, name: String) = if (parent.isEmpty()) name else
 @OptIn(ExperimentalFoundationApi::class)
 @Composable
 fun ExplorerScreen(vm: AppViewModel, onOpenFile: (FileEntry) -> Unit, onRun: (FileEntry) -> Unit,
-                   onInstall: (List<String>) -> Unit = {}, onOpenTerminal: (String) -> Unit = {}) {
+                   onInstall: (List<String>) -> Unit = {}, onOpenTerminal: (String) -> Unit = {},
+                   onOpenGit: () -> Unit = {}) {
     val client by vm.client.collectAsState()
     val project by vm.project.collectAsState()
     val me by vm.user.collectAsState()
@@ -90,6 +95,10 @@ fun ExplorerScreen(vm: AppViewModel, onOpenFile: (FileEntry) -> Unit, onRun: (Fi
     var query by remember { mutableStateOf("") }
     var searchContent by remember { mutableStateOf(false) }
     var results by remember { mutableStateOf<List<FileEntry>?>(null) }
+    // Info Git: hanya terisi bila proyek repo Git dengan remote origin ke GitHub (hasil clone).
+    var git by remember { mutableStateOf<GitStatus?>(null) }
+    var gitReload by remember { mutableStateOf(0) }
+    var gitSheet by remember { mutableStateOf(false) }
     val scope = rememberCoroutineScope()
     val p = project
     val c = client
@@ -104,7 +113,12 @@ fun ExplorerScreen(vm: AppViewModel, onOpenFile: (FileEntry) -> Unit, onRun: (Fi
             .onFailure { error = it.message }
     }
 
-    fun refreshAll() = scope.launch { expanded.toList().forEach { load(it) } }
+    fun refreshAll() = scope.launch { expanded.toList().forEach { load(it) }; gitReload++ }
+
+    LaunchedEffect(p.id, gitReload) {
+        // Gagal (bukan repo / tanpa remote) = ikon Git tidak ditampilkan; proyek lokal biasa tetap bersih.
+        git = apiCall { c.api.gitStatus(p.id) }.getOrNull()?.takeIf { it.github }
+    }
 
     LaunchedEffect(p.id) { children.clear(); expanded.clear(); expanded.add(""); load("") }
 
@@ -129,8 +143,16 @@ fun ExplorerScreen(vm: AppViewModel, onOpenFile: (FileEntry) -> Unit, onRun: (Fi
             IconButton(onClick = { searching = !searching; results = null }) { Icon(Icons.Default.Search, "Cari") }
             if ("execute" in perms) IconButton(onClick = { installDlg = true }) { Icon(Icons.Default.Download, "Instal dependensi") }
             if ("terminal" in perms) IconButton(onClick = { onOpenTerminal("") }) { Icon(Icons.Default.Terminal, "Buka proyek di terminal") }
+            git?.let { g ->
+                if (canWrite) IconButton(onClick = { gitSheet = true }) {
+                    BadgedBox(badge = { if (g.pending() > 0) Badge { Text("${g.pending()}") } }) {
+                        Icon(Icons.Default.Sync, "Git (pull/commit/push)")
+                    }
+                }
+            }
             IconButton(onClick = { refreshAll() }) { Icon(Icons.Default.Refresh, "Refresh") }
         }
+        if (gitSheet) GitQuickSheet(vm, c, p, onDismiss = { gitSheet = false }, onChanged = { refreshAll() }, onOpenFullGit = onOpenGit)
         if (installDlg) InstallDepsDialog(c, p.id, onInstall = onInstall, onDismiss = { installDlg = false })
         if (searching) {
             Row(Modifier.padding(horizontal = 8.dp), verticalAlignment = Alignment.CenterVertically) {
