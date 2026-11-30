@@ -9,7 +9,7 @@ from pathlib import Path
 
 import psutil
 
-from backend.config import VERSION, Settings
+from backend.config import VERSION, Settings, resource_profile_name
 
 
 def cpu_temperature() -> float | None:
@@ -63,6 +63,14 @@ class MonitorService:
             "uptime_seconds": int(time.time() - psutil.boot_time()),
             "server_uptime_seconds": int(time.time() - self.started_at),
             "workspace": str(self.s.workspace_dir),
+            "resource_profile": {
+                "name": resource_profile_name(self.s.total_memory_mb or None),
+                "memory_total_mb": self.s.total_memory_mb,
+                "max_concurrent_jobs": self.s.max_concurrent_jobs,
+                "memory_limit_mb": self.s.memory_limit_mb,
+                "min_free_memory_mb": self.s.min_free_memory_mb,
+                "max_terminal_sessions": self.s.max_terminal_sessions,
+            },
         }
 
     def resources(self) -> dict:

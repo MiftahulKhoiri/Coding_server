@@ -22,7 +22,7 @@ Pemakaian: ./scripts/uninstall.sh [opsi]
   --keep-data         Pertahankan data tanpa bertanya (kebalikan --purge)
   --no-final-backup   Jangan buat arsip backup akhir sebelum --purge menghapus data
   --backup-dir DIR    Lokasi arsip backup akhir (default: $HOME)
-  --remove-runtimes   Hapus juga .NET (~/.dotnet) & PHP statis (~/.local/opt/php) yang dipasang install_runtimes.sh
+  --remove-runtimes   Hapus juga runtime yang dipasang CODING_SERVER (.NET, PHP, Node.js, Go, JDK di ~/.local/opt & ~/.dotnet)
   --remove-repo       Hapus seluruh folder repo setelah selesai (otomatis --purge)
   -y, --yes           Jangan minta konfirmasi
   -n, --dry-run       Hanya tampilkan langkah, tidak menghapus apa pun
@@ -236,6 +236,13 @@ main() {
             SAFE_EXTRA=("$HOME/.local/opt/php"); safe_rm "$HOME/.local/opt/php"
             [ "$(readlink "$HOME/.local/bin/php" 2>/dev/null)" = "$HOME/.local/opt/php/php" ] && run rm -f "$HOME/.local/bin/php"
           else c_info "PHP dipertahankan"; fi ;;
+        node|go|jdk)
+          if confirm "Hapus runtime $rt di ~/.local/opt/$rt?"; then
+            SAFE_EXTRA=("$HOME/.local/opt/$rt"); safe_rm "$HOME/.local/opt/$rt"
+            for l in "$HOME"/.local/bin/*; do
+              case "$(readlink "$l" 2>/dev/null)" in "$HOME/.local/opt/$rt"/*) run rm -f "$l" ;; esac
+            done
+          else c_info "$rt dipertahankan"; fi ;;
       esac
     done
     SAFE_EXTRA=()

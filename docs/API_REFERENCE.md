@@ -18,6 +18,10 @@ Error: `{"error":{"code","message","details"}}`.
 | GET/POST/PATCH/DELETE | /auth/users[/{id}] | admin | kelola user & peran; admin utama dilindungi (403 `root_protected`); hanya admin utama yang boleh mengelola akun berperan admin; DELETE memindahkan proyek ke admin utama |
 | GET | /system/health | publik | status backend, sandbox, db |
 | GET | /system/info · /system/resources · /system/engines[?refresh=true] | login | data aktual Pi |
+| GET | /system/runtimes | login | bahasa: `installed`, `version`, `methods` (user/apt), `managed`, `warning` + `job` |
+| POST | /system/runtimes/install `{engine_ids:[...], method?:"user"\|"apt"}` | system | pasang di latar belakang (satu job) |
+| POST | /system/runtimes/{engine_id}/remove | system | hapus runtime yang dipasang CODING_SERVER |
+| GET | /system/runtimes/job | login | status + log job pemasangan terakhir |
 | GET | /system/processes · /system/audit | admin | proses teratas, audit log |
 | GET | /monitor/dashboard | login | ringkasan untuk Dashboard APK |
 | GET/POST | /projects | read / write | daftar / buat (`language` → template) |

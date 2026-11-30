@@ -1,5 +1,25 @@
 # Changelog
 
+## 1.8.0 — 2026-12-01
+### Ditambah
+- **Instal di mana saja**: batas sumber daya (job bersamaan, RAM per program, sisa RAM minimum, jumlah terminal)
+  dihitung otomatis dari RAM & CPU mesin. Diuji di Raspberry Pi 3 B+ 1 GB. Nilai di `coding_server.env` tetap
+  menimpa; `auto` atau kosong = otomatis. Profil tampil di Monitor.
+- **Mode instalasi permanen atau manual** (`install.sh` menanyakan; atau `--permanent` / `--manual`). Ganti kapan
+  saja dengan `scripts/autostart.sh on|off|status`.
+- **Pilihan AI saat instalasi**: offline (llama-server lokal/LAN/Tailscale, mode router dideteksi otomatis) atau
+  online (OpenAI, OpenRouter, Groq, DeepSeek, Anthropic, Gemini, custom). Koneksi "Dari konfigurasi server"
+  mengikuti `CS_AI_*` setiap start (`CS_AI_KIND` baru: auto/openai/llama_router/anthropic/gemini).
+- **Bahasa pemrograman dipilih sendiri** — Monitor › Bahasa pemrograman: centang hijau = terpasang, centang bahasa
+  yang belum ada lalu Instal; log pemasangan tampil langsung; runtime yang dipasang dari aplikasi bisa dihapus.
+  Node.js LTS, Go, JDK 21, .NET 8, PHP 8.3 tanpa sudo (`~/.local/opt`); C/C++ via apt bila ada sudo.
+  API `/system/runtimes` (+ `/install`, `/{id}/remove`, `/job`); CLI `python -m backend.services.runtime_service`.
+- `scripts/envset.py`: ubah kunci `coding_server.env` dengan aman (dipakai installer).
+
+### Diubah
+- `install_runtimes.sh` kini hanya memasang alat editor (LSP & formatter); .NET & PHP tidak lagi dipasang otomatis.
+- `uninstall.sh --remove-runtimes` juga menghapus Node.js, Go, dan JDK yang dipasang CODING_SERVER.
+
 ## 1.7.4 — 2026-11-29
 ### Diubah
 - **Warna Code Editor** (Editor gelap, preset One Dark/Dracula/…/Kertas, kembalikan warna otomatis) pindah dari

@@ -28,6 +28,7 @@ from backend.services.http_service import HttpService
 from backend.services.monitor_service import MonitorService
 from backend.services.project_service import ProjectService
 from backend.services.terminal_service import TerminalService
+from backend.services.runtime_service import RuntimeService
 
 
 @dataclass
@@ -53,6 +54,7 @@ class Services:
     llama_ctx: "LlamaContextService"
     fmt: "FormatService"
     oauth: "OAuthService"
+    runtimes: RuntimeService
     login_limiter: RateLimiter
     api_limiter: RateLimiter
 
@@ -75,6 +77,7 @@ def build_services(settings: Settings, registry: EngineRegistry) -> Services:
         llama_ctx=None,  # diisi di bawah (butuh AIService)
         fmt=FormatService(settings),
         oauth=None,  # diisi di bawah
+        runtimes=RuntimeService(registry),
     )
     from backend.services.llama_context import LlamaContextService
 

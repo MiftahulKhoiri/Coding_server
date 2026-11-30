@@ -1,6 +1,6 @@
 # CODING_SERVER
 
-**Server pengembangan multi-bahasa untuk Raspberry Pi 5, dengan aplikasi Android sebagai remote IDE.**
+**Server pengembangan multi-bahasa untuk Raspberry Pi (3/4/5) dan Linux lain, dengan aplikasi Android sebagai remote IDE.**
 
 Raspberry Pi menjadi server dan mesin eksekusi: file, compiler, runtime, terminal, Git, database, dan AI.
 HP Android hanya antarmuka (editor, explorer, terminal, output, monitor, AI). Kamu bisa menulis, menjalankan,
@@ -8,9 +8,9 @@ menguji, dan memperbaiki kode dari HP. Kodenya tersimpan dan dijalankan di Pi, d
 
 | | |
 |---|---|
-| Versi server | **1.7.4** (FastAPI, Python 3) |
+| Versi server | **1.8.0** (FastAPI, Python 3) |
 | Aplikasi | Android 8.0+ (Kotlin + Jetpack Compose), dibangun otomatis oleh GitHub Actions |
-| Platform uji | Raspberry Pi 5 16 GB · Debian 13 (trixie) aarch64 · kernel 6.x · NVMe |
+| Platform uji | Raspberry Pi 5 16 GB · Raspberry Pi 3 B+ 1 GB · Debian 13 (trixie) aarch64 |
 | Port bawaan | `8800` · API `/api/v1` · dokumentasi interaktif `/docs` |
 | Lisensi | lihat [LICENSE](LICENSE) |
 
@@ -132,17 +132,26 @@ kosong, tanpa jaringan, dan hanya folder proyek yang bisa ditulis. Output dikiri
 ---
 
 ## Persyaratan
-**Server (Raspberry Pi 5 atau Linux ARM64/x86_64 lain)**
-- Raspberry Pi OS / Debian 12–13, Python ≥ 3.10, RAM ≥ 4 GB (16 GB disarankan bila memakai model AI lokal).
-- Paket wajib: `git bubblewrap curl python3-venv`.
-- Compiler sesuai kebutuhan: `gcc g++ make cmake ninja-build default-jdk golang nodejs npm sqlite3 php-cli`.
-- .NET SDK 8, PHP, language server (clangd, pyright, typescript-language-server, gopls, intelephense, HTML/CSS/JSON,
-  bash-language-server) dan formatter (clang-format, ruff, prettier) dipasang otomatis tanpa sudo oleh
-  `scripts/install_runtimes.sh` bila belum ada (±350 MB di `.lsp/`; gopls dikompilasi ±5 menit di Pi).
-- Opsional: [llama.cpp](https://github.com/ggml-org/llama.cpp) `llama-server` + model `.gguf` untuk AI lokal.
+**Server: Linux apa saja (Raspberry Pi 3/4/5, PC, VPS; ARM64 atau x86_64)**
+- Debian/Ubuntu/Raspberry Pi OS, Python ≥ 3.10. Batas sumber daya **menyesuaikan RAM & CPU otomatis**:
+
+  | RAM | Job bersamaan | Batas RAM per program | Terminal | Contoh |
+  |---|---|---|---|---|
+  | < 2 GB | 1 | 25% RAM (Pi 3: ±238 MB) | 2 | Pi 3 B+ (diuji) |
+  | 2–8 GB | 2 | 1024 MB | 4 | Pi 4/5 4–8 GB |
+  | ≥ 8 GB | 2–4 | 1024 MB | 6 | Pi 5 16 GB, PC |
+
+  Nilai bisa ditimpa di `coding_server.env` (`CS_MAX_CONCURRENT_JOBS`, `CS_MEMORY_LIMIT_MB`, ...).
+- Paket wajib: `git bubblewrap curl python3-venv` (installer menawarkan memasangnya bila ada sudo).
+- Bahasa pemrograman **dipilih sendiri**: dari aplikasi (Monitor › Bahasa pemrograman) atau saat instalasi.
+  Node.js, Go, Java (JDK 21), .NET 8, dan PHP dipasang tanpa sudo ke `~/.local/opt` dan bisa dihapus lagi;
+  C/C++ lewat apt (`gcc g++ make cmake`).
+- AI opsional: **offline** (`llama-server` di mesin ini atau mesin lain di LAN/Tailscale) atau **online**
+  (OpenAI, OpenRouter, Groq, DeepSeek, Anthropic, Gemini, custom). Model lokal butuh RAM besar; di mesin kecil
+  arahkan ke llama-server di mesin lain atau pakai penyedia online.
 
 **HP**
-- Android 8.0 (API 26) atau lebih baru, di jaringan yang sama dengan Pi (atau lewat VPN seperti Tailscale/WireGuard).
+- Android 8.0 (API 26) atau lebih baru, di jaringan yang sama dengan server (atau lewat VPN seperti Tailscale/WireGuard).
 
 ---
 
@@ -151,22 +160,34 @@ kosong, tanpa jaringan, dan hanya folder proyek yang bisa ditulis. Output dikiri
 sudo apt install -y git bubblewrap curl python3-venv     # minimal
 git clone https://github.com/MiftahulKhoiri/Coding_server.git ~/Coding_server
 cd ~/Coding_server
-./scripts/install.sh
+./scripts/install.sh            # interaktif: tanya mode, AI, dan bahasa
 ```
 Installer akan:
-1. Memeriksa OS, arsitektur, Python, dan paket.
-2. Membuat virtualenv `.venv` dan memasang dependensi Python.
-3. Memasang runtime opsional, lalu menguji setiap engine.
-4. Membuat `deployment/configuration/coding_server.env` dari contoh.
-5. Memasang autostart dengan mode terbaik yang tersedia:
-   - `sudo` tanpa password → systemd **system** service;
-   - *linger* aktif → systemd **user** service (tanpa sudo). Mode ini yang dipakai di Pi 5;
-   - selain itu → cron `@reboot` + supervisor dengan restart otomatis.
-6. Menjalankan server dan health check, lalu menampilkan **sandi admin utama**.
+1. Memeriksa OS, arsitektur, RAM/CPU (menampilkan profil sumber daya otomatis), Python, dan paket.
+2. Membuat virtualenv `.venv`, memasang dependensi Python, dan `deployment/configuration/coding_server.env`.
+3. Menanyakan **mode instalasi**:
+   - **Permanen**: server jalan sendiri setiap boot dan restart otomatis bila crash
+     (systemd bila ada sudo → systemd `--user` bila *linger* aktif → cron `@reboot`);
+   - **Manual**: server hanya jalan bila kamu menjalankan `./scripts/start.sh`.
+4. Menanyakan **AI**: offline (URL llama-server; mode router dideteksi otomatis), online (penyedia + API key),
+   atau nanti dari aplikasi.
+5. Menanyakan **bahasa** yang mau dipasang sekarang (boleh dikosongkan, pasang nanti dari aplikasi), lalu alat
+   editor opsional (LSP & formatter).
+6. Menguji setiap engine, menjalankan server, dan menampilkan **sandi admin utama**.
 
-Cek hasilnya:
+Tanpa pertanyaan (otomatis), contoh:
 ```bash
-./scripts/status.sh                       # status service + health
+./scripts/install.sh --permanent --ai online --ai-provider openrouter --ai-key sk-... --runtimes javascript,go -y
+./scripts/install.sh --manual --ai local --ai-url http://192.168.1.10:8080 --runtimes none -y
+./scripts/install.sh --help     # semua opsi
+```
+
+Sesudah instalasi:
+```bash
+./scripts/start.sh | stop.sh | status.sh  # jalankan / hentikan / status (mode manual maupun permanen)
+./scripts/autostart.sh on | off | status  # ganti mode permanen <-> manual kapan saja
+.venv/bin/python -m backend.services.runtime_service list            # bahasa terpasang / belum
+.venv/bin/python -m backend.services.runtime_service install go php  # pasang dari terminal
 curl http://127.0.0.1:8800/api/v1/system/health
 ```
 

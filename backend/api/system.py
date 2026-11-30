@@ -1,6 +1,7 @@
 import time
 
 from fastapi import APIRouter, Depends
+from pydantic import BaseModel, Field
 
 from backend.config import VERSION
 from backend.dependencies import Services, current_user, require, services
@@ -34,6 +35,33 @@ def resources(_: dict = Depends(current_user), svc: Services = Depends(services)
 @router.get("/engines", summary="Status setiap engine bahasa (diperiksa nyata)")
 def engines(refresh: bool = False, _: dict = Depends(current_user), svc: Services = Depends(services)):
     return {"engines": svc.registry.statuses(refresh=refresh)}
+
+
+class RuntimeInstall(BaseModel):
+    engine_ids: list[str] = Field(min_length=1, max_length=20)
+    method: str | None = Field(default=None, pattern="^(user|apt)$")
+
+
+@router.get("/runtimes", summary="Bahasa pemrograman: terpasang atau belum + cara pasang + job berjalan")
+def runtimes(_: dict = Depends(current_user), svc: Services = Depends(services)):
+    return svc.runtimes.list()
+
+
+@router.post("/runtimes/install", summary="Pasang bahasa yang dipilih (latar belakang, satu job sekaligus)")
+def runtimes_install(body: RuntimeInstall, user: dict = Depends(require("system")), svc: Services = Depends(services)):
+    svc.db.audit("runtime.install", user=user, target=",".join(body.engine_ids))
+    return svc.runtimes.start("install", body.engine_ids, body.method)
+
+
+@router.post("/runtimes/{engine_id}/remove", summary="Hapus runtime yang dipasang CODING_SERVER (cara user)")
+def runtimes_remove(engine_id: str, user: dict = Depends(require("system")), svc: Services = Depends(services)):
+    svc.db.audit("runtime.remove", user=user, target=engine_id)
+    return svc.runtimes.start("remove", [engine_id])
+
+
+@router.get("/runtimes/job", summary="Status & log job pemasangan terakhir")
+def runtimes_job(_: dict = Depends(current_user), svc: Services = Depends(services)):
+    return {"job": svc.runtimes.job_public()}
 
 
 @router.get("/processes")

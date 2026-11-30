@@ -13,6 +13,7 @@ venv/
 /backups/
 deployment/configuration/coding_server.env
 deployment/configuration/.installed_runtimes
+deployment/configuration/.install_mode
 *.partial
 
 # Node / editor build cache

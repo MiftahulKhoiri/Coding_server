@@ -44,6 +44,30 @@ PRESETS = [
 ]
 
 
+def env_connection_kind(base: str, kind: str = "auto") -> tuple[str, str]:
+    """(kind, location) untuk koneksi dari konfigurasi server. ``auto`` menebak dari URL."""
+    from ipaddress import ip_address, ip_network
+    from urllib.parse import urlparse
+
+    host = (urlparse(base).hostname or "").lower()
+    try:
+        ip = ip_address(host)
+        # 100.64.0.0/10 = CGNAT/Tailscale (mesin sendiri lewat VPN dianggap lokal)
+        local = ip.is_private or ip.is_loopback or ip.is_link_local or (
+            ip.version == 4 and ip in ip_network("100.64.0.0/10"))
+    except ValueError:
+        local = host == "localhost" or host.endswith((".local", ".lan", ".home", ".internal", ".ts.net")) or "." not in host
+    location = "local" if local else "online"
+    k = (kind or "auto").strip().lower()
+    if k in ("openai", "llama_router", "anthropic", "gemini"):
+        return k, location
+    if "anthropic.com" in host:
+        return "anthropic", location
+    if "generativelanguage.googleapis.com" in host:
+        return "gemini", location
+    return "openai", location
+
+
 def normalize_base(url: str) -> str:
     url = (url or "").strip().rstrip("/")
     for suffix in ("/v1/chat/completions", "/v1beta", "/v1"):

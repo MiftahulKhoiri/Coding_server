@@ -28,7 +28,7 @@ from backend.core.permissions import intersect_for_ai
 from backend.database.db import Database
 from backend.services.ai_edits import EDIT_PROTOCOL, Edit, EditError, apply_replace, looks_truncated, parse_edits, unified_diff
 from backend.services.ai_risk import HIGH, classify_change
-from backend.services.ai_providers import PRESETS, Provider, make_provider, normalize_base
+from backend.services.ai_providers import PRESETS, Provider, env_connection_kind, make_provider, normalize_base
 from backend.services.model_profiles import ModelProfiles
 from backend.services.file_service import FileService
 from backend.services.secret_store import SecretStore
@@ -87,19 +87,40 @@ class AIService:
 
     # ---------- pengaturan & koneksi ----------
     def _bootstrap(self) -> None:
-        if self.db.one("SELECT 1 AS x FROM ai_connections LIMIT 1"):
-            return
         now = time.time()
-        self.db.execute("INSERT INTO ai_connections(id, name, kind, location, base_url, api_key, created_at) "
-                        "VALUES(?,?,?,?,?,?,?)", ("llama-lokal", "llama-server lokal (Pi)", "llama_router", "local",
-                                                  "http://127.0.0.1:8080", "", now))
-        if self.s.ai_base_url:  # konfigurasi lama via env
+        if not self.db.one("SELECT 1 AS x FROM ai_connections LIMIT 1"):
             self.db.execute("INSERT INTO ai_connections(id, name, kind, location, base_url, api_key, created_at) "
-                            "VALUES(?,?,?,?,?,?,?)", ("env", "Dari konfigurasi server", "openai", "local",
-                                                      normalize_base(self.s.ai_base_url),
-                                                      self.secrets.encrypt(self.s.ai_api_key) if self.s.ai_api_key else "",
-                                                      now))
-            self.save_settings({"connection_id": "env", "model": self.s.ai_model or None})
+                            "VALUES(?,?,?,?,?,?,?)", ("llama-lokal", "llama-server lokal", "llama_router", "local",
+                                                      "http://127.0.0.1:8080", "", now))
+        if self.s.ai_base_url:  # koneksi dari konfigurasi server (install.sh / coding_server.env)
+            self._sync_env_connection(now)
+
+    def _sync_env_connection(self, now: float) -> None:
+        """Koneksi ``env`` mengikuti CS_AI_* setiap start (konfigurasi = sumber kebenaran untuk koneksi ini)."""
+        try:
+            base = normalize_base(self.s.ai_base_url)
+        except AppError as e:
+            log.warning("CS_AI_BASE_URL diabaikan: %s", e.message)
+            return
+        kind, location = env_connection_kind(base, self.s.ai_kind)
+        key = self.secrets.encrypt(self.s.ai_api_key) if self.s.ai_api_key else ""
+        name = "Dari konfigurasi server (" + ("online" if location == "online" else "lokal/LAN") + ")"
+        row = self.db.one("SELECT * FROM ai_connections WHERE id='env'")
+        if row is None:
+            self.db.execute("INSERT INTO ai_connections(id, name, kind, location, base_url, api_key, created_at) "
+                            "VALUES(?,?,?,?,?,?,?)", ("env", name, kind, location, base, key, now))
+        else:
+            changed = (row["base_url"], row["kind"], row["location"]) != (base, kind, location)
+            old_key = (self.secrets.decrypt(row["api_key"]) or "") if row["api_key"] else ""
+            if changed or old_key != self.s.ai_api_key:
+                self.db.execute("UPDATE ai_connections SET name=?, kind=?, location=?, base_url=?, api_key=? "
+                                "WHERE id='env'", (name, kind, location, base, key))
+            else:
+                return
+        cur = self.settings()
+        if cur.get("connection_id") in (None, "env", "llama-lokal") and not (
+                cur.get("connection_id") == "llama-lokal" and cur.get("model")):
+            self.save_settings({"connection_id": "env", "model": self.s.ai_model or cur.get("model")})
 
     def settings(self) -> dict:
         row = self.db.one("SELECT value FROM meta WHERE key='ai_settings'")

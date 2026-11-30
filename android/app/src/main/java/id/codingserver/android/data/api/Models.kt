@@ -67,6 +67,11 @@ import kotlinx.serialization.json.JsonElement
     val hostname: String = "", val board: String? = null, val os: String? = null, val kernel: String = "",
     val architecture: String = "", val cpu_count: Int = 0, val python: String = "", val server_version: String = "",
     val uptime_seconds: Long = 0, val server_uptime_seconds: Long = 0, val workspace: String = "",
+    val resource_profile: ResourceProfile? = null,
+)
+@Serializable data class ResourceProfile(
+    val name: String = "", val memory_total_mb: Int = 0, val max_concurrent_jobs: Int = 0, val memory_limit_mb: Int = 0,
+    val min_free_memory_mb: Int = 0, val max_terminal_sessions: Int = 0,
 )
 @Serializable data class CpuInfo(val percent: Double = 0.0, val per_cpu: List<Double> = emptyList(),
                                  val load_avg: List<Double> = emptyList(), val freq_mhz: Double? = null)
@@ -87,6 +92,27 @@ import kotlinx.serialization.json.JsonElement
     val run: Boolean = true, val status: String, val version: String? = null, val executable: String? = null,
 )
 @Serializable data class Engines(val engines: List<EngineStatus>)
+
+// ---------- bahasa pemrograman (runtime) ----------
+@Serializable data class RuntimeInfo(
+    val engine_id: String, val language: String, val installed: Boolean = false, val status: String = "",
+    val version: String? = null, val executable: String? = null, val builtin: Boolean = false,
+    val managed: Boolean = false, val methods: List<String> = emptyList(), val installable: Boolean = false,
+    val apt_packages: List<String> = emptyList(), val download_mb: Int? = null, val disk_mb: Int? = null,
+    val note: String = "", val warning: String? = null,
+)
+@Serializable data class RuntimeResult(val ok: Boolean = false, val method: String? = null, val error: String? = null)
+@Serializable data class RuntimeJob(
+    val id: String = "", val action: String = "install", val engine_ids: List<String> = emptyList(),
+    val status: String = "", val current: String? = null, val results: Map<String, RuntimeResult> = emptyMap(),
+    val log: List<String> = emptyList(), val started_at: Double = 0.0, val ended_at: Double? = null,
+) { val running: Boolean get() = status == "running" }
+@Serializable data class Runtimes(
+    val runtimes: List<RuntimeInfo> = emptyList(), val can_sudo: Boolean = false, val arch: String = "",
+    val memory_mb: Int = 0, val job: RuntimeJob? = null,
+)
+@Serializable data class RuntimeJobHolder(val job: RuntimeJob? = null)
+@Serializable data class RuntimeInstall(val engine_ids: List<String>, val method: String? = null)
 @Serializable data class RecentFile(val project_id: String, val path: String, val opened_at: Double = 0.0)
 @Serializable data class Dashboard(
     val info: SystemInfo = SystemInfo(), val resources: Resources = Resources(), val projects_count: Int = 0,

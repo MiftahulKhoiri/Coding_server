@@ -2,7 +2,6 @@ package id.codingserver.android.ui.monitor
 
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
@@ -10,19 +9,16 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.Card
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
-import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.unit.dp
-import id.codingserver.android.data.api.EngineStatus
 import id.codingserver.android.data.api.Processes
 import id.codingserver.android.data.api.Resources
 import id.codingserver.android.data.api.SystemInfo
@@ -32,8 +28,6 @@ import id.codingserver.android.ui.common.ErrorCard
 import id.codingserver.android.ui.common.UsageBar
 import id.codingserver.android.ui.common.formatBytes
 import id.codingserver.android.ui.common.formatDuration
-import id.codingserver.android.ui.theme.ErrRed
-import id.codingserver.android.ui.theme.OkGreen
 import kotlinx.coroutines.delay
 
 /** Server Monitor: CPU, RAM, disk, suhu, uptime, jaringan, proses, job, status compiler. */
@@ -43,10 +37,8 @@ fun MonitorScreen(vm: AppViewModel) {
     val user by vm.user.collectAsState()
     var info by remember { mutableStateOf<SystemInfo?>(null) }
     var res by remember { mutableStateOf<Resources?>(null) }
-    var engines by remember { mutableStateOf<List<EngineStatus>>(emptyList()) }
     var procs by remember { mutableStateOf<Processes?>(null) }
     var error by remember { mutableStateOf<String?>(null) }
-    var refreshEngines by remember { mutableIntStateOf(0) }
     val isAdmin = user?.permissions?.contains("system") == true
 
     LaunchedEffect(client) {
@@ -58,10 +50,6 @@ fun MonitorScreen(vm: AppViewModel) {
             delay(3000)
         }
     }
-    LaunchedEffect(client, refreshEngines) {
-        val c = client ?: return@LaunchedEffect
-        apiCall { c.api.engines(refreshEngines > 0) }.onSuccess { engines = it.engines }
-    }
 
     Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
         error?.let { ErrorCard(it) }
@@ -72,6 +60,10 @@ fun MonitorScreen(vm: AppViewModel) {
                     Text("${i.os ?: ""} · kernel ${i.kernel} · ${i.architecture} · ${i.cpu_count} core")
                     Text("CODING_SERVER v${i.server_version} · Python ${i.python} · backend jalan ${formatDuration(i.server_uptime_seconds)}",
                          style = MaterialTheme.typography.bodySmall)
+                    i.resource_profile?.let { p ->
+                        Text("Profil ${p.name}: ${p.max_concurrent_jobs} job · ${p.memory_limit_mb} MB/program · " +
+                             "${p.max_terminal_sessions} terminal", style = MaterialTheme.typography.bodySmall)
+                    }
                 }
             }
         }
@@ -89,16 +81,8 @@ fun MonitorScreen(vm: AppViewModel) {
                 }
             }
         }
-        Card(Modifier.fillMaxWidth()) {
-            Column(Modifier.padding(10.dp)) {
-                Row { Text("Compiler & runtime", style = MaterialTheme.typography.titleSmall, modifier = Modifier.weight(1f))
-                      OutlinedButton(onClick = { refreshEngines++ }) { Text("Periksa ulang") } }
-                engines.forEach { e ->
-                    Text("${e.language}: ${e.status}", color = if (e.status == "AVAILABLE") OkGreen else ErrRed)
-                    e.version?.let { Text("   $it", style = MaterialTheme.typography.bodySmall) }
-                }
-            }
-        }
+        // Bahasa pemrograman: tanda terpasang + pilih & instal (admin)
+        RuntimesCard(client, isAdmin)
         procs?.let { p ->
             Card(Modifier.fillMaxWidth()) {
                 Column(Modifier.padding(10.dp)) {
