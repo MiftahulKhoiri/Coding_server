@@ -405,6 +405,9 @@ def _install_ruby(log: Log) -> None:
         raise RuntimeError("Daftar rilis Ruby tidak terbaca")
     v, url = max(rows, key=lambda r: _vkey(r[0]))
     log(f"Ruby {v} (kompilasi dari sumber; di Pi 5 sekitar 5–15 menit)")
+    if not any(Path(d, "yaml.h").is_file() for d in ("/usr/include", "/usr/local/include")):
+        log("PERINGATAN: libyaml-dev belum terpasang -> Ruby tanpa modul 'yaml' (psych). "
+            "Pasang dulu: sudo apt install libyaml-dev, lalu instal ulang Ruby.")
     src = _source_tree("ruby", url, log)
     target = USER_DIRS["ruby"]
     old = target.with_name(target.name + ".old")
