@@ -131,4 +131,5 @@ fun formatDuration(seconds: Long): String {
 fun formatTime(epochSeconds: Double): String =
     if (epochSeconds <= 0) "-" else SimpleDateFormat("dd MMM HH:mm", Locale("id")).format(Date((epochSeconds * 1000).toLong()))
 
-val LANGUAGES = listOf("python", "javascript", "php", "go", "c", "cpp", "java", "csharp", "sql", "web", "shell")
+val LANGUAGES = listOf("python", "javascript", "typescript", "php", "go", "rust", "c", "cpp", "java", "csharp", "dart",
+    "ruby", "perl", "lua", "zig", "sql", "web", "shell")

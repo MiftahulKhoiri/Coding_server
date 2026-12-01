@@ -1,6 +1,6 @@
-# PROJECT_STATUS — CODING_SERVER 1.6.0
+# PROJECT_STATUS — CODING_SERVER 1.9.0
 
-Terakhir diperbarui: 28 Nov 2026. Status berdasarkan uji nyata di Raspberry Pi 5 (aarch64), CI GitHub, dan
+Terakhir diperbarui: 1 Des 2026. Status berdasarkan uji nyata di Raspberry Pi 5 (aarch64), CI GitHub, dan
 pemakaian APK oleh pemilik proyek di HP.
 
 **Status proyek: SELESAI.** 1.6.0 menyempurnakan fungsi utama aplikasi: **Code Editor sebagai IDE** (lihat
@@ -24,7 +24,7 @@ sandbox **bubblewrap aktif** · `llama-server` (systemd sistem, mode router, `--
 | Format kode (clang-format, ruff, prettier, gofmt) | ✅ | test_format |
 | Cari & ganti seluruh proyek, buka file cepat, isi HEAD Git | ✅ | test_files::test_grep_and_replace_all, test_list_files_for_quick_open, test_services::test_git_head_file |
 | Terminal interaktif, output real-time | ✅ | test_terminal_*, test_output_streaming_ws |
-| 11 engine bahasa, build C/C++ multi-file | ✅ | test_run_language, test_engines |
+| 18 engine bahasa (1.9.0: + TypeScript, Rust, Lua, Perl, Ruby, Dart, Zig), build C/C++ multi-file, proyek Cargo | ✅ | test_run_language, test_compile_error, test_rust_cargo_project (semua runtime asli di Pi 5) |
 | Instal dependensi di sandbox | ✅ | test_deps_install; uji di Pi (pip ke `.venv`) |
 | Git, SQLite, HTTP client (anti-SSRF), monitor | ✅ | test_git_flow, test_database_manager, test_http_ssrf_blocked, test_system_monitor |
 | Backup & restore | ✅ | test_backup_and_restore, test_backup_includes_avatars_and_root_password |
@@ -36,7 +36,14 @@ sandbox **bubblewrap aktif** · `llama-server` (systemd sistem, mode router, `--
 
 `*` = mekanisme agent teruji; keberhasilan menyelesaikan tugas besar bergantung pada kemampuan model lokal.
 
-## Hasil uji aktual (28 Nov 2026)
+## Hasil uji aktual (1 Des 2026, 1.9.0)
+- **Pi 5**: 234 tes backend lulus, 0 dilewati — 18 engine dijalankan sungguhan di sandbox bwrap (run + error build).
+  Runtime baru dipasang tanpa sudo lewat `runtime_service`: TypeScript 7.0.2 + tsx, Rust 1.100.1, Lua 5.4.9,
+  Ruby 4.0.10 (±15 menit kompilasi), Dart 3.14.2, Zig 0.17.1; Perl 5.40.1 bawaan sistem.
+- **Editor**: 18 uji Chromium headless lulus (termasuk pewarnaan & snippet bahasa baru).
+- Catatan: Ruby tanpa modul `yaml` karena `libyaml-dev` belum ada di Pi (butuh sudo apt). Kotlin dijadwalkan berikutnya.
+
+## Hasil uji sebelumnya (28 Nov 2026)
 - **1.6.0 di Pi 5**: 189 tes backend lulus (termasuk 13 uji LSP dengan server asli dan uji format), 15 uji editor di
   Chromium headless, unit test Android; CI Backend tests ✅ & Android APK ✅ untuk setiap paket.
 - **Backend di Pi 5 (1.5.0)**: 171 tes (pytest) lulus, termasuk uji sandbox bwrap asli dan LSP nyata.

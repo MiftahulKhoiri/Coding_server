@@ -1,6 +1,6 @@
 # Execution Engine
 
-## Engine & versi aktual (diuji di Raspberry Pi 5, 20 Nov 2026)
+## Engine & versi aktual (diuji di Raspberry Pi 5, 1 Des 2026)
 | Engine | Ekstensi | Build | Run | Versi di Pi |
 |---|---|---|---|---|
 | python | .py | `py_compile` (cek sintaks) | `python3 -u file` | Python 3.13.5 |
@@ -14,6 +14,13 @@
 | sql | .sql | cek kelengkapan pernyataan | jalankan ke `<nama>.db` (atau `--db path`) & cetak tabel | SQLite 3.46.1 |
 | web | .html .htm .css | – | URL pratinjau | browser |
 | shell | .sh .bash | `bash -n` | `bash file` | bash 5.2.37 |
+| typescript | .ts .mts .cts | `tsc --noEmit` (atau `tsc -p tsconfig.json`) | `node tsx/cli.mjs file` | TypeScript 7.0.2 + tsx, Node v26.13.1 (~/.local/opt/typescript) |
+| rust | .rs | `rustc --edition 2021 -o build/app`; `Cargo.toml` → `cargo build` | binary / `cargo run` | rustc 1.100.1 (~/.local/opt/rust) |
+| lua | .lua | `loadfile` (cek sintaks) | `lua file` | Lua 5.4.9 (kompilasi sumber, ~/.local/opt/lua) |
+| perl | .pl .pm | `perl -c` | `perl file` | perl 5.40.1 (sistem) |
+| ruby | .rb | `ruby -wc` | `ruby file` (`GEM_HOME=.gems` proyek) | Ruby 4.0.10 (kompilasi sumber, ~/.local/opt/ruby) |
+| dart | .dart | `dart compile kernel -o build/app.dill` | `dart run app.dill` | Dart SDK 3.14.2 (~/.local/opt/dart) |
+| zig | .zig | `zig build-exe`; `build.zig` → `zig build` | binary / `zig build run` | Zig 0.17.1 (~/.local/opt/zig) |
 
 Status `AVAILABLE` hanya diberikan setelah perintah versi benar-benar berhasil dijalankan
 (`GET /api/v1/system/engines?refresh=true`, atau `scripts/health_check.py --engines`).

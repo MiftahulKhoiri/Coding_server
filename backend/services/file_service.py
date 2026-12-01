@@ -25,13 +25,16 @@ TEXT_EXT = {
     ".py", ".js", ".mjs", ".cjs", ".ts", ".php", ".go", ".c", ".h", ".cpp", ".cc", ".cxx", ".hpp", ".java",
     ".cs", ".sql", ".html", ".htm", ".css", ".json", ".yaml", ".yml", ".xml", ".md", ".txt", ".sh", ".bash",
     ".http", ".csv", ".ini", ".toml", ".cfg", ".env", ".gitignore", ".mod", ".sum", ".csproj", ".kt", ".gradle",
+    ".tsx", ".mts", ".cts", ".rs", ".lua", ".pl", ".pm", ".rb", ".dart", ".zig", ".lock", ".gemspec",
 }
 LANG_BY_EXT = {
     ".py": "python", ".js": "javascript", ".mjs": "javascript", ".cjs": "javascript", ".ts": "typescript",
     ".php": "php", ".go": "go", ".c": "c", ".h": "c", ".cpp": "cpp", ".cc": "cpp", ".cxx": "cpp", ".hpp": "cpp",
     ".java": "java", ".cs": "csharp", ".sql": "sql", ".html": "html", ".htm": "html", ".css": "css",
     ".json": "json", ".yaml": "yaml", ".yml": "yaml", ".xml": "xml", ".md": "markdown", ".sh": "shell",
-    ".bash": "shell", ".http": "http", ".kt": "kotlin",
+    ".bash": "shell", ".http": "http", ".kt": "kotlin", ".mts": "typescript", ".cts": "typescript",
+    ".tsx": "typescript", ".rs": "rust", ".lua": "lua", ".pl": "perl", ".pm": "perl", ".rb": "ruby", ".dart": "dart",
+    ".zig": "zig",
 }
 MAX_TREE_ENTRIES = 5000
 

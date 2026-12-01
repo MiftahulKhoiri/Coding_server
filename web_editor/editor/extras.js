@@ -144,6 +144,45 @@ const SNIPPETS = {
     S("if", "if", "if [ ${cond} ]; then\n\t${}\nfi"),
     S("for", "for", "for ${f} in ${*}; do\n\t${}\ndone"),
   ],
+  rust: [
+    S("main", "fn main", "fn main() {\n\t${}\n}"),
+    S("fn", "fn", "fn ${name}(${args}) -> ${()} {\n\t${}\n}"),
+    S("println", "println!", "println!(\"{}\", ${x});"),
+    S("for", "for in", "for ${item} in ${items} {\n\t${}\n}"),
+    S("struct", "struct", "#[derive(Debug)]\nstruct ${Name} {\n\t${field}: ${i32},\n}"),
+    S("impl", "impl", "impl ${Name} {\n\t${}\n}"),
+    S("match", "match", "match ${x} {\n\t${pola} => ${},\n\t_ => {}\n}"),
+  ],
+  lua: [
+    S("function", "function", "local function ${name}(${args})\n\t${}\nend"),
+    S("for", "for numerik", "for ${i} = 1, ${n} do\n\t${}\nend"),
+    S("forp", "for pairs", "for ${k}, ${v} in pairs(${t}) do\n\t${}\nend"),
+    S("if", "if", "if ${cond} then\n\t${}\nend"),
+  ],
+  perl: [
+    S("strict", "use strict", "use strict;\nuse warnings;\n\n${}"),
+    S("sub", "sub", "sub ${name} {\n\tmy (${$x}) = @_;\n\t${}\n}"),
+    S("foreach", "foreach", "foreach my ${$item} (${@items}) {\n\t${}\n}"),
+    S("print", "print", "print \"${}\\n\";"),
+  ],
+  ruby: [
+    S("def", "def", "def ${name}(${args})\n\t${}\nend"),
+    S("class", "class", "class ${Name}\n\tdef initialize(${args})\n\t\t${}\n\tend\nend"),
+    S("each", "each do", "${items}.each do |${item}|\n\t${}\nend"),
+    S("puts", "puts", "puts ${}"),
+  ],
+  dart: [
+    S("main", "void main", "void main() {\n\t${}\n}"),
+    S("print", "print", "print(${});"),
+    S("class", "class", "class ${Name} {\n\t${Name}(${});\n}"),
+    S("for", "for in", "for (final ${item} in ${items}) {\n\t${}\n}"),
+  ],
+  zig: [
+    S("main", "pub fn main", "const std = @import(\"std\");\n\npub fn main() !void {\n\t${}\n}"),
+    S("print", "std.debug.print", "std.debug.print(\"{}\\n\", .{${x}});"),
+    S("fn", "fn", "fn ${name}(${args}) ${void} {\n\t${}\n}"),
+    S("for", "for", "for (${items}) |${item}| {\n\t${}\n}"),
+  ],
 };
 SNIPPETS.typescript = SNIPPETS.javascript;
 

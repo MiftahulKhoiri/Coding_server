@@ -7,21 +7,29 @@ from backend.engines.base_engine import BaseEngine
 from backend.engines.c_engine import CEngine
 from backend.engines.cpp_engine import CppEngine
 from backend.engines.csharp_engine import CSharpEngine
+from backend.engines.dart_engine import DartEngine
 from backend.engines.go_engine import GoEngine
 from backend.engines.java_engine import JavaEngine
 from backend.engines.javascript_engine import JavaScriptEngine
+from backend.engines.lua_engine import LuaEngine
+from backend.engines.perl_engine import PerlEngine
 from backend.engines.php_engine import PhpEngine
 from backend.engines.python_engine import PythonEngine
+from backend.engines.ruby_engine import RubyEngine
+from backend.engines.rust_engine import RustEngine
 from backend.engines.shell_engine import ShellEngine
 from backend.engines.sql_engine import SqlEngine
+from backend.engines.typescript_engine import TypeScriptEngine
 from backend.engines.web_engine import WebEngine
+from backend.engines.zig_engine import ZigEngine
 
 
 class EngineRegistry:
     def __init__(self) -> None:
         self._engines: dict[str, BaseEngine] = {}
         for cls in (PythonEngine, JavaScriptEngine, PhpEngine, GoEngine, CEngine, CppEngine,
-                    JavaEngine, CSharpEngine, SqlEngine, WebEngine, ShellEngine):
+                    JavaEngine, CSharpEngine, SqlEngine, WebEngine, ShellEngine, TypeScriptEngine, RustEngine,
+                    LuaEngine, PerlEngine, RubyEngine, DartEngine, ZigEngine):
             self.register(cls())
 
     def register(self, engine: BaseEngine) -> None:

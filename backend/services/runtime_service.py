@@ -2,7 +2,8 @@
 
 Dua cara pemasangan:
   * ``user`` : unduh rilis resmi ke ``~/.local/opt/<nama>`` + symlink di ``~/.local/bin`` (tanpa sudo,
-               bisa dihapus lagi dari aplikasi). Tersedia untuk Node.js, Go, Java (JDK), .NET, PHP.
+               bisa dihapus lagi dari aplikasi). Tersedia untuk Node.js, Go, Java (JDK), .NET, PHP, TypeScript,
+               Rust, Dart, Zig; Lua & Ruby dikompilasi dari kode sumber resmi (butuh gcc + make).
   * ``apt``  : ``sudo -n apt-get install`` (butuh sudo tanpa password; tidak tersedia bila server
                berjalan sebagai systemd service ber-NoNewPrivileges). Dipakai untuk C/C++ dan cadangan.
 Runtime yang dipasang cara ``user`` dicatat di ``deployment/configuration/.installed_runtimes``
@@ -17,6 +18,7 @@ from __future__ import annotations
 import json
 import os
 import platform
+import re
 import shutil
 import subprocess
 import tarfile
@@ -25,6 +27,7 @@ import threading
 import time
 import urllib.request
 import uuid
+import zipfile
 from pathlib import Path
 from typing import Callable
 
@@ -48,15 +51,34 @@ CATALOG: dict[str, dict] = {
     "shell": {"apt": ["bash"], "note": "Bash."},
     "sql": {"builtin": True, "note": "SQLite bawaan Python."},
     "web": {"builtin": True, "note": "HTML/CSS/JS dijalankan di pratinjau, tanpa runtime."},
+    "typescript": {"user": "typescript", "download_mb": 25, "disk_mb": 45,
+                   "note": "TypeScript (tsc) + tsx via npm; Node.js ikut dipasang bila belum ada."},
+    "rust": {"user": "rust", "apt": ["rustc", "cargo"], "download_mb": 110, "disk_mb": 510, "heavy": True,
+             "note": "Rust stabil resmi (rustc, cargo, rust-std)."},
+    "lua": {"user": "lua", "apt": ["lua5.4"], "download_mb": 1, "disk_mb": 3,
+            "note": "Lua 5.4 dikompilasi dari sumber resmi (±1 menit)."},
+    "perl": {"apt": ["perl"], "note": "Perl 5 (bawaan hampir semua Linux)."},
+    "ruby": {"user": "ruby", "apt": ["ruby"], "download_mb": 23, "disk_mb": 95,
+             "note": "Ruby stabil dikompilasi dari sumber resmi (±15 menit di Pi 5; YAML butuh libyaml-dev)."},
+    "dart": {"user": "dart", "download_mb": 290, "disk_mb": 720, "heavy": True, "note": "Dart SDK stabil resmi."},
+    "zig": {"user": "zig", "download_mb": 55, "disk_mb": 400, "note": "Zig rilis stabil resmi."},
 }
 
-USER_DIRS = {"node": OPT / "node", "go": OPT / "go", "jdk": OPT / "jdk", "php": OPT / "php", "dotnet": HOME / ".dotnet"}
+USER_DIRS = {"node": OPT / "node", "go": OPT / "go", "jdk": OPT / "jdk", "php": OPT / "php", "dotnet": HOME / ".dotnet",
+             "typescript": OPT / "typescript", "rust": OPT / "rust", "lua": OPT / "lua", "ruby": OPT / "ruby",
+             "dart": OPT / "dart", "zig": OPT / "zig"}
 USER_LINKS = {
     "node": {"node": "bin/node", "npm": "bin/npm", "npx": "bin/npx"},
     "go": {"go": "bin/go", "gofmt": "bin/gofmt"},
     "jdk": {"java": "bin/java", "javac": "bin/javac", "jar": "bin/jar"},
     "php": {"php": "php"},
     "dotnet": {"dotnet": "dotnet"},
+    "typescript": {"tsc": "node_modules/typescript/bin/tsc", "tsx": "node_modules/tsx/dist/cli.mjs"},
+    "rust": {"rustc": "bin/rustc", "cargo": "bin/cargo", "rustdoc": "bin/rustdoc"},
+    "lua": {"lua5.4": "bin/lua", "luac5.4": "bin/luac", "lua": "bin/lua", "luac": "bin/luac"},
+    "ruby": {"ruby": "bin/ruby", "gem": "bin/gem", "irb": "bin/irb", "bundle": "bin/bundle"},
+    "dart": {"dart": "bin/dart"},
+    "zig": {"zig": "zig"},
 }
 
 Log = Callable[[str], None]
@@ -68,6 +90,10 @@ def machine() -> str:
 
 def _arch(kind: str) -> str | None:
     m = machine()
+    if kind in ("lua", "ruby"):  # dikompilasi dari sumber
+        return m if shutil.which("gcc") and shutil.which("make") else None
+    if kind == "typescript":
+        kind = "node"
     table = {
         "node": {"aarch64": "arm64", "arm64": "arm64", "x86_64": "x64", "amd64": "x64", "armv7l": "armv7l"},
         "go": {"aarch64": "arm64", "arm64": "arm64", "x86_64": "amd64", "amd64": "amd64", "armv7l": "armv6l",
@@ -75,6 +101,11 @@ def _arch(kind: str) -> str | None:
         "jdk": {"aarch64": "aarch64", "arm64": "aarch64", "x86_64": "x64", "amd64": "x64", "armv7l": "arm"},
         "php": {"aarch64": "aarch64", "arm64": "aarch64", "x86_64": "x86_64", "amd64": "x86_64"},
         "dotnet": {"aarch64": "arm64", "arm64": "arm64", "x86_64": "x64", "amd64": "x64", "armv7l": "arm"},
+        "rust": {"aarch64": "aarch64-unknown-linux-gnu", "arm64": "aarch64-unknown-linux-gnu",
+                 "x86_64": "x86_64-unknown-linux-gnu", "amd64": "x86_64-unknown-linux-gnu",
+                 "armv7l": "armv7-unknown-linux-gnueabihf"},
+        "dart": {"aarch64": "arm64", "arm64": "arm64", "x86_64": "x64", "amd64": "x64", "armv7l": "arm"},
+        "zig": {"aarch64": "aarch64", "arm64": "aarch64", "x86_64": "x86_64", "amd64": "x86_64", "armv7l": "arm"},
     }
     return table.get(kind, {}).get(m)
 
@@ -147,19 +178,40 @@ def _download(url: str, dest: Path, log: Log) -> None:
         log(f"  selesai ({dest.stat().st_size >> 20} MB)")
 
 
+def _unpack(archive: Path, dest: Path) -> None:
+    """Ekstrak tar(.gz/.xz) atau zip ke ``dest`` dengan aman (izin eksekusi zip dipertahankan)."""
+    if zipfile.is_zipfile(archive):
+        with zipfile.ZipFile(archive) as zf:
+            for info in zf.infolist():
+                parts = Path(info.filename).parts
+                if info.filename.startswith("/") or ".." in parts:
+                    raise RuntimeError(f"Arsip berisi path berbahaya: {info.filename}")
+                out = Path(zf.extract(info, dest))
+                mode = (info.external_attr >> 16) & 0o777
+                if mode and not info.is_dir():
+                    out.chmod(mode)
+        return
+    with tarfile.open(archive) as tf:
+        try:
+            tf.extractall(dest, filter="data")
+        except TypeError:  # Python lama tanpa parameter filter
+            for m in tf.getmembers():
+                if m.name.startswith("/") or ".." in Path(m.name).parts:
+                    raise RuntimeError(f"Arsip berisi path berbahaya: {m.name}")
+            tf.extractall(dest)
+
+
+def _single_root(d: Path) -> Path:
+    entries = list(d.iterdir())
+    return entries[0] if len(entries) == 1 and entries[0].is_dir() else d
+
+
 def _extract_into(archive: Path, target: Path, log: Log) -> None:
     """Ekstrak arsip; bila isinya satu folder induk, isi folder itu yang menjadi ``target``."""
     log(f"Mengekstrak ke {target}")
     tmp = Path(tempfile.mkdtemp(prefix="cs-rt-", dir=str(target.parent)))
     try:
-        with tarfile.open(archive) as tf:
-            try:
-                tf.extractall(tmp, filter="data")
-            except TypeError:  # Python lama tanpa parameter filter
-                for m in tf.getmembers():
-                    if m.name.startswith("/") or ".." in Path(m.name).parts:
-                        raise RuntimeError(f"Arsip berisi path berbahaya: {m.name}")
-                tf.extractall(tmp)
+        _unpack(archive, tmp)
         entries = list(tmp.iterdir())
         src = entries[0] if len(entries) == 1 and entries[0].is_dir() else tmp
         old = target.with_name(target.name + ".old")
@@ -235,14 +287,172 @@ def _install_dotnet(log: Log) -> None:
         Path(script).unlink(missing_ok=True)
 
 
+def _get_text(url: str) -> str:
+    with urllib.request.urlopen(urllib.request.Request(url, headers=UA), timeout=60) as r:
+        return r.read().decode("utf-8", "replace")
+
+
+def _vkey(v: str) -> tuple[int, ...]:
+    return tuple(int(x) for x in re.findall(r"\d+", v))
+
+
+def _swap_in(staging: Path, target: Path) -> None:
+    old = target.with_name(target.name + ".old")
+    if target.exists():
+        shutil.rmtree(old, ignore_errors=True)
+        target.rename(old)
+    staging.rename(target)
+    shutil.rmtree(old, ignore_errors=True)
+
+
+def _source_tree(name: str, url: str, log: Log, suffix: str = ".tar.gz") -> Path:
+    """Unduh & ekstrak arsip sumber ke folder kerja sementara; kembalikan folder akarnya."""
+    OPT.mkdir(parents=True, exist_ok=True)
+    work = Path(tempfile.mkdtemp(prefix=f"cs-build-{name}-", dir=str(OPT)))
+    arc = work / f"src{suffix}"
+    _download(url, arc, log)
+    (work / "src").mkdir()
+    _unpack(arc, work / "src")
+    arc.unlink()
+    return _single_root(work / "src")
+
+
+def _jobs() -> str:
+    return f"-j{max(1, min(os.cpu_count() or 1, 4))}"
+
+
+def _install_typescript(log: Log) -> None:
+    from backend.engines.base_engine import find_executable
+
+    if not find_executable("node"):
+        log("Node.js belum ada: dipasang dulu")
+        _install_node(log)
+        _link("node")
+        _record("node", True)
+    node = find_executable("node")
+    npm = find_executable("npm")
+    if not node or not npm:
+        raise RuntimeError("npm tidak ditemukan (pasang JavaScript/Node.js dulu)")
+    target = USER_DIRS["typescript"]
+    staging = target.with_name(target.name + ".new")
+    shutil.rmtree(staging, ignore_errors=True)
+    staging.mkdir(parents=True)
+    (staging / "package.json").write_text('{"name": "cs-typescript-runtime", "private": true}\n')
+    env = {"PATH": f"{Path(node).parent}:{os.environ.get('PATH', '')}", "npm_config_update_notifier": "false"}
+    try:
+        _run([npm, "install", "--prefix", str(staging), "--no-audit", "--no-fund", "--loglevel", "error",
+              "typescript", "tsx", "@types/node"], log, env=env, timeout=1800)
+        _swap_in(staging, target)
+    finally:
+        shutil.rmtree(staging, ignore_errors=True)
+    ver = json.loads((target / "node_modules" / "typescript" / "package.json").read_text())["version"]
+    log(f"TypeScript {ver} + tsx terpasang")
+
+
+def _install_rust(log: Log) -> None:
+    import tomllib
+
+    triple = _arch("rust")
+    log("Membaca kanal stabil Rust")
+    with urllib.request.urlopen(urllib.request.Request(
+            "https://static.rust-lang.org/dist/channel-rust-stable.toml", headers=UA), timeout=120) as r:
+        chan = tomllib.loads(r.read().decode())
+    pkg = chan["pkg"]
+    log(f"Rust {pkg['rustc']['version']}")
+    target = USER_DIRS["rust"]
+    staging = target.with_name(target.name + ".new")
+    shutil.rmtree(staging, ignore_errors=True)
+    try:
+        for comp in ("rustc", "cargo", "rust-std"):
+            t = pkg[comp]["target"].get(triple) or {}
+            if not t.get("available", True) or not (t.get("xz_url") or t.get("url")):
+                raise RuntimeError(f"{comp} tidak tersedia untuk {triple}")
+            xz = bool(t.get("xz_url"))
+            src = _source_tree(f"rust-{comp}", t.get("xz_url") or t["url"], log, ".tar.xz" if xz else ".tar.gz")
+            try:
+                _run(["sh", str(src / "install.sh"), f"--prefix={staging}", "--disable-ldconfig"], log)
+            finally:
+                shutil.rmtree(src.parent.parent, ignore_errors=True)
+        _swap_in(staging, target)
+    finally:
+        shutil.rmtree(staging, ignore_errors=True)
+
+
+def _install_lua(log: Log) -> None:
+    html = _get_text("https://www.lua.org/ftp/")
+    vers = sorted(set(re.findall(r"lua-(5\.4\.\d+)\.tar\.gz", html)), key=_vkey)
+    if not vers:
+        raise RuntimeError("Versi Lua 5.4 tidak ditemukan di lua.org/ftp")
+    v = vers[-1]
+    log(f"Lua {v} (kompilasi dari sumber)")
+    src = _source_tree("lua", f"https://www.lua.org/ftp/lua-{v}.tar.gz", log)
+    target = USER_DIRS["lua"]
+    staging = target.with_name(target.name + ".new")
+    shutil.rmtree(staging, ignore_errors=True)
+    try:
+        _run(["make", "-C", str(src), _jobs(), "linux"], log)
+        _run(["make", "-C", str(src), "install", f"INSTALL_TOP={staging}"], log)
+        _swap_in(staging, target)
+    finally:
+        shutil.rmtree(staging, ignore_errors=True)
+        shutil.rmtree(src.parent.parent, ignore_errors=True)
+
+
+def _install_ruby(log: Log) -> None:
+    idx = _get_text("https://cache.ruby-lang.org/pub/ruby/index.txt")
+    rows = re.findall(r"^ruby-(\d+\.\d+\.\d+)\t(\S+\.tar\.gz)\t", idx, re.M)
+    if not rows:
+        raise RuntimeError("Daftar rilis Ruby tidak terbaca")
+    v, url = max(rows, key=lambda r: _vkey(r[0]))
+    log(f"Ruby {v} (kompilasi dari sumber; di Pi 5 sekitar 5–15 menit)")
+    src = _source_tree("ruby", url, log)
+    target = USER_DIRS["ruby"]
+    old = target.with_name(target.name + ".old")
+    shutil.rmtree(old, ignore_errors=True)
+    if target.exists():
+        target.rename(old)  # prefix Ruby tertanam di build: pasang langsung ke target, cadangkan yang lama
+    try:
+        _run(["./configure", f"--prefix={target}", "--disable-install-doc", "--enable-load-relative",
+              "--enable-shared"], log, cwd=src)
+        _run(["make", _jobs()], log, cwd=src, timeout=7200)
+        _run(["make", "install"], log, cwd=src)
+        shutil.rmtree(old, ignore_errors=True)
+    except Exception:
+        shutil.rmtree(target, ignore_errors=True)
+        if old.exists():
+            old.rename(target)
+        raise
+    finally:
+        shutil.rmtree(src.parent.parent, ignore_errors=True)
+
+
+def _install_dart(log: Log) -> None:
+    arch = _arch("dart")
+    base = "https://storage.googleapis.com/dart-archive/channels/stable/release/latest"
+    try:
+        log(f"Dart SDK {json.loads(_get_text(base + '/VERSION')).get('version')}")
+    except Exception:  # noqa: BLE001 - versi hanya informasi
+        log("Dart SDK (stabil terbaru)")
+    _fetch_install("dart", f"{base}/sdk/dartsdk-linux-{arch}-release.zip", log, suffix=".zip")
+
+
+def _install_zig(log: Log) -> None:
+    arch = _arch("zig")
+    idx = _get_json("https://ziglang.org/download/index.json")
+    v = max((k for k in idx if k != "master" and f"{arch}-linux" in idx[k]), key=_vkey)
+    log(f"Zig {v}")
+    _fetch_install("zig", idx[v][f"{arch}-linux"]["tarball"], log, suffix=".tar.xz")
+
+
 _USER_INSTALLERS = {"node": _install_node, "go": _install_go, "jdk": _install_jdk, "php": _install_php,
-                    "dotnet": _install_dotnet}
+                    "dotnet": _install_dotnet, "typescript": _install_typescript, "rust": _install_rust,
+                    "lua": _install_lua, "ruby": _install_ruby, "dart": _install_dart, "zig": _install_zig}
 
 
-def _run(argv: list[str], log: Log, env: dict | None = None, timeout: int = 3600) -> None:
+def _run(argv: list[str], log: Log, env: dict | None = None, timeout: int = 3600, cwd: Path | None = None) -> None:
     log("$ " + " ".join(argv))
     p = subprocess.Popen(argv, stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True,
-                         env={**os.environ, **(env or {})})
+                         env={**os.environ, **(env or {})}, cwd=str(cwd) if cwd else None)
     start = time.time()
     assert p.stdout
     for line in p.stdout:

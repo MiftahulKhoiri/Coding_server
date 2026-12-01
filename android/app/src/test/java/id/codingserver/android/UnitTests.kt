@@ -84,6 +84,16 @@ class UnitTests {
     @Test fun parseJavacAndGo() {
         assertEquals(2, DiagnosticParser.parse("Main.java:2: error: ';' expected", "Main.java").single().line)
         assertEquals(9, DiagnosticParser.parse("./main.go:9:2: undefined: foo", "main.go").single().line)
+        // bahasa baru 1.9.0
+        val ts = DiagnosticParser.parse("src/main.ts(4,7): error TS2322: Type 'string' is not assignable.", "src/main.ts").single()
+        assertEquals(4, ts.line); assertEquals(7, ts.column)
+        val rs = DiagnosticParser.parse("error[E0425]: cannot find value `y`\n --> src/main.rs:3:13\n  |", "src/main.rs").single()
+        assertEquals(3, rs.line); assertEquals("cannot find value `y`", rs.message)
+        assertEquals(5, DiagnosticParser.parse("syntax error at /w/p/main.pl line 5, near \"}\"", "main.pl").single().line)
+        assertEquals(2, DiagnosticParser.parse("lua: /w/p/main.lua:2: '=' expected near 'x'", "main.lua").single().line)
+        assertEquals(6, DiagnosticParser.parse("/w/p/main.zig:6:5: error: expected ';'", "main.zig").single().line)
+        assertEquals(1, DiagnosticParser.parse("/w/p/main.rb:1: syntax error, unexpected end-of-input", "main.rb").single().line)
+        assertEquals(2, DiagnosticParser.parse("/w/p/main.dart:2:3: Error: Expected ';' after this.", "main.dart").single().line)
     }
 
     @Test fun decodeJobFromBackend() {

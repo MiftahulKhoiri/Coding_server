@@ -267,13 +267,38 @@ object DiagnosticParser {
     private val javac = Regex("""^(.+?\.java):(\d+):\s*(error|warning):\s*(.*)$""")
     private val csharp = Regex("""^(.+?\.cs)\((\d+),(\d+)\):\s*(error|warning)\s+\w+:\s*(.*?)(?:\s*\[.*\])?$""")
     private val php = Regex("""(?:PHP )?(Parse error|Fatal error|Warning):\s*(.*) in (.+?) on line (\d+)""")
+    private val tsc = Regex("""^(.+?\.[cm]?tsx?)\((\d+),(\d+)\):\s*(error|warning)\s+TS\d+:\s*(.*)$""")
+    private val rustArrow = Regex("""^-->\s*(.+?):(\d+):(\d+)$""")
+    private val rustHead = Regex("""^(error|warning)(?:\[\w+\])?:\s*(.*)$""")
+    private val perl = Regex("""^(.*?) at (\S+) line (\d+)[.,]""")
+    private val luaPrefix = Regex("""^lua[\d.]*:\s+""")
 
     fun parse(output: String, file: String): List<Diagnostic> {
         val name = file.substringAfterLast('/')
         val out = mutableListOf<Diagnostic>()
         val lines = output.lines()
         for ((i, raw) in lines.withIndex()) {
-            val line = raw.trim()
+            val line = luaPrefix.replace(raw.trim(), "")
+            val ts = tsc.find(line)
+            if (ts != null) {
+                if (ts.groupValues[1].endsWith(name)) out += Diagnostic(ts.groupValues[2].toInt(), ts.groupValues[3].toInt(),
+                    ts.groupValues[4], ts.groupValues[5])
+                continue
+            }
+            val ra = rustArrow.find(line)
+            if (ra != null) {
+                if (ra.groupValues[1].endsWith(name)) {
+                    val head = lines.take(i).lastOrNull { rustHead.matches(it.trim()) }?.trim()?.let { rustHead.find(it) }
+                    out += Diagnostic(ra.groupValues[2].toInt(), ra.groupValues[3].toInt(),
+                        head?.groupValues?.get(1) ?: "error", head?.groupValues?.get(2) ?: "error")
+                }
+                continue
+            }
+            val pl = perl.find(line)
+            if (pl != null && pl.groupValues[2].endsWith(name) && (name.endsWith(".pl") || name.endsWith(".pm"))) {
+                out += Diagnostic(pl.groupValues[3].toInt(), null, "error", pl.groupValues[1])
+                continue
+            }
             val cs = csharp.find(line)
             if (cs != null) {
                 if (cs.groupValues[1].endsWith(name)) out += Diagnostic(cs.groupValues[2].toInt(), cs.groupValues[3].toInt(),

@@ -92,6 +92,21 @@ const CASES = {
     CS.outline();
     return true;
   },
+  "bahasa baru: pewarnaan & snippet (rust, lua, perl, ruby, dart, zig, ts)": async () => {
+    const files = { "a.rs": ["fn main() { let x = 1; }", "main"], "a.lua": ["local function f() end", "function"],
+      "a.pl": ["use strict;\nsub f { }", "sub"], "a.rb": ["def f\nend", "def"], "a.dart": ["void main() {}", "main"],
+      "a.zig": ["pub fn main() void {}", "main"], "a.ts": ["const x: number = 1;", "log"] };
+    const bad = [];
+    for (const [name, [code, snip]] of Object.entries(files)) {
+      open(code, name);
+      await new Promise((r) => setTimeout(r, 80));
+      const colored = document.querySelectorAll(".cm-content span[class]").length;
+      const list = JSON.parse(CS.snippets());
+      if (!colored) bad.push(name + ": tanpa warna");
+      if (!list.some((x) => x.label === snip)) bad.push(name + ": snippet " + snip + " tidak ada");
+    }
+    return bad.length === 0 || bad.join("; ");
+  },
   "snippet: daftar per bahasa & sisipkan dengan placeholder": () => {
     open("", "s.py");
     const list = JSON.parse(CS.snippets());

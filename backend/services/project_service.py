@@ -23,6 +23,13 @@ TEMPLATES: dict[str, tuple[str, str]] = {
     "sql": ("query.sql", "CREATE TABLE IF NOT EXISTS catatan (id INTEGER PRIMARY KEY, isi TEXT);\nINSERT INTO catatan(isi) VALUES ('Halo dari CODING_SERVER (SQLite)!');\nSELECT * FROM catatan;\n"),
     "web": ("index.html", '<!DOCTYPE html>\n<html lang="id">\n<head>\n  <meta charset="utf-8">\n  <meta name="viewport" content="width=device-width, initial-scale=1">\n  <title>Halo</title>\n  <link rel="stylesheet" href="style.css">\n</head>\n<body>\n  <h1>Halo dari CODING_SERVER!</h1>\n  <script src="script.js"></script>\n</body>\n</html>\n'),
     "shell": ("main.sh", '#!/usr/bin/env bash\necho "Halo dari CODING_SERVER (Bash)!"\n'),
+    "typescript": ("main.ts", 'function sapa(nama: string): string {\n  return `Halo dari ${nama}!`;\n}\n\nconsole.log(sapa("CODING_SERVER (TypeScript)"));\n'),
+    "rust": ("main.rs", 'fn main() {\n    println!("Halo dari CODING_SERVER (Rust)!");\n}\n'),
+    "lua": ("main.lua", 'print("Halo dari CODING_SERVER (Lua)!")\n'),
+    "perl": ("main.pl", 'use strict;\nuse warnings;\n\nprint "Halo dari CODING_SERVER (Perl)!\\n";\n'),
+    "ruby": ("main.rb", 'puts "Halo dari CODING_SERVER (Ruby)!"\n'),
+    "dart": ("main.dart", "void main() {\n  print('Halo dari CODING_SERVER (Dart)!');\n}\n"),
+    "zig": ("main.zig", 'const std = @import("std");\n\npub fn main() void {\n    std.debug.print("Halo dari CODING_SERVER (Zig)!\\n", .{});\n}\n'),
 }
 EXTRA_WEB = {"style.css": "body { font-family: sans-serif; padding: 2rem; }\n", "script.js": 'console.log("siap");\n'}
 

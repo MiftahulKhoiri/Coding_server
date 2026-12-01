@@ -14,6 +14,13 @@ PROGRAMS = {
     "csharp": ("Program.cs", 'Console.WriteLine("hasil " + (6*7));\n', "hasil 42"),
     "sql": ("q.sql", "CREATE TABLE t(x INTEGER);\nINSERT INTO t VALUES (42);\nSELECT x AS hasil FROM t;\n", "42"),
     "shell": ("main.sh", 'echo "hasil $((6*7))"\n', "hasil 42"),
+    "typescript": ("main.ts", 'enum Op { Kali = 6 }\nconst n: number = Op.Kali * 7;\nconsole.log("hasil", n);\n', "hasil 42"),
+    "rust": ("main.rs", 'fn main() { let v: Vec<i32> = vec![6, 7]; println!("hasil {}", v[0] * v[1]); }\n', "hasil 42"),
+    "lua": ("main.lua", 'local t = {6, 7}\nprint("hasil " .. t[1] * t[2])\n', "hasil 42"),
+    "perl": ("main.pl", 'use strict; use warnings;\nmy @a = (6, 7);\nprint "hasil ", $a[0] * $a[1], "\\n";\n', "hasil 42"),
+    "ruby": ("main.rb", 'puts "hasil #{[6, 7].reduce(:*)}"\n', "hasil 42"),
+    "dart": ("main.dart", "void main() { final a = [6, 7]; print('hasil ${a[0] * a[1]}'); }\n", "hasil 42"),
+    "zig": ("main.zig", 'const std = @import("std");\npub fn main() void { std.debug.print("hasil {d}\\n", .{6 * 7}); }\n', "hasil 42"),
 }
 ERRORS = {
     "python": ("bad.py", "print(\n"),
@@ -22,13 +29,21 @@ ERRORS = {
     "java": ("Bad.java", "public class Bad { void x( }\n"),
     "go": ("bad.go", "package main\nfunc main( {}\n"),
     "javascript": ("bad.js", "function (\n"),
+    "typescript": ("bad.ts", 'const x: number = "teks";\n'),
+    "rust": ("bad.rs", "fn main() { let x: i32 = ; }\n"),
+    "lua": ("bad.lua", "local x = = 1\n"),
+    "perl": ("bad.pl", "my $x = ;\n"),
+    "ruby": ("bad.rb", "def f(\n"),
+    "dart": ("bad.dart", "void main() { int x = 'a'; }\n"),
+    "zig": ("bad.zig", "pub fn main() void { const x: u8 = ; }\n"),
 }
 
 
 def test_engine_statuses_are_real(client, auth):
     r = client.get("/api/v1/system/engines", params={"refresh": True}, headers=auth).json()["engines"]
     ids = {e["engine_id"]: e for e in r}
-    for lang in ["python", "javascript", "php", "go", "c", "cpp", "java", "csharp", "sql", "web", "shell"]:
+    for lang in ["python", "javascript", "php", "go", "c", "cpp", "java", "csharp", "sql", "web", "shell",
+                 "typescript", "rust", "lua", "perl", "ruby", "dart", "zig"]:
         assert lang in ids
         assert ids[lang]["status"] in ("AVAILABLE", "NOT_INSTALLED", "ERROR")
     assert ids["python"]["status"] == "AVAILABLE"
@@ -49,7 +64,8 @@ def test_run_language(client, auth, project, lang):
     job = wait_job(client, auth, r.json()["process_id"])
     assert job["status"] == "COMPLETED", job
     assert job["exit_code"] == 0
-    assert expect in job["stdout"], job
+    stream = job["stderr"] if lang == "zig" else job["stdout"]  # std.debug.print Zig menulis ke stderr
+    assert expect in stream, job
     assert "An issue was encountered" not in job["stdout"]
 
 
@@ -154,3 +170,42 @@ def test_python_build_detects_duplicate_definitions(client, auth, project):
     client.put("/api/v1/files/write", json={"project_id": project, "path": "ok.py", "content": ok}, headers=auth)
     r = client.post("/api/v1/execution/build", json={"project_id": project, "path": "ok.py"}, headers=auth)
     assert wait_job(client, auth, r.json()["process_id"])["status"] == "COMPLETED"
+
+
+def test_new_language_templates_and_detection():
+    from backend.services.file_service import detect_language
+    from backend.services.project_service import TEMPLATES
+
+    reg = get_registry()
+    for lang in ("typescript", "rust", "lua", "perl", "ruby", "dart", "zig"):
+        fname, _ = TEMPLATES[lang]
+        assert reg.for_file(fname).language_id == lang
+        assert detect_language(fname) == lang
+
+
+def test_runtime_catalog_covers_all_engines():
+    from backend.services import runtime_service as rs
+
+    for eng in get_registry().all():
+        assert eng.language_id in rs.CATALOG, eng.language_id
+        user = rs.CATALOG[eng.language_id].get("user")
+        if user:
+            assert user in rs.USER_DIRS and user in rs.USER_LINKS and user in rs._USER_INSTALLERS
+
+
+def test_rust_cargo_project(client, auth, project):
+    if not available("rust"):
+        pytest.skip("rust NOT_INSTALLED")
+    files = {
+        "crate/Cargo.toml": '[package]\nname = "halo"\nversion = "0.1.0"\nedition = "2021"\n\n[dependencies]\n',
+        "crate/src/util.rs": "pub fn kali(a: i32, b: i32) -> i32 { a * b }\n",
+        "crate/src/main.rs": 'mod util;\nfn main() { let a: Vec<String> = std::env::args().skip(1).collect();\n'
+                             '    println!("hasil {} {:?}", util::kali(6, 7), a); }\n',
+    }
+    for path, content in files.items():
+        client.post("/api/v1/files/create", json={"project_id": project, "path": path, "content": content}, headers=auth)
+    r = client.post("/api/v1/execution/run", json={"project_id": project, "path": "crate/src/main.rs", "args": ["x"]},
+                    headers=auth)
+    job = wait_job(client, auth, r.json()["process_id"])
+    assert job["status"] == "COMPLETED", job
+    assert 'hasil 42 ["x"]' in job["stdout"], job

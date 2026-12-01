@@ -1,5 +1,23 @@
 # Changelog
 
+## 1.9.0 — 2026-12-01
+### Ditambah
+- **7 bahasa baru** (total 18 engine), lengkap dengan run, cek error (build), template proyek, warna sintaks, snippet,
+  dan error yang bisa diklik di layar Output:
+  - **TypeScript** — cek tipe `tsc --noEmit` (atau `tsconfig.json` proyek), dijalankan dengan `tsx` (enum/namespace
+    didukung). `.ts .mts .cts`.
+  - **Rust** — satu file `rustc --edition 2021`, atau proyek Cargo (`Cargo.toml` → `cargo build` / `cargo run`,
+    offline kecuali jaringan job diizinkan).
+  - **Lua 5.4**, **Perl 5**, **Ruby** — cek sintaks (`loadfile` / `perl -c` / `ruby -wc`) lalu dijalankan.
+  - **Dart** — `dart compile kernel` (cek error) lalu `dart run app.dill`.
+  - **Zig** — `zig build-exe`, atau `zig build run` bila ada `build.zig`.
+- **Pemasang tanpa sudo** untuk semua bahasa baru (Monitor › Bahasa pemrograman, `install.sh --runtimes`, atau CLI):
+  TypeScript (npm: typescript, tsx, @types/node; Node.js ikut dipasang bila belum ada), Rust stabil resmi
+  (rustc, cargo, rust-std), Dart SDK stabil, Zig stabil; Lua 5.4 dan Ruby dikompilasi dari sumber resmi.
+  Perl lewat apt (bawaan hampir semua Linux). Arsip `.zip` dan `.tar.xz` kini didukung.
+- Editor: warna sintaks Rust, Lua, Perl, Ruby, Dart, Zig, TOML; snippet dan outline untuk bahasa baru.
+- APK: pilihan template proyek bahasa baru; parser error untuk tsc, rustc/cargo, Perl, Lua, Zig, Ruby, Dart.
+
 ## 1.8.0 — 2026-12-01
 ### Ditambah
 - **Instal di mana saja**: batas sumber daya (job bersamaan, RAM per program, sisa RAM minimum, jumlah terminal)

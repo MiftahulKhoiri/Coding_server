@@ -8,7 +8,7 @@ menguji, dan memperbaiki kode dari HP. Kodenya tersimpan dan dijalankan di Pi, d
 
 | | |
 |---|---|
-| Versi server | **1.8.0** (FastAPI, Python 3) |
+| Versi server | **1.9.0** (FastAPI, Python 3) |
 | Aplikasi | Android 8.0+ (Kotlin + Jetpack Compose), dibangun otomatis oleh GitHub Actions |
 | Platform uji | Raspberry Pi 5 16 GB · Raspberry Pi 3 B+ 1 GB · Debian 13 (trixie) aarch64 |
 | Port bawaan | `8800` · API `/api/v1` · dokumentasi interaktif `/docs` |
@@ -45,7 +45,7 @@ menguji, dan memperbaiki kode dari HP. Kodenya tersimpan dan dijalankan di Pi, d
 │  • Terminal (xterm.js)      │ ◀─────────────── │  │           terminal · db · git · http · ai  │
 │  • Explorer, Output, Git,   │                  │  │           agent · lsp · monitor · backup   │
 │    DB, HTTP, Monitor, AI    │                  │  ├─ Service  logika bisnis per fitur          │
-│ Token terenkripsi (Keystore)│                  │  ├─ Engine   11 bahasa (BaseEngine)            │
+│ Token terenkripsi (Keystore)│                  │  ├─ Engine   18 bahasa (BaseEngine)            │
 └─────────────────────────────┘                  │  ├─ Sandbox  bubblewrap + rlimit + watchdog    │
                                                  │  ├─ Antrean  job + batas RAM/CPU/waktu        │
                          llama-server (opsional) │  └─ Storage  SQLite (WAL) + workspace/        │
@@ -60,8 +60,8 @@ kosong, tanpa jaringan, dan hanya folder proyek yang bisa ditulis. Output dikiri
 ## Fitur
 
 ### Pengembangan
-- **11 engine bahasa**: Python 3, JavaScript (Node.js), PHP, Go, C (GCC), C++ (G++), Java (JDK), C# (.NET 8),
-  SQL (SQLite), HTML/CSS (pratinjau), dan Bash. Status tiap engine diperiksa sungguhan (`AVAILABLE` / `NOT_INSTALLED` / `ERROR`).
+- **18 engine bahasa**: Python 3, JavaScript (Node.js), TypeScript (tsc + tsx), PHP, Go, Rust (rustc/cargo), C (GCC),
+  C++ (G++), Java (JDK), C# (.NET 8), Dart, Ruby, Perl, Lua 5.4, Zig, SQL (SQLite), HTML/CSS (pratinjau), dan Bash. Status tiap engine diperiksa sungguhan (`AVAILABLE` / `NOT_INSTALLED` / `ERROR`).
 - **Build C/C++ multi-file**: CMake, Makefile, atau otomatis (semua sumber di folder). Folder latihan yang berisi banyak
   `main()` tetap bisa dijalankan per file.
 - **Execution manager**: antrean job, batas job bersamaan, penolakan saat RAM hampir habis, timeout, batas RAM
@@ -144,8 +144,9 @@ kosong, tanpa jaringan, dan hanya folder proyek yang bisa ditulis. Output dikiri
   Nilai bisa ditimpa di `coding_server.env` (`CS_MAX_CONCURRENT_JOBS`, `CS_MEMORY_LIMIT_MB`, ...).
 - Paket wajib: `git bubblewrap curl python3-venv` (installer menawarkan memasangnya bila ada sudo).
 - Bahasa pemrograman **dipilih sendiri**: dari aplikasi (Monitor › Bahasa pemrograman) atau saat instalasi.
-  Node.js, Go, Java (JDK 21), .NET 8, dan PHP dipasang tanpa sudo ke `~/.local/opt` dan bisa dihapus lagi;
-  C/C++ lewat apt (`gcc g++ make cmake`).
+  Node.js, TypeScript, Go, Rust, Java (JDK 21), .NET 8, PHP, Dart, dan Zig dipasang tanpa sudo ke `~/.local/opt`
+  dan bisa dihapus lagi; Lua 5.4 dan Ruby dikompilasi dari sumber resmi (butuh `gcc make`, juga tanpa sudo);
+  C/C++ dan Perl lewat apt (`gcc g++ make cmake`, `perl` — biasanya sudah ada).
 - AI opsional: **offline** (`llama-server` di mesin ini atau mesin lain di LAN/Tailscale) atau **online**
   (OpenAI, OpenRouter, Groq, DeepSeek, Anthropic, Gemini, custom). Model lokal butuh RAM besar; di mesin kecil
   arahkan ke llama-server di mesin lain atau pakai penyedia online.
