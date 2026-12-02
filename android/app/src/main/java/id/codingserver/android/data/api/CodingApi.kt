@@ -84,6 +84,8 @@ interface CodingApi {
 
     // execution
     @POST("api/v1/execution/run") suspend fun run(@Body body: RunRequest): Job
+    @GET("api/v1/projects/{id}/run-profiles") suspend fun runProfiles(@Path("id") id: String): RunProfiles
+    @PUT("api/v1/projects/{id}/run-profiles") suspend fun saveRunProfiles(@Path("id") id: String, @Body body: RunProfiles): RunProfiles
     @POST("api/v1/execution/build") suspend fun build(@Body body: RunRequest): Job
     @GET("api/v1/execution/install") suspend fun installPlan(@Query("project_id") projectId: String): InstallPlan
     @POST("api/v1/execution/install") suspend fun install(@Body body: InstallRequest): Job

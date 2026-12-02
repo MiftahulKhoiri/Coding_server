@@ -109,6 +109,13 @@ fun EditorScreen(vm: AppViewModel, editor: EditorController, onMenu: () -> Unit 
     val me by vm.user.collectAsState()
     val perms = me?.permissions.orEmpty().toSet()
     val canWrite = "write" in perms  // Runner/Viewer: tombol simpan & file baru disembunyikan
+    var runProfiles by remember { mutableStateOf<LoadedProfiles?>(null) }
+    var showProfiles by remember { mutableStateOf(false) }
+    LaunchedEffect(client, project?.id) {
+        val c = client ?: return@LaunchedEffect
+        val pid = project?.id ?: return@LaunchedEffect
+        runProfiles = apiCall { c.api.runProfiles(pid) }.getOrNull()?.let { LoadedProfiles(pid, it) }
+    }
 
     suspend fun save(tab: EditorTab, force: Boolean = false, quiet: Boolean = false): Boolean {
         val c = client ?: return false
@@ -129,7 +136,10 @@ fun EditorScreen(vm: AppViewModel, editor: EditorController, onMenu: () -> Unit 
         val tab = active ?: return
         if (tab.dirty && !save(tab)) return
         editor.clearDiagnostics()
-        vm.execute(FileEntry(tab.name, tab.path, "file"), build, projectId = tab.projectId)
+        // Run profile aktif: file tetap di profil (path kosong) atau file aktif; args/env/cwd/stdin diisi server.
+        val prof = runProfiles?.takeIf { it.projectId == tab.projectId }?.data?.current()
+        val path = if (prof != null && prof.file.isNotBlank()) "" else tab.path
+        vm.execute(FileEntry(tab.name, path, "file"), build, projectId = tab.projectId, profile = prof?.name)
             .onSuccess { onRunStarted() }
             .onFailure { vm.toast(it.message ?: "Gagal menjalankan") }
     }
@@ -297,6 +307,10 @@ fun EditorScreen(vm: AppViewModel, editor: EditorController, onMenu: () -> Unit 
                         modifier = Modifier.clickable { scope.launch { problemList = editor.problemList() } })
                 }
                 busy?.let { Text(it, style = MaterialTheme.typography.labelSmall, maxLines = 1, color = MaterialTheme.colorScheme.primary) }
+                runProfiles?.data?.current()?.let { p ->
+                    Text("▶ ${p.name}", style = MaterialTheme.typography.labelSmall, maxLines = 1,
+                        color = MaterialTheme.colorScheme.tertiary, modifier = Modifier.clickable { showProfiles = true })
+                }
                 if (prefs.lsp && lspStatus.isNotBlank()) Text(lspStatus, style = MaterialTheme.typography.labelSmall, maxLines = 1,
                                                                color = MaterialTheme.colorScheme.onSurfaceVariant)
             }
@@ -304,6 +318,8 @@ fun EditorScreen(vm: AppViewModel, editor: EditorController, onMenu: () -> Unit 
                 ToolIcon(Icons.Default.MoreVert, "Lainnya", onClick = { menu = true })
                 DropdownMenu(menu, { menu = false }) {
                     if (canWrite) DropdownMenuItem({ Text("Simpan sebagai…") }, enabled = active != null, onClick = { menu = false; saveAs = true })
+                    if ("execute" in perms) DropdownMenuItem({ Text("Run profile (argumen, env, stdin)…") },
+                        enabled = project != null && runProfiles != null, onClick = { menu = false; showProfiles = true })
                     DropdownMenuItem({ Text("Ke baris…") }, enabled = active != null, onClick = { menu = false; gotoLine = true })
                     DropdownMenuItem({ Text("Outline (fungsi & kelas)") }, enabled = active != null, onClick = {
                         menu = false; scope.launch { editor.outline() }
@@ -392,6 +408,15 @@ fun EditorScreen(vm: AppViewModel, editor: EditorController, onMenu: () -> Unit 
             imeVisible = imeVisible, onToggleKeyboard = { toggleKeyboard() },
             onKey = { k -> scope.launch { editor.key(k) } },
             onText = { t -> scope.launch { editor.typeText(t) } },
+        )
+    }
+
+    val rp = runProfiles
+    if (showProfiles && rp != null) {
+        RunProfilesDialog(
+            client = client, projectId = rp.projectId, initial = rp.data,
+            activeFile = active?.takeIf { it.projectId == rp.projectId }?.path, canWrite = canWrite,
+            onSaved = { runProfiles = LoadedProfiles(rp.projectId, it) }, onDismiss = { showProfiles = false },
         )
     }
 

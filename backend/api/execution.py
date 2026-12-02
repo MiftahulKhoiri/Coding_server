@@ -20,21 +20,46 @@ def _out(job) -> dict:
     return job.public() if hasattr(job, "public") else job
 
 
+def _apply_profile(body: RunRequest, root) -> RunRequest:
+    """Gabungkan run profile (bila diminta) dengan isi request; nilai request yang diisi selalu menang."""
+    from backend.services import run_profiles
+
+    if body.profile is None:
+        if not body.path:
+            raise AppError("path atau profile wajib diisi", code="no_target")
+        return body
+    p = run_profiles.find(root, body.profile)
+    if p is None:
+        raise AppError("Belum ada run profile aktif", code="profile_not_found", status_code=404)
+    path = body.path or p.file
+    if not path:
+        raise AppError(f"Profil '{p.name}' memakai file aktif: kirim path", code="no_target")
+    return body.model_copy(update={
+        "path": path, "args": body.args or p.args, "env": {**p.env, **body.env},
+        "cwd": body.cwd if body.cwd is not None else (p.cwd or None),
+        "stdin": body.stdin if body.stdin is not None else p.stdin,
+        "timeout": body.timeout or p.timeout, "interactive": body.interactive or p.interactive,
+    })
+
+
 @router.post("/run", response_model=JobOut, status_code=202, summary="Jalankan file (build dulu bila perlu)")
 async def run(body: RunRequest, user: dict = Depends(require("execute")), svc: Services = Depends(services)):
     root = project_dir(svc, body.project_id, user)
+    body = _apply_profile(body, root)
     job = await svc.execution.submit(user=user, project_id=body.project_id, project_dir=root, file_rel=body.path,
                                      action="run", language=body.language, args=body.args, stdin=body.stdin,
-                                     interactive=body.interactive, timeout=body.timeout)
-    svc.db.audit("execute", user=user, target=f"{body.project_id}:{body.path}", detail={"process_id": job.id})
+                                     interactive=body.interactive, timeout=body.timeout, env=body.env, cwd=body.cwd)
+    svc.db.audit("execute", user=user, target=f"{body.project_id}:{body.path}",
+                 detail={"process_id": job.id, **({"profile": body.profile} if body.profile else {})})
     return job.public()
 
 
 @router.post("/build", response_model=JobOut, status_code=202, summary="Kompilasi / periksa sintaks file")
 async def build(body: RunRequest, user: dict = Depends(require("build")), svc: Services = Depends(services)):
     root = project_dir(svc, body.project_id, user)
+    body = _apply_profile(body, root)
     job = await svc.execution.submit(user=user, project_id=body.project_id, project_dir=root, file_rel=body.path,
-                                     action="build", language=body.language)
+                                     action="build", language=body.language, env=body.env)
     svc.db.audit("build", user=user, target=f"{body.project_id}:{body.path}", detail={"process_id": job.id})
     return job.public()
 

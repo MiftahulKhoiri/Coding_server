@@ -192,13 +192,22 @@ class ExecutionService:
 
     async def submit(self, *, user: dict, project_id: str, project_dir: Path, file_rel: str, action: str,
                      language: str | None = None, args: list[str] | None = None, stdin: str | None = None,
-                     interactive: bool = False, timeout: int | None = None) -> Job:
+                     interactive: bool = False, timeout: int | None = None, env: dict[str, str] | None = None,
+                     cwd: str | None = None) -> Job:
         from backend.services.file_service import FileService
+        from backend.services.run_profiles import check_env
 
         fs = FileService(self.s, self.db)
         src = fs.resolve(project_dir, file_rel, must_exist=True, allow_root=False)
         if not src.is_file():
             raise AppError("Target harus berupa file", code="not_a_file")
+        user_env = check_env(env)
+        run_cwd = None
+        if cwd:
+            run_cwd = fs.resolve(project_dir, cwd, must_exist=True, allow_root=True)
+            if not run_cwd.is_dir():
+                raise AppError("Folder kerja (cwd) harus berupa folder di dalam proyek", code="bad_cwd")
+            run_cwd = run_cwd.resolve()
         engine = self.registry.get(language) if language else self.registry.for_file(src)
         if engine is None:
             raise AppError(f"Tidak ada engine untuk file '{src.name}'", code="no_engine")
@@ -239,6 +248,11 @@ class ExecutionService:
         except AppError:
             self.jobs.pop(job.id, None)
             raise
+        for st in steps:  # run profile: env untuk semua langkah, cwd hanya untuk langkah run
+            if user_env:
+                st.env = {**st.env, **user_env}
+            if run_cwd is not None and st.phase == "run":
+                st.cwd = run_cwd
         job.command = [s.argv for s in steps]
         job.task = asyncio.create_task(self._run(job, engine, ctx, steps, stdin, interactive))
         return job

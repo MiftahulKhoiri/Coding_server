@@ -12,6 +12,11 @@ import id.codingserver.android.ui.editor.DiagnosticParser
 import id.codingserver.android.ui.editor.quickOpenFilter
 import id.codingserver.android.ui.editor.TextEdits
 import id.codingserver.android.ui.editor.TextEditItem
+import id.codingserver.android.ui.editor.joinArgs
+import id.codingserver.android.ui.editor.parseEnv
+import id.codingserver.android.ui.editor.splitArgs
+import id.codingserver.android.data.api.RunProfiles
+import id.codingserver.android.data.api.RunRequest
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
 import org.junit.Test
@@ -113,5 +118,17 @@ class UnitTests {
         assertEquals("print(1)", parts[1].text)
         // blok kode yang belum ditutup (masih streaming) tetap jadi kode
         assertTrue(splitMarkdown("```js\nlet a").last().code)
+    }
+
+    @Test fun runProfileArgsEnvAndJson() {
+        assertEquals(listOf("--port", "8000", "teks berspasi", "a\"b", ""), splitArgs("--port 8000 \"teks berspasi\" a\\\"b ''"))
+        val args = listOf("a b", "c", "x\"y")
+        assertEquals(args, splitArgs(joinArgs(args)))
+        assertEquals(mapOf("A" to "1", "B" to "x=y"), parseEnv("A=1\n# komentar\n\nB=x=y\nrusak"))
+        val rp = ApiJson.decodeFromString(RunProfiles.serializer(),
+            """{"active":"dev","profiles":[{"name":"dev","file":"m.py","args":["-v"],"env":{"K":"V"},"timeout":5}]}""")
+        assertEquals("m.py", rp.current()?.file)
+        val body = ApiJson.encodeToString(RunRequest.serializer(), RunRequest(project_id = "p", path = "", profile = "dev"))
+        assertTrue(body.contains("\"profile\":\"dev\"") && !body.contains("\"cwd\""))
     }
 }

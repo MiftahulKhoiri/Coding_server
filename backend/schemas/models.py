@@ -213,12 +213,15 @@ class RestoreRequest(BaseModel):
 # ---------- execution ----------
 class RunRequest(BaseModel):
     project_id: str
-    path: str
+    path: str = ""  # kosong = pakai file dari run profile
     language: str | None = None
     args: list[str] = Field(default_factory=list, max_length=64)
     stdin: str | None = Field(default=None, max_length=1_000_000)
     interactive: bool = False
     timeout: int | None = Field(default=None, ge=1, le=3600)
+    env: dict[str, str] = Field(default_factory=dict)
+    cwd: str | None = Field(default=None, max_length=512)  # folder kerja relatif proyek (langkah run)
+    profile: str | None = Field(default=None, max_length=40)  # nama run profile; nilai request yang diisi menang
 
 
 class InstallRequest(BaseModel):

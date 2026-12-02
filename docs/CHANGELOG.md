@@ -1,5 +1,14 @@
 # Changelog
 
+## 1.11.0 — 2026-12-02
+### Ditambah
+- **Run profile per proyek** (`.codingserver/run.json`, ikut Git & backup): argumen, variabel lingkungan, folder
+  kerja, stdin tetap, mode interaktif, dan batas waktu. Profil aktif dipakai tombol ▶ Jalankan & Build; file kosong =
+  file yang sedang aktif. Env yang mengatur sandbox/engine (PATH, HOME, LD_*, BASH_ENV, …) ditolak.
+- API `GET/PUT /projects/{id}/run-profiles`; `POST /execution/run|build` menerima `profile`, `env`, `cwd`
+  (nilai request menang atas profil). `path` boleh kosong bila profil menentukan file.
+- APK: Code Editor › ⋮ › **Run profile…** (tambah/ubah/hapus, pilih aktif), label `▶ nama-profil` di toolbar.
+
 ## 1.10.0 — 2026-12-02
 ### Ditambah
 - **Language server & formatter untuk 6 bahasa baru** — autocomplete, error langsung di editor, ke definisi,

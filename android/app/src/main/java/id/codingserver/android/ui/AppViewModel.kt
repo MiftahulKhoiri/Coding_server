@@ -322,10 +322,12 @@ class AppViewModel(application: Application) : AndroidViewModel(application) {
 
     // ---------- eksekusi ----------
     suspend fun execute(entry: FileEntry, build: Boolean, args: List<String> = emptyList(), stdin: String? = null,
-                        interactive: Boolean = false, projectId: String? = null): Result<Job> {
+                        interactive: Boolean = false, projectId: String? = null, profile: String? = null): Result<Job> {
         val c = _client.value ?: return Result.failure(ApiException("no_server", "Tidak terhubung"))
         val pid = projectId ?: _project.value?.id ?: return Result.failure(ApiException("no_project", "Buka proyek dulu"))
-        val req = RunRequest(project_id = pid, path = entry.path, args = args, stdin = stdin, interactive = interactive)
+        // path kosong + profile = file dari run profile; nilai profil (args, env, cwd, stdin) diisi server
+        val req = RunRequest(project_id = pid, path = entry.path, args = args, stdin = stdin, interactive = interactive,
+                             profile = profile)
         return apiCall { if (build) c.api.build(req) else c.api.run(req) }.onSuccess { attach(it) }
     }
 

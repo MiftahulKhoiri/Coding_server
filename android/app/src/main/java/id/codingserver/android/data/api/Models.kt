@@ -189,7 +189,17 @@ import kotlinx.serialization.json.JsonElement
 @Serializable data class RunRequest(
     val project_id: String, val path: String, val language: String? = null, val args: List<String> = emptyList(),
     val stdin: String? = null, val interactive: Boolean = false, val timeout: Int? = null,
+    val env: Map<String, String> = emptyMap(), val cwd: String? = null, val profile: String? = null,
 )
+/** Run profile proyek (.codingserver/run.json). file kosong = file aktif di editor. */
+@Serializable data class RunProfile(
+    val name: String, val file: String = "", val args: List<String> = emptyList(),
+    val env: Map<String, String> = emptyMap(), val cwd: String = "", val stdin: String? = null,
+    val timeout: Int? = null, val interactive: Boolean = false,
+)
+@Serializable data class RunProfiles(val active: String? = null, val profiles: List<RunProfile> = emptyList()) {
+    fun current(): RunProfile? = profiles.firstOrNull { it.name == active }
+}
 @Serializable data class Job(
     val process_id: String, val project_id: String = "", val user_id: Int = 0, val action: String = "run",
     val language: String = "", val file: String = "", val status: String = "QUEUED", val exit_code: Int? = null,
