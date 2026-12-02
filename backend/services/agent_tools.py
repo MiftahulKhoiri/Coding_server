@@ -321,7 +321,7 @@ async def _build_file(ctx: ToolContext, a: dict) -> str:
 async def _list_tests(ctx: ToolContext, _: dict) -> str:
     tests = detect_tests(ctx.root, ctx.svc.settings.cache_dir / "lang")
     if not tests:
-        return "Tidak ada perintah uji yang terdeteksi (pytest/unittest, go test, npm test, make test)."
+        return "Tidak ada perintah uji yang terdeteksi (pytest/unittest, go test, cargo test, zig build test, prove, npm test, make test)."
     return "\n".join(f"- id={t.id}: {' '.join(t.argv)}" + (f"  ({t.note})" if t.note else "") for t in tests)
 
 

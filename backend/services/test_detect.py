@@ -62,16 +62,29 @@ def detect(root: Path, cache_dir: Path) -> list[DetectedTest]:
         has_pytest = venv_has_module(venv, "pytest") if venv else _python_has_pytest(sys_py)
         where = ".venv proyek" if venv else "Python sistem"
         if has_pytest:
-            out.append(DetectedTest("pytest", "pytest", [py, "-m", "pytest", "-q", "-p", "no:cacheprovider"],
+            out.append(DetectedTest("pytest", "pytest", [py, "-m", "pytest", "-q", "-rA", "-p", "no:cacheprovider"],
                                    env={"PYTHONDONTWRITEBYTECODE": "1"}, note=where if venv else ""))
         out.append(DetectedTest("unittest", "unittest", [py, "-m", "unittest", "discover", "-v"],
                                env={"PYTHONDONTWRITEBYTECODE": "1"},
                                note="" if out else f"pytest tidak terpasang di {where} (pasang dengan install_deps)"))
     go = find_executable("go")
     if go and (root / "go.mod").is_file():
-        out.append(DetectedTest("go", "go test", [go, "test", "./..."],
+        out.append(DetectedTest("go", "go test", [go, "test", "-v", "./..."],
                                env={"GOCACHE": str(cache_dir / "go-build"), "GOPATH": str(cache_dir / "gopath"),
                                     "GOFLAGS": "-mod=mod", "GOTOOLCHAIN": "local"}))
+    cargo = find_executable("cargo")
+    if cargo and (root / "Cargo.toml").is_file():
+        out.append(DetectedTest("cargo", "cargo test", [cargo, "test", "--offline"],
+                               env={"CARGO_HOME": str(cache_dir / "cargo"),
+                                    "CARGO_TARGET_DIR": str(cache_dir / "cargo-target")}))
+    zig = find_executable("zig")
+    if zig and (root / "build.zig").is_file():
+        out.append(DetectedTest("zig", "zig build test", [zig, "build", "test", "--summary", "all"],
+                               env={"ZIG_GLOBAL_CACHE_DIR": str(cache_dir / "zig-global"),
+                                    "ZIG_LOCAL_CACHE_DIR": str(cache_dir / "zig-local")}))
+    prove = find_executable("prove")
+    if prove and (root / "t").is_dir() and any((root / "t").glob("*.t")):
+        out.append(DetectedTest("prove", "prove (Perl)", [prove, "-l", "-v", "t"]))
     pkg = root / "package.json"
     npm = find_executable("npm")
     if npm and pkg.is_file():
@@ -91,3 +104,20 @@ def detect(root: Path, cache_dir: Path) -> list[DetectedTest]:
         except OSError:
             pass
     return out
+
+
+# Argumen penyaring per framework (nilai filter pengguna selalu satu elemen argv, tidak pernah lewat shell).
+FILTER_ARGS = {"pytest": ["-k"], "unittest": ["-k"], "go": ["-run"], "cargo": [], "zig": None, "prove": None,
+               "npm": None, "make": None}
+
+
+def with_filter(t: DetectedTest, flt: str | None) -> list[str]:
+    """argv uji dengan penyaring nama tes (bila framework mendukung)."""
+    if not flt:
+        return list(t.argv)
+    flag = FILTER_ARGS.get(t.id)
+    if flag is None:
+        raise ValueError(f"{t.framework} tidak mendukung penyaring nama tes")
+    if t.id == "go":  # ./... harus tetap paling akhir
+        return t.argv[:-1] + [*flag, flt, t.argv[-1]]
+    return [*t.argv, *flag, flt]

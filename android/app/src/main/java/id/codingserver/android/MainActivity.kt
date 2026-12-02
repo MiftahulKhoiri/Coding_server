@@ -49,6 +49,7 @@ import androidx.compose.material.icons.filled.Terminal
 import androidx.compose.material.icons.filled.AccountTree
 import androidx.compose.material.icons.filled.AutoFixHigh
 import androidx.compose.material.icons.filled.Dns
+import androidx.compose.material.icons.filled.Science
 import androidx.compose.material3.DrawerValue
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.HorizontalDivider
@@ -98,6 +99,7 @@ import id.codingserver.android.ui.git.GitScreen
 import id.codingserver.android.ui.http.HttpScreen
 import id.codingserver.android.ui.monitor.MonitorScreen
 import id.codingserver.android.ui.output.OutputScreen
+import id.codingserver.android.ui.testing.TestingScreen
 import id.codingserver.android.ui.projects.ExplorerScreen
 import id.codingserver.android.ui.projects.ProjectsScreen
 import id.codingserver.android.ui.servers.LoginScreen
@@ -124,6 +126,7 @@ private val DESTS = listOf(
     Dest("editor", "Code Editor", Icons.Default.Code, "WORKSPACE"),
     Dest("terminal", "Terminal", Icons.Default.Terminal, "DEVELOPMENT", perm = "terminal"),
     Dest("output", "Build Output", Icons.AutoMirrored.Filled.Article, "DEVELOPMENT"),
+    Dest("tests", "Testing Center", Icons.Default.Science, "DEVELOPMENT", perm = "execute"),
     // Uji Model & Profil Model ada di dalam Model AI (Laboratorium & Konfigurasi), bukan menu terpisah.
     Dest("ai_chat", "AI Chat", Icons.Default.SmartToy, "AI DEVELOPMENT", perm = "execute"),
     Dest("agent", "AI Agent", Icons.Default.AutoFixHigh, "AI DEVELOPMENT", perm = "execute"),
@@ -406,6 +409,9 @@ private fun NavGraph(nav: NavHostController, vm: AppViewModel, editor: EditorCon
         composable("output") {
             OutputScreen(vm, editor, onGotoEditor = { nav.navigate("editor") { launchSingleTop = true } },
                          onAskAi = { nav.navigate("ai_chat") { launchSingleTop = true } })
+        }
+        composable("tests") {
+            TestingScreen(vm, onOpenOutput = { nav.navigate("output") { launchSingleTop = true } }, onOpenFile = ::openFile)
         }
         composable("ai_chat") {
             AiChatScreen(vm, editor, onOpenModels = { openAi(AiModelTab.MODELS) },

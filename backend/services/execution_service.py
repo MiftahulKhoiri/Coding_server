@@ -2,6 +2,7 @@
 from __future__ import annotations
 
 import asyncio
+import os
 import json
 import time
 import uuid
@@ -69,17 +70,27 @@ class Job:
 
 
 class _CommandEngine:
-    """Pengganti engine untuk submit_command: tanpa runtime tambahan di luar sistem."""
+    """Pengganti engine untuk submit_command: folder runtime diambil dari program yang dijalankan
+    (mis. cargo/go/zig yang dipasang per-user di ~/.local/opt) agar terlihat di dalam sandbox."""
 
     language_id = "command"
+
+    def __init__(self, programs: list[str] | None = None) -> None:
+        from backend.core.sandbox import runtime_root
+
+        dirs: list[Path] = []
+        for prog in programs or []:
+            root = runtime_root(prog) if prog and os.path.isabs(prog) else None
+            if root and root not in dirs:
+                dirs.append(root)
+        self._dirs = dirs
 
     @staticmethod
     def extra_writable() -> list[Path]:
         return []
 
-    @staticmethod
-    def runtime_dirs() -> list[Path]:
-        return []
+    def runtime_dirs(self) -> list[Path]:
+        return list(self._dirs)
 
 
 class ExecutionService:
@@ -295,7 +306,8 @@ class ExecutionService:
         self.jobs[job.id] = job
         self._save(job)
         await self._emit(job, {"type": "status", "status": "QUEUED", "time": time.time()})
-        job.task = asyncio.create_task(self._run(job, _CommandEngine(), ctx, steps, None, False))
+        engine = _CommandEngine([a[0] for a, _ in commands if a])
+        job.task = asyncio.create_task(self._run(job, engine, ctx, steps, None, False))
         return job
 
     async def wait(self, job: Job, timeout: float | None = None) -> Job:

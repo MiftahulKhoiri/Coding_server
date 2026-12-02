@@ -506,3 +506,27 @@ import kotlinx.serialization.json.JsonElement
                                          val error: String? = null)
 @Serializable data class InstallPlan(val kinds: List<String> = emptyList(), val plans: List<InstallPlanItem> = emptyList(),
                                      val venv: String? = null, val network: Boolean = true)
+
+// ---------- Testing Center ----------
+@Serializable data class DetectedTest(
+    val id: String, val framework: String = "", val command: String = "", val note: String = "", val filter: Boolean = false,
+)
+@Serializable data class DetectedTests(val tests: List<DetectedTest> = emptyList())
+@Serializable data class TestRunRequest(val project_id: String, val id: String, val filter: String? = null)
+@Serializable data class TestCase(
+    val name: String, val status: String, val message: String? = null, val file: String? = null, val duration: Double? = null,
+)
+@Serializable data class TestSummary(
+    val passed: Int = 0, val failed: Int = 0, val error: Int = 0, val skipped: Int = 0, val total: Int = 0,
+    val result: String = "",
+)
+@Serializable data class TestResults(
+    val process_id: String, val framework: String = "", val status: String = "", val exit_code: Int? = null,
+    val duration: Double? = null, val started_at: Double? = null, val summary: TestSummary = TestSummary(),
+    val cases: List<TestCase> = emptyList(),
+)
+@Serializable data class TestRun(
+    val process_id: String, val framework: String = "", val status: String = "", val exit_code: Int? = null,
+    val duration: Double? = null, val started_at: Double? = null,
+)
+@Serializable data class TestHistory(val runs: List<TestRun> = emptyList())

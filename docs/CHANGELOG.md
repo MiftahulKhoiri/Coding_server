@@ -1,5 +1,17 @@
 # Changelog
 
+## 1.12.0 — 2026-12-02
+### Ditambah
+- **Testing Center** (menu DEVELOPMENT): pilih perintah uji yang terdeteksi, jalankan dengan penyaring nama tes,
+  lihat hasil per kasus (✓ lulus, ✗ gagal + pesan, ○ dilewati), **Ulangi yang gagal** (pytest, go, cargo,
+  unittest), buka file tes, dan riwayat uji proyek. Output live tetap di layar Build Output.
+- Deteksi uji baru: **cargo test** (`Cargo.toml`), **zig build test** (`build.zig`), **prove** (Perl, folder `t/`);
+  pytest kini dengan `-rA` dan go test `-v` agar hasil per kasus bisa diurai.
+- API `GET /tests/detect`, `POST /tests/run` (`id`, `filter`), `GET /tests/results/{process_id}`, `GET /tests/history`.
+### Diperbaiki
+- Perintah buatan server (uji, instal dependensi) kini melihat runtime per-user (`~/.local/opt/...`) di sandbox —
+  sebelumnya `cargo`/`zig` dari pemasang aplikasi tidak ditemukan.
+
 ## 1.11.0 — 2026-12-02
 ### Ditambah
 - **Run profile per proyek** (`.codingserver/run.json`, ikut Git & backup): argumen, variabel lingkungan, folder

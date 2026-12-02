@@ -17,6 +17,7 @@ import id.codingserver.android.ui.editor.parseEnv
 import id.codingserver.android.ui.editor.splitArgs
 import id.codingserver.android.data.api.RunProfiles
 import id.codingserver.android.data.api.RunRequest
+import id.codingserver.android.ui.testing.failedFilter
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
 import org.junit.Test
@@ -130,5 +131,14 @@ class UnitTests {
         assertEquals("m.py", rp.current()?.file)
         val body = ApiJson.encodeToString(RunRequest.serializer(), RunRequest(project_id = "p", path = "", profile = "dev"))
         assertTrue(body.contains("\"profile\":\"dev\"") && !body.contains("\"cwd\""))
+    }
+
+    @Test fun testingCenterRetryFilter() {
+        assertEquals("test_a or test_b", failedFilter("pytest", listOf("t/x.py::test_a", "t/x.py::K::test_b[1]", "t/y.py::test_a")))
+        assertEquals("^(TestA|TestB)$", failedFilter("go", listOf("TestA", "TestB/sub")))
+        assertEquals("salah", failedFilter("cargo", listOf("tests::salah")))
+        assertEquals(null, failedFilter("cargo", listOf("a", "b")))
+        assertEquals(null, failedFilter("npm", listOf("x")))
+        assertEquals(null, failedFilter("pytest", emptyList()))
     }
 }

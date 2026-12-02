@@ -11,7 +11,7 @@ from fastapi import FastAPI
 from fastapi.middleware.cors import CORSMiddleware
 
 from backend.api import (agent, ai, auth, lsp, backup, database, execution, files, git, http_client, monitor, preview, projects,
-                         system, terminal)
+                         system, terminal, testing)
 from backend.config import VERSION, Settings, get_settings
 from backend.core.exceptions import install_handlers
 from backend.core.logging import get_logger, setup_logging
@@ -62,7 +62,7 @@ def create_app(settings: Settings | None = None) -> FastAPI:
         app.add_middleware(CORSMiddleware, allow_origins=[o.strip() for o in settings.cors_origins.split(",")],
                            allow_methods=["*"], allow_headers=["*"])
     for r in (auth, system, monitor, projects, files, execution, terminal, database, git, http_client, backup, ai, lsp,
-              agent):
+              agent, testing):
         app.include_router(r.router, prefix=API_PREFIX)
     app.include_router(execution.ws_router)
     app.include_router(terminal.ws_router)
