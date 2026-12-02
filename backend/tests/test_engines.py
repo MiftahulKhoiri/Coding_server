@@ -209,3 +209,32 @@ def test_rust_cargo_project(client, auth, project):
     job = wait_job(client, auth, r.json()["process_id"])
     assert job["status"] == "COMPLETED", job
     assert 'hasil 42 ["x"]' in job["stdout"], job
+
+
+def test_find_executable_resolves_rustup_shims(tmp_path, monkeypatch):
+    """Shim rustup (rustc/cargo -> rustup) diganti biner toolchain aslinya; tanpa ini rustup mengira dipanggil
+    sebagai 'rustup' dan gagal ("unexpected argument")."""
+    import os
+    import stat
+
+    from backend.engines import base_engine
+
+    tc = tmp_path / "toolchains" / "stable" / "bin"
+    tc.mkdir(parents=True)
+    real = tc / "rustc"
+    real.write_text("#!/bin/sh\necho rustc asli\n")
+    real.chmod(real.stat().st_mode | stat.S_IEXEC)
+    shim_dir = tmp_path / "cargo" / "bin"
+    shim_dir.mkdir(parents=True)
+    rustup = shim_dir / "rustup"
+    rustup.write_text(f'#!/bin/sh\n[ "$1" = which ] && [ "$2" = rustc ] && echo {real} && exit 0\nexit 1\n')
+    rustup.chmod(rustup.stat().st_mode | stat.S_IEXEC)
+    (shim_dir / "rustc").symlink_to(rustup)
+    (shim_dir / "rustfmt").symlink_to(rustup)
+    monkeypatch.setenv("PATH", f"{shim_dir}:{os.environ.get('PATH', '')}")
+    base_engine._rustup_which.cache_clear()
+    assert base_engine.find_executable("rustc") == str(real)
+    # komponen yang tidak terpasang di toolchain -> dianggap tidak ada (bukan shim yang rusak)
+    fmt = base_engine.find_executable("rustfmt")
+    assert fmt is None or not fmt.endswith("rustup")
+    assert base_engine.find_executable("rustup") == str(rustup)

@@ -12,6 +12,10 @@
   path asli server tidak pernah dikirim ke aplikasi. Maks. 2 sesi debug bersamaan (`CS_DEBUG_MAX_SESSIONS`).
 - API `GET /debug/status`, WebSocket `/ws/debug?project_id&path` (protokol sederhana, alur DAP diatur server).
 - `requirements.txt`: `debugpy`. Debug C/C++/Rust butuh `gdb` (`sudo apt install gdb`; versi ≥ 14).
+### Diperbaiki
+- Rust yang dipasang lewat **rustup** (mis. runner CI, banyak PC): `rustc`/`cargo`/`rustfmt` adalah shim yang hanya
+  jalan lewat namanya; dulu path-nya diselesaikan ke `rustup` sehingga Jalankan, cargo test, rustfmt, dan
+  rust-analyzer gagal ("unexpected argument"). Kini dipakai biner toolchain asli (`rustup which`).
 ### Perawatan
 - **Cadangan otomatis DB metadata sebelum migrasi skema** (`coding_server.pre-migrate-v<lama>-<waktu>.db`, izin 0600,
   3 terakhir disimpan) memakai API backup SQLite.

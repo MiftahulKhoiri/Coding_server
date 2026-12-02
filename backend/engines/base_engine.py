@@ -1,6 +1,7 @@
 """Antarmuka bersama semua engine bahasa pemrograman."""
 from __future__ import annotations
 
+import functools
 import os
 import re
 import shutil
@@ -65,8 +66,24 @@ def find_executable(*names: str) -> str | None:
     for n in names:
         exe = shutil.which(n, path=path)
         if exe:
-            return os.path.realpath(exe)
+            real = os.path.realpath(exe)
+            if os.path.basename(real) == "rustup" and n != "rustup":
+                # shim rustup (cargo, rustc, rustfmt, …) hanya bekerja lewat nama aslinya: pakai biner toolchain
+                real = _rustup_which(real, n)
+                if real is None:
+                    continue
+            return real
     return None
+
+
+@functools.lru_cache(maxsize=32)
+def _rustup_which(rustup: str, name: str) -> str | None:
+    try:
+        out = subprocess.run([rustup, "which", name], capture_output=True, text=True, timeout=20)
+    except (OSError, subprocess.SubprocessError):
+        return None
+    p = out.stdout.strip()
+    return os.path.realpath(p) if out.returncode == 0 and p and os.path.isfile(p) else None
 
 
 class BaseEngine(ABC):
