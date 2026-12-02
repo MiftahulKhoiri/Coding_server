@@ -68,6 +68,7 @@ def create_app(settings: Settings | None = None) -> FastAPI:
     app.include_router(terminal.ws_router)
     app.include_router(ai.ws_router)
     app.include_router(lsp.ws_router)
+    app.include_router(agent.ws_router)
     app.include_router(preview.router)
 
     @app.get("/", include_in_schema=False)

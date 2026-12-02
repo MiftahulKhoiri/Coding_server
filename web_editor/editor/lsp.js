@@ -97,6 +97,12 @@ class Connection {
       }
       return;
     }
+    if (msg.id !== undefined && msg.method === "workspace/applyEdit") {  // hasil perintah code action
+      let applied = false;
+      try { applied = this.mgr.onApplyEdit(msg.params && msg.params.edit, (msg.params && msg.params.label) || ""); } catch { /* abaikan */ }
+      this.rawSend({ jsonrpc: "2.0", id: msg.id, result: { applied } });
+      return;
+    }
     if (msg.id !== undefined && msg.method) {  // request server->klien yang tidak ditangani proxy
       this.rawSend({ jsonrpc: "2.0", id: msg.id, result: null });
       return;
@@ -117,8 +123,14 @@ class Connection {
             signatureHelp: { signatureInformation: { documentationFormat: ["plaintext"], parameterInformation: { labelOffsetSupport: true } } },
             references: {},
             rename: { prepareSupport: false },
+            codeAction: {
+              codeActionLiteralSupport: { codeActionKind: { valueSet: ["", "quickfix", "refactor", "refactor.extract",
+                "refactor.inline", "refactor.rewrite", "source", "source.organizeImports", "source.fixAll"] } },
+              resolveSupport: { properties: ["edit"] }, dataSupport: true, isPreferredSupport: true,
+            },
           },
-          workspace: { configuration: true, workspaceFolders: true },
+          workspace: { configuration: true, workspaceFolders: true, applyEdit: true, symbol: {},
+                       workspaceEdit: { documentChanges: true }, executeCommand: {} },
           general: { positionEncodings: ["utf-16"] },
         },
         clientInfo: { name: "CODING_SERVER editor" },
@@ -156,6 +168,7 @@ export class LspManager {
     this.retries = new Map();   // server -> jumlah percobaan ulang
     this.ghosts = new Map();    // uri -> server: file proyek yang dibuka di LSP tanpa tab (untuk referensi/rename C/C++)
     this.diagWaiters = new Map(); // uri -> [resolve]
+    this.rawDiags = new Map();    // uri -> diagnostik LSP mentah (untuk konteks code action)
   }
 
   /** Tutup semua file tanpa tab (isinya bisa basi setelah rename menulis file di server). */
@@ -296,7 +309,14 @@ export class LspManager {
     }, Math.min(30000, 1500 * n));
   }
 
+  onApplyEdit(edit, label) {
+    const r = editsOf(edit);
+    if (!r || !Object.keys(r).length) return false;
+    try { this.host.applyWorkspaceEdit(r, label); return true; } catch { return false; }
+  }
+
   onDiagnostics(params) {
+    this.rawDiags.set(params.uri, params.diagnostics || []);
     const w = this.diagWaiters.get(params.uri);
     if (w) { this.diagWaiters.delete(params.uri); w.forEach((res) => res()); }
     for (const [id, d] of this.docs) {
@@ -411,17 +431,60 @@ export class LspManager {
       }, 15000);
     } catch (e) { return { error: e.message }; }
     if (!r) return { error: "Simbol di kursor tidak bisa diganti nama" };
-    const out = {};
-    const add = (uri, edits) => {
-      const path = pathOfUri(uri);
-      if (!path) return;  // file di luar proyek (header sistem) tidak pernah diubah
-      out[path] = (out[path] || []).concat(edits.map((e) => ({
-        startLine: e.range.start.line, startChar: e.range.start.character,
-        endLine: e.range.end.line, endChar: e.range.end.character, newText: e.newText })));
-    };
-    if (r.changes) for (const [uri, edits] of Object.entries(r.changes)) add(uri, edits);
-    if (r.documentChanges) for (const dc of r.documentChanges) if (dc.textDocument && dc.edits) add(dc.textDocument.uri, dc.edits);
-    return { edits: out };
+    return { edits: editsOf(r) };
+  }
+
+  /** Perbaikan cepat / refactor di kursor: [{title, kind, preferred, raw}] (raw = CodeAction atau Command LSP). */
+  async codeActions(tabId, state, from, to) {
+    const x = this.conn(tabId);
+    if (!x) return null;
+    const range = { start: toLsp(state.doc, from), end: toLsp(state.doc, to) };
+    const within = (d) => !(d.range.end.line < range.start.line || d.range.start.line > range.end.line);
+    const diagnostics = (this.rawDiags.get(x.d.uri) || []).filter(within);
+    let r;
+    try {
+      r = await x.c.request("textDocument/codeAction", { textDocument: { uri: x.d.uri }, range,
+        context: { diagnostics, triggerKind: 1 } }, 10000);
+    } catch (e) { return { error: e.message }; }
+    return (r || []).filter((a) => !a.disabled).slice(0, 60)
+      .map((a) => ({ title: a.title, kind: a.kind || (a.command && typeof a.command === "string" ? "command" : ""),
+                     preferred: !!a.isPreferred, raw: a }));
+  }
+
+  /**
+   * Jalankan code action: edit langsung dikembalikan ({path: [TextEdit]}); action tanpa edit di-resolve dulu;
+   * Command dijalankan di server (hasilnya datang lewat workspace/applyEdit).
+   */
+  async runCodeAction(tabId, raw) {
+    const x = this.conn(tabId);
+    if (!x) return { error: "Language server tidak aktif" };
+    let a = raw;
+    try {
+      const prov = x.c.capabilities.codeActionProvider;
+      if (!a.edit && a.title && !(typeof a.command === "string") && prov && prov.resolveProvider) {
+        a = (await x.c.request("codeAction/resolve", a, 10000)) || a;
+      }
+      const edits = a.edit ? editsOf(a.edit) : null;
+      const cmd = typeof a.command === "string" ? a : a.command;
+      if (cmd && cmd.command) {
+        await x.c.request("workspace/executeCommand", { command: cmd.command, arguments: cmd.arguments || [] }, 15000);
+      }
+      return { edits: edits || {} };
+    } catch (e) { return { error: e.message }; }
+  }
+
+  /** Cari simbol di seluruh proyek: [{name, kind, container, path, line, column}] (path null = di luar proyek). */
+  async workspaceSymbols(tabId, query) {
+    const x = this.conn(tabId);
+    if (!x) return null;
+    let r;
+    try { r = await x.c.request("workspace/symbol", { query }, 10000); } catch (e) { return { error: e.message }; }
+    return (r || []).slice(0, 300).map((s) => {
+      const loc = s.location || {};
+      const range = loc.range || { start: { line: 0, character: 0 } };
+      return { name: s.name, kind: SYMBOL_KIND[s.kind] || "", container: s.containerName || "",
+               path: pathOfUri(loc.uri), line: range.start.line + 1, column: range.start.character + 1 };
+    }).filter((s) => s.path);
   }
 
   /** Simbol dokumen (outline): [{name, kind, detail, depth, line, endLine}] — line 1-based. */
@@ -468,6 +531,22 @@ export class LspManager {
       return { label: sig.label, active, more: r.signatures.length > 1 ? r.signatures.length : 0 };
     } catch { return null; }
   }
+}
+
+/** WorkspaceEdit LSP -> {path: [{startLine, startChar, endLine, endChar, newText}]}; file di luar proyek diabaikan. */
+export function editsOf(we) {
+  const out = {};
+  if (!we) return out;
+  const add = (uri, edits) => {
+    const path = pathOfUri(uri);
+    if (!path || !edits) return;  // file di luar proyek (header sistem, std) tidak pernah diubah
+    out[path] = (out[path] || []).concat(edits.map((e) => ({
+      startLine: e.range.start.line, startChar: e.range.start.character,
+      endLine: e.range.end.line, endChar: e.range.end.character, newText: e.newText })));
+  };
+  if (we.changes) for (const [uri, edits] of Object.entries(we.changes)) add(uri, edits);
+  if (we.documentChanges) for (const dc of we.documentChanges) if (dc.textDocument && dc.edits) add(dc.textDocument.uri, dc.edits);
+  return out;
 }
 
 export function applyDiagnosticsTo(state, diags) {

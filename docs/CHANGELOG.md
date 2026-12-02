@@ -1,5 +1,14 @@
 # Changelog
 
+## 1.13.0 — 2026-12-02
+### Ditambah
+- **Perbaikan cepat (quick fix) & refactor** dari language server: Code Editor › ⋮ › *Perbaikan cepat…* — daftar
+  code action di kursor/seleksi (★ = disarankan), termasuk resolve dan perintah server (`workspace/applyEdit`).
+  Perubahan ke file yang tidak terbuka diterapkan seperti rename (dengan cek konflik).
+- **Cari simbol di proyek** (`workspace/symbol`): Code Editor › ⋮ › *Cari simbol di proyek…*, ketuk untuk melompat.
+- **AI Agent tanpa polling**: WebSocket `/ws/agent/{task_id}` mendorong status, log, dan proposal begitu berubah
+  (progres token maks. 1x/detik); APK memakai stream ini dan kembali ke polling bila koneksi gagal.
+
 ## 1.12.0 — 2026-12-02
 ### Ditambah
 - **Testing Center** (menu DEVELOPMENT): pilih perintah uji yang terdeteksi, jalankan dengan penyaring nama tes,

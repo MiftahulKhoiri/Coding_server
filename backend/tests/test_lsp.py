@@ -43,12 +43,12 @@ class Client:
             self.notes.append(m)
         raise AssertionError(f"tidak menerima {method}")
 
-    def init(self):
+    def init(self, extra: dict | None = None):
         ready = self.ws.receive_json()
         assert ready["method"] == "cs/ready", ready
-        r = self.request("initialize", {"capabilities": {"textDocument": {
-            "publishDiagnostics": {}, "completion": {"completionItem": {"snippetSupport": False}},
-            "hover": {"contentFormat": ["plaintext", "markdown"]}, "definition": {}}}})
+        td = {"publishDiagnostics": {}, "completion": {"completionItem": {"snippetSupport": False}},
+              "hover": {"contentFormat": ["plaintext", "markdown"]}, "definition": {}, **(extra or {})}
+        r = self.request("initialize", {"capabilities": {"textDocument": td, "workspace": {"symbol": {}}}})
         assert "capabilities" in r["result"], r
         self.notify("initialized", {})
         return r
@@ -210,6 +210,39 @@ def test_more_language_servers(client, auth, token, project, lang, lang_id, path
                     break
                 time.sleep(1)
             assert any(expect in lab for lab in labels), (sorted(labels)[:30], [str(n)[:300] for n in c.notes[-8:]])
+        c.shutdown()
+
+
+@pytest.mark.skipif(not lsp_available("rust"), reason="rust-analyzer tidak terpasang")
+def test_rust_code_action_and_workspace_symbol(client, auth, token, project):
+    """Perbaikan cepat (code action + resolve) dan cari simbol proyek lewat proxy."""
+    put(client, auth, project, "Cargo.toml", '[package]\nname = "contoh"\nversion = "0.1.0"\nedition = "2021"\n')
+    text = "fn hitung_total(a: i32) -> i32 { a * 2 }\nfn main() {\n    let nilai = hitung_total(3);\n    println!(\"{}\", nilai);\n}\n"
+    put(client, auth, project, "src/main.rs", text)
+    with client.websocket_connect(f"/ws/lsp?project_id={project}&language=rust&token={token}") as ws:
+        c = Client(ws)
+        c.init({"codeAction": {"codeActionLiteralSupport": {"codeActionKind": {"valueSet": [
+            "", "quickfix", "refactor", "refactor.extract", "refactor.inline", "refactor.rewrite", "source"]}},
+            "resolveSupport": {"properties": ["edit"]}}})
+        uri = URI + "src/main.rs"
+        c.notify("textDocument/didOpen", {"textDocument": {"uri": uri, "languageId": "rust", "version": 1, "text": text}})
+        titles: list[str] = []
+        for _ in range(25):
+            r = c.request("textDocument/codeAction", {"textDocument": {"uri": uri}, "context": {"diagnostics": []},
+                                                      "range": {"start": {"line": 2, "character": 8}, "end": {"line": 2, "character": 8}}})
+            titles = [a.get("title", "") for a in (r.get("result") or [])]
+            if titles:
+                break
+            time.sleep(1)
+        assert titles, "tidak ada code action"
+        syms = []
+        for _ in range(10):
+            r = c.request("workspace/symbol", {"query": "hitung_total"})
+            syms = r.get("result") or []
+            if syms:
+                break
+            time.sleep(1)
+        assert any(s["name"] == "hitung_total" and s["location"]["uri"] == uri for s in syms), syms
         c.shutdown()
 
 

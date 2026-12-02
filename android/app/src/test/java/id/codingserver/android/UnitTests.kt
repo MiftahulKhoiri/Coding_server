@@ -18,6 +18,8 @@ import id.codingserver.android.ui.editor.splitArgs
 import id.codingserver.android.data.api.RunProfiles
 import id.codingserver.android.data.api.RunRequest
 import id.codingserver.android.ui.testing.failedFilter
+import id.codingserver.android.data.api.AgentStreamEvent
+import id.codingserver.android.data.api.parseAgentStreamMessage
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
 import org.junit.Test
@@ -140,5 +142,17 @@ class UnitTests {
         assertEquals(null, failedFilter("cargo", listOf("a", "b")))
         assertEquals(null, failedFilter("npm", listOf("x")))
         assertEquals(null, failedFilter("pytest", emptyList()))
+    }
+
+    @Test fun agentStreamMessages() {
+        val t = parseAgentStreamMessage("""{"type":"task","task":{"id":"a1","status":"RUNNING","live":null}}""")
+        assertTrue(t is AgentStreamEvent.TaskUpdate && t.task.status == "RUNNING")
+        val e = parseAgentStreamMessage("""{"type":"events","events":[{"id":3,"ts":1.5,"kind":"tool","data":{"x":1}}]}""")
+        assertTrue(e is AgentStreamEvent.Events && e.events.single().id == 3)
+        val p = parseAgentStreamMessage("""{"type":"proposals","proposals":[{"id":7,"path":"a.py","status":"pending"}]}""")
+        assertTrue(p is AgentStreamEvent.Proposals && p.proposals.single().path == "a.py")
+        assertTrue(parseAgentStreamMessage("""{"type":"end","task":{"id":"a1","status":"COMPLETED"}}""") is AgentStreamEvent.End)
+        assertTrue(parseAgentStreamMessage("""{"type":"error","message":"x"}""") is AgentStreamEvent.Failed)
+        assertEquals(null, parseAgentStreamMessage("bukan json"))
     }
 }

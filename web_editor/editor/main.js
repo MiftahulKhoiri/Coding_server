@@ -73,7 +73,23 @@ const lsp = new LspManager({
     if (t) t.state = applyDiagnosticsTo(t.state, diags);
   },
   onStatus(text) { callBridge("onLspStatus", text); },
+  // Edit dari server (workspace/applyEdit, mis. hasil perintah code action): tab terbuka diubah, sisanya ke Kotlin.
+  applyWorkspaceEdit(edits, label) { applyWorkspaceEdits(edits, label || "Perubahan language server"); },
 });
+
+/** Terapkan {path: [TextEdit]}: tab terbuka langsung, file lain dikirim ke Kotlin (sama seperti rename). */
+function applyWorkspaceEdits(edits, label) {
+  const remote = {};
+  let local = 0, count = 0;
+  for (const [path, list] of Object.entries(edits || {})) {
+    count += list.length;
+    const tid = findTab(path);
+    if (tid) { applyEditsToTab(tid, list); local++; } else remote[path] = list;
+  }
+  if (count) callBridge("onRenameEdits", JSON.stringify({ newName: label, files: Object.keys(edits).length, edits: count, local, remote }));
+  return count;
+}
+let pendingActions = [];
 
 // Completion: LSP bila tersedia untuk tab aktif, selain itu kata-kata di dokumen.
 async function lspCompletion(ctx) {
@@ -606,6 +622,37 @@ window.CS = {
       }
       lsp.dropGhosts(id);
       callBridge("onRenameEdits", JSON.stringify({ newName, files: Object.keys(r.edits).length, edits: count, local, remote }));
+    });
+    return true;
+  },
+  /** Perbaikan cepat di kursor/seleksi; daftar judul lewat bridge.onCodeActions(json). */
+  codeActions() {
+    if (!current || !lsp.supports(current)) { showInfo("Perbaikan cepat butuh language server untuk bahasa ini."); return false; }
+    const id = current;
+    const sel = view.state.selection.main;
+    lsp.codeActions(id, view.state, sel.from, sel.to).then((r) => {
+      if (!r || r.error) { callBridge("onCodeActions", "[]"); return; }
+      pendingActions = r.map((a) => ({ id, raw: a.raw }));
+      callBridge("onCodeActions", JSON.stringify(r.map((a, i) => ({ index: i, title: a.title, kind: a.kind, preferred: a.preferred }))));
+    });
+    return true;
+  },
+  applyCodeAction(index) {
+    const a = pendingActions[index];
+    if (!a) return false;
+    pendingActions = [];
+    lsp.runCodeAction(a.id, a.raw).then((r) => {
+      if (!r || r.error) { showInfo("Perbaikan gagal" + (r && r.error ? ": " + r.error : "")); return; }
+      applyWorkspaceEdits(r.edits, a.raw.title || "Perbaikan");
+      lsp.dropGhosts(a.id);
+    });
+    return true;
+  },
+  /** Cari simbol di seluruh proyek (workspace/symbol); hasil lewat bridge.onWorkspaceSymbols(json). */
+  workspaceSymbols(query) {
+    if (!current || !lsp.supports(current)) { showInfo("Cari simbol proyek butuh language server untuk bahasa ini."); return false; }
+    lsp.workspaceSymbols(current, query || "").then((r) => {
+      callBridge("onWorkspaceSymbols", JSON.stringify(r && !r.error ? r : []));
     });
     return true;
   },

@@ -95,6 +95,9 @@ fun EditorScreen(vm: AppViewModel, editor: EditorController, onMenu: () -> Unit 
     var renameFrom by remember { mutableStateOf<String?>(null) }
     var problemList by remember { mutableStateOf<List<Problem>?>(null) }
     var busy by remember { mutableStateOf<String?>(null) }
+    var codeActionList by remember { mutableStateOf<List<CodeActionItem>?>(null) }
+    var symbolSearch by remember { mutableStateOf(false) }
+    var symbolResults by remember { mutableStateOf<List<WorkspaceSymbolItem>?>(null) }
     val problems by editor.problems.collectAsState()
     val breadcrumb by editor.breadcrumb.collectAsState()
     val imeVisible = WindowInsets.isImeVisible
@@ -258,6 +261,11 @@ fun EditorScreen(vm: AppViewModel, editor: EditorController, onMenu: () -> Unit 
                 is EditorEvent.References -> { busy = null; refs = ev.result }
                 is EditorEvent.RenameDone -> applyRemoteRename(ev.result)
                 is EditorEvent.Outline -> symbols = ev.items
+                is EditorEvent.CodeActions -> {
+                    busy = null
+                    if (ev.items.isEmpty()) vm.toast("Tidak ada perbaikan cepat di posisi ini") else codeActionList = ev.items
+                }
+                is EditorEvent.WorkspaceSymbols -> { busy = null; symbolResults = ev.items }
                 is EditorEvent.OpenFile -> {
                     val pid = project?.id ?: vm.tabs.value.firstOrNull { it.id == activeId }?.projectId
                     if (pid != null) {
@@ -345,6 +353,10 @@ fun EditorScreen(vm: AppViewModel, editor: EditorController, onMenu: () -> Unit 
                         onClick = { menu = false; scope.launch { formatActive() } })
                     DropdownMenuItem({ Text("Masalah (error & peringatan)") }, enabled = active != null,
                         onClick = { menu = false; scope.launch { problemList = editor.problemList() } })
+                    if (canWrite) DropdownMenuItem({ Text("Perbaikan cepat (quick fix)…") }, enabled = active != null && busy == null,
+                        onClick = { menu = false; scope.launch { if (editor.codeActions()) busy = "Mencari perbaikan…" } })
+                    DropdownMenuItem({ Text("Cari simbol di proyek…") }, enabled = active != null,
+                        onClick = { menu = false; symbolResults = null; symbolSearch = true })
                     DropdownMenuItem({ Text("Cari semua referensi") }, enabled = active != null && busy == null, onClick = {
                         menu = false
                         scope.launch { busy = "Mencari referensi…"; editor.findReferences(cFamilyPreload()); }
@@ -408,6 +420,65 @@ fun EditorScreen(vm: AppViewModel, editor: EditorController, onMenu: () -> Unit 
             imeVisible = imeVisible, onToggleKeyboard = { toggleKeyboard() },
             onKey = { k -> scope.launch { editor.key(k) } },
             onText = { t -> scope.launch { editor.typeText(t) } },
+        )
+    }
+
+    codeActionList?.let { list ->
+        AlertDialog(
+            onDismissRequest = { codeActionList = null },
+            title = { Text("Perbaikan cepat") },
+            text = {
+                LazyColumn(Modifier.heightIn(max = 420.dp)) {
+                    items(list) { a ->
+                        Text((if (a.preferred) "★ " else "") + a.title + (if (a.kind.isNotBlank()) "  · ${a.kind}" else ""),
+                            style = MaterialTheme.typography.bodyMedium,
+                            modifier = Modifier.fillMaxWidth().clickable {
+                                codeActionList = null
+                                scope.launch { editor.applyCodeAction(a.index) }
+                            }.padding(vertical = 8.dp))
+                    }
+                }
+            },
+            confirmButton = { TextButton(onClick = { codeActionList = null }) { Text("Tutup") } },
+        )
+    }
+    if (symbolSearch) {
+        var query by remember { mutableStateOf("") }
+        AlertDialog(
+            onDismissRequest = { symbolSearch = false },
+            title = { Text("Cari simbol di proyek") },
+            text = {
+                Column {
+                    OutlinedTextField(query, { query = it }, singleLine = true, label = { Text("Nama fungsi/kelas/variabel") },
+                        modifier = Modifier.fillMaxWidth())
+                    symbolResults?.let { res ->
+                        if (res.isEmpty()) Text("Tidak ditemukan", style = MaterialTheme.typography.bodySmall)
+                        LazyColumn(Modifier.heightIn(max = 380.dp)) {
+                            items(res) { s ->
+                                Column(Modifier.fillMaxWidth().clickable {
+                                    symbolSearch = false
+                                    val pid = project?.id ?: active?.projectId
+                                    if (pid != null) {
+                                        val tab = EditorTab(pid, s.path, null)
+                                        scope.launch {
+                                            if (editor.hasTab(tab.id)) { vm.setActiveTab(tab.id); editor.switchTab(tab.id); editor.gotoLine(s.line, s.column) }
+                                            else { pendingGoto = Triple(tab.id, s.line, s.column); vm.addOrFocusTab(tab) }
+                                        }
+                                    }
+                                }.padding(vertical = 6.dp)) {
+                                    Text(s.name + (if (s.kind.isNotBlank()) "  · ${s.kind}" else ""), style = MaterialTheme.typography.bodyMedium)
+                                    Text("${s.path}:${s.line}" + (if (s.container.isNotBlank()) " — ${s.container}" else ""),
+                                        style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                                }
+                            }
+                        }
+                    }
+                }
+            },
+            confirmButton = { TextButton(enabled = busy == null, onClick = {
+                scope.launch { if (editor.workspaceSymbols(query.trim())) busy = "Mencari simbol…" }
+            }) { Text("Cari") } },
+            dismissButton = { TextButton(onClick = { symbolSearch = false }) { Text("Tutup") } },
         )
     }
 

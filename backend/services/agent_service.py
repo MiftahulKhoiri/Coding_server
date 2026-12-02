@@ -250,6 +250,35 @@ class AgentService:
         self._pause_now: set[str] = set()  # jeda segera: panggilan model yang sedang berjalan dihentikan
         # Proses model yang sedang berjalan per task (di memori, tidak disimpan): tahap, token, teks terakhir.
         self._live: dict[str, dict] = {}
+        # Pemantau WebSocket per task: dibangunkan setiap ada event/perubahan status (tanpa polling klien).
+        self._watchers: dict[str, set[asyncio.Event]] = {}
+
+    def watch(self, task_id: str) -> asyncio.Event:
+        ev = asyncio.Event()
+        self._watchers.setdefault(task_id, set()).add(ev)
+        return ev
+
+    def unwatch(self, task_id: str, ev: asyncio.Event) -> None:
+        s = self._watchers.get(task_id)
+        if s:
+            s.discard(ev)
+            if not s:
+                self._watchers.pop(task_id, None)
+
+    def _notify(self, task_id: str) -> None:
+        evs = self._watchers.get(task_id)
+        if not evs:
+            return
+        try:
+            loop = asyncio.get_running_loop()
+        except RuntimeError:
+            loop = None
+        for ev in list(evs):
+            ev_loop = getattr(ev, "_loop", None)
+            if loop is not None and (ev_loop is None or ev_loop is loop):
+                ev.set()
+            elif ev_loop is not None:  # dipanggil dari thread lain
+                ev_loop.call_soon_threadsafe(ev.set)
 
     def recover(self) -> None:
         """Pemulihan saat server mulai (lifespan): task yang sedang berjalan saat server mati menjadi PAUSED,
@@ -281,10 +310,12 @@ class AgentService:
         f["updated_at"] = _now()
         cols = ", ".join(f"{k}=?" for k in f)
         self.db.execute(f"UPDATE agent_tasks SET {cols} WHERE id=?", (*f.values(), task_id))
+        self._notify(task_id)
 
     def _event(self, task_id: str, kind: str, data: dict) -> None:
         self.db.execute("INSERT INTO agent_events(task_id, ts, kind, data) VALUES(?,?,?,?)",
                         (task_id, _now(), kind, json.dumps(data, ensure_ascii=False, default=str)[:60_000]))
+        self._notify(task_id)
 
     def public(self, row: dict, detail: bool = False) -> dict:
         out = {k: row.get(k) for k in ("id", "user_id", "project_id", "title", "description", "status", "stage",
@@ -671,9 +702,14 @@ class AgentService:
         live["approx_prompt_tokens"] = sum(len(str(m.get("content") or "")) for m in messages) // 4
         live.update(phase="prompt", started=time.time())
 
+        pushed = [0.0]
+
         async def collect() -> None:
             async for kind, text in prov.stream_chat(model, messages, temp, max_tok, extra):
                 now = time.time()
+                if now - pushed[0] >= 1.0:  # dorong progres token ke pemantau WebSocket, maks. 1x/detik
+                    pushed[0] = now
+                    self._notify(task_id)
                 if live["first_token_s"] is None:
                     live["first_token_s"] = round(now - live["started"], 1)
                 if kind == "delta":

@@ -30,7 +30,14 @@ sealed interface EditorEvent {
     data class References(val result: ReferenceResult) : EditorEvent
     data class RenameDone(val result: RenameResult) : EditorEvent
     data class Outline(val items: List<OutlineItem>) : EditorEvent
+    data class CodeActions(val items: List<CodeActionItem>) : EditorEvent
+    data class WorkspaceSymbols(val items: List<WorkspaceSymbolItem>) : EditorEvent
 }
+
+/** Perbaikan cepat / refactor dari language server (index = posisi di daftar terakhir di WebView). */
+@Serializable data class CodeActionItem(val index: Int, val title: String, val kind: String = "", val preferred: Boolean = false)
+@Serializable data class WorkspaceSymbolItem(val name: String, val kind: String = "", val container: String = "",
+                                             val path: String = "", val line: Int = 1, val column: Int = 1)
 
 @Serializable data class OutlineItem(val name: String, val kind: String = "", val detail: String = "", val depth: Int = 0,
                                      val line: Int = 1)
@@ -89,6 +96,14 @@ class EditorBridge(private val c: EditorController) {
     @JavascriptInterface fun onReferences(json: String?) {
         json?.let { runCatching { ApiJson.decodeFromString(ReferenceResult.serializer(), it) }.getOrNull() }
             ?.let { c.events.tryEmit(EditorEvent.References(it)) }
+    }
+    @JavascriptInterface fun onCodeActions(json: String?) {
+        json?.let { runCatching { ApiJson.decodeFromString(ListSerializer(CodeActionItem.serializer()), it) }.getOrNull() }
+            ?.let { c.events.tryEmit(EditorEvent.CodeActions(it)) }
+    }
+    @JavascriptInterface fun onWorkspaceSymbols(json: String?) {
+        json?.let { runCatching { ApiJson.decodeFromString(ListSerializer(WorkspaceSymbolItem.serializer()), it) }.getOrNull() }
+            ?.let { c.events.tryEmit(EditorEvent.WorkspaceSymbols(it)) }
     }
     @JavascriptInterface fun onRenameEdits(json: String?) {
         json?.let { runCatching { ApiJson.decodeFromString(RenameResult.serializer(), it) }.getOrNull() }
@@ -254,6 +269,9 @@ class EditorController(context: Context) {
         return runCatching { ApiJson.decodeFromString(ListSerializer(SnippetItem.serializer()), raw) }.getOrDefault(emptyList())
     }
     suspend fun insertSnippet(label: String) { eval("CS.insertSnippet(${q(label)})") }
+    suspend fun codeActions() = eval("CS.codeActions()") == "true"
+    suspend fun applyCodeAction(index: Int) { eval("CS.applyCodeAction($index)") }
+    suspend fun workspaceSymbols(query: String) = eval("CS.workspaceSymbols(${q(query)})") == "true"
     suspend fun findReferences(preload: List<PreloadFile>? = null) { eval("CS.findReferences(${preloadJson(preload)})") }
     suspend fun renameSymbol(newName: String, preload: List<PreloadFile>? = null) {
         eval("CS.renameSymbol(${q(newName)}, ${preloadJson(preload)})")

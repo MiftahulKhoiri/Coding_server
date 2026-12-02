@@ -468,3 +468,30 @@ def test_auto_check_after_edit_and_finish_gate(client, auth, project, model):
     assert "Cek otomatis app.py: OK" in obs[2]["text"]
     assert obs[3]["ok"] and t["report"]["ai_generated"]["summary"] == "diperbaiki"
     assert any(r["kind"] == "build" for r in t["report"]["verified"]["runs"])
+
+
+def test_ws_agent_stream_pushes_task_events_and_end(client, auth, token, project, model):
+    """WebSocket /ws/agent/{id}: status, log, dan proposal didorong tanpa polling; ditutup saat task selesai."""
+    SCRIPT[:] = [J("list_files", path="."), J("finish", summary="beres")]
+    DELAY["s"] = 0.3
+    r = client.post("/api/v1/agent/tasks", json={"project_id": project, "description": "lihat file lalu selesai"},
+                    headers=auth)
+    assert r.status_code == 201, r.text
+    tid = r.json()["id"]
+    kinds, statuses, ev_ids = [], [], []
+    with client.websocket_connect(f"/ws/agent/{tid}?token={token}") as ws:
+        for _ in range(500):
+            m = ws.receive_json()
+            kinds.append(m["type"])
+            if m["type"] == "task":
+                statuses.append(m["task"]["status"])
+            if m["type"] == "events":
+                ev_ids += [e["id"] for e in m["events"]]
+            if m["type"] == "end":
+                assert m["task"]["status"] == "COMPLETED", m
+                break
+    assert kinds[0] == "task" and "events" in kinds and "proposals" in kinds and kinds[-1] == "end", kinds
+    assert ev_ids == sorted(set(ev_ids)), "event dikirim dobel/tidak urut"
+    # task orang lain / token salah ditolak
+    with client.websocket_connect(f"/ws/agent/{tid}?token=salah") as ws:
+        assert ws.receive_json()["type"] == "error"

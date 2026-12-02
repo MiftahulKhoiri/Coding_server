@@ -62,6 +62,8 @@ import androidx.compose.ui.unit.dp
 import id.codingserver.android.data.api.AIDecisionIn
 import id.codingserver.android.data.api.AIProposalItem
 import id.codingserver.android.data.api.AgentEvent
+import id.codingserver.android.data.api.AgentStreamEvent
+import id.codingserver.android.data.api.agentStream
 import id.codingserver.android.data.api.AgentTask
 import id.codingserver.android.data.api.AgentTaskCreate
 import id.codingserver.android.data.api.ApiClient
@@ -287,11 +289,28 @@ private fun TaskDetail(vm: AppViewModel, c: ApiClient, projectId: String, taskId
     }
 
     LaunchedEffect(taskId, tick) {
+        refresh()
+        // Task aktif: pantau lewat WebSocket (server mendorong perubahan); bila gagal, kembali ke polling.
         while (true) {
-            refresh()
             val st = task?.status ?: break
             if (st in TERMINAL || st == "PAUSED") break
-            delay(if (st == "WAITING_APPROVAL") 4000 else if (task?.live != null) 1500 else 2000)
+            var failed = false
+            c.ensureFreshToken()
+            agentStream(c, taskId, events.lastOrNull()?.id ?: 0).collect { ev ->
+                when (ev) {
+                    is AgentStreamEvent.TaskUpdate -> { task = ev.task; error = null
+                        if (ev.task.status in ACTIVE) AgentMonitorService.start(ctx) }
+                    is AgentStreamEvent.Events -> {
+                        val known = events.mapTo(HashSet()) { it.id }
+                        events.addAll(ev.events.filter { it.id !in known })
+                    }
+                    is AgentStreamEvent.Proposals -> proposals = ev.proposals
+                    is AgentStreamEvent.End -> task = ev.task
+                    is AgentStreamEvent.Failed -> failed = true
+                }
+            }
+            delay(if (failed) (if (task?.status == "WAITING_APPROVAL") 4000L else 2000L) else 500L)
+            refresh()
         }
     }
 
