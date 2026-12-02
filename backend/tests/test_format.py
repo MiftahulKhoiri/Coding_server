@@ -50,6 +50,37 @@ def test_format_go(client, auth, project):
     assert out["content"] == "package main\n\nfunc main() {\n\tprintln(1)\n}\n", out
 
 
+NEW_LANGS = [
+    # (kunci status, path, isi, potongan yang harus ada di hasil)
+    ("rustfmt", "src/main.rs", "fn main(){let x=1;println!(\"{}\",x);}\n", "fn main() {\n    let x = 1;"),
+    ("dart", "bin/app.dart", "void main(){print( 'hi' );}\n", "void main() {\n  print('hi');\n}"),
+    ("zig", "src/main.zig", "pub fn main() void{ }\n", "pub fn main() void {}"),
+    ("stylua", "main.lua", "local x={1,2}\nif x then print( x[1] ) end\n", "local x = { 1, 2 }"),
+    ("rufo", "app.rb", "def f( a )\n  a+1\nend\n", "def f(a)\n  a + 1\nend"),
+    ("perltidy", "app.pl", "my $x=1;if($x){print \"y\";}\n", "my $x = 1;\nif ($x) {"),
+]
+
+
+@pytest.mark.parametrize("key,path,content,expect", NEW_LANGS, ids=[c[0] for c in NEW_LANGS])
+def test_format_new_languages(client, auth, project, key, path, content, expect):
+    if not ST.get(key):
+        pytest.skip(f"{key} tidak terpasang")
+    r = fmt(client, auth, project, path, content)
+    assert r.status_code == 200, r.text
+    out = r.json()
+    assert expect in out["content"], out["content"]
+    assert out["changed"] is True
+    # isi yang sudah rapi tidak berubah (rufo keluar 3 hanya bila berubah)
+    again = fmt(client, auth, project, path, out["content"]).json()
+    assert again["content"] == out["content"] and again["changed"] is False, again
+
+
+@pytest.mark.skipif(not ST.get("rustfmt"), reason="rustfmt tidak terpasang")
+def test_format_rust_syntax_error(client, auth, project):
+    bad = fmt(client, auth, project, "src/main.rs", "fn main( {\n")
+    assert bad.status_code == 400 and bad.json()["error"]["code"] == "format_failed"
+
+
 def test_format_unsupported_and_traversal(client, auth, project):
     r = fmt(client, auth, project, "notes.txt", "x")
     assert r.status_code == 400 and r.json()["error"]["code"] == "formatter_unsupported"

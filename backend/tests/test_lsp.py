@@ -165,6 +165,17 @@ CASES = [
     ("css", "css", "style.css", "a { colr: red; }\n", "diag", None, "Unknown property"),
     ("json", "json", "data.json", '{"a": }\n', "diag", None, "Value expected"),
     ("shell", "shellscript", "run.sh", "#!/bin/bash\nech", "complete", (1, 3), "echo"),
+    # bahasa 1.9.0 (alat dari editor_tools)
+    ("rust", "rust", "src/main.rs", "fn main() {\n    let v: Vec<i32> = Vec::new();\n    v.\n}\n", "complete", (2, 6), "push"),
+    ("rust", "rust", "src/main.rs", "fn main() {\n    let x: i32 = \"a\";\n}\n", "diag", None, "expected i32"),
+    ("dart", "dart", "bin/app.dart", "void main() {\n  int x = 'a';\n}\n", "diag", None, "can't be assigned"),
+    ("dart", "dart", "bin/app.dart", "void main() {\n  var s = 'abc';\n  s.\n}\n", "complete", (2, 4), "length"),
+    ("zig", "zig", "src/main.zig", "const std = @import(\"std\");\npub fn main() void {\n    std.\n}\n", "complete", (2, 8), "debug"),
+    ("lua", "lua", "main.lua", "local t = {}\nstring.\n", "complete", (1, 7), "format"),
+    ("lua", "lua", "main.lua", "local x = 1\nprint(y)\n", "diag", None, "undefined global"),
+    ("ruby", "ruby", "app.rb", "class Hewan\n  def suara; end\nend\nHewan.new.sua\n", "complete", (3, 13), "suara"),
+    ("ruby", "ruby", "app.rb", "def f(\n", "diag", None, "expected"),
+    ("perl", "perl", "app.pl", "use strict;\nmy $x = ;\n", "diag", None, "syntax error"),
 ]
 
 
@@ -174,6 +185,8 @@ def test_more_language_servers(client, auth, token, project, lang, lang_id, path
         pytest.skip(f"language server {lang} tidak terpasang")
     if lang == "go":
         put(client, auth, project, "go.mod", "module contoh\n\ngo 1.21\n")
+    if lang == "rust":
+        put(client, auth, project, "Cargo.toml", '[package]\nname = "contoh"\nversion = "0.1.0"\nedition = "2021"\n')
     put(client, auth, project, path, text)
     with client.websocket_connect(f"/ws/lsp?project_id={project}&language={lang}&token={token}") as ws:
         c = Client(ws)
@@ -187,7 +200,7 @@ def test_more_language_servers(client, auth, token, project, lang, lang_id, path
             assert "/home/" not in str(d), d
         else:
             labels = set()
-            for _ in range(6):  # server butuh waktu memuat proyek/stdlib pertama kali
+            for _ in range(25):  # server butuh waktu memuat proyek/stdlib pertama kali (rust-analyzer ±10 dtk di Pi)
                 r = c.request("textDocument/completion", {"textDocument": {"uri": uri}, "context": {"triggerKind": 1},
                                                           "position": {"line": pos[0], "character": pos[1]}})
                 res = r.get("result") or []
@@ -196,7 +209,7 @@ def test_more_language_servers(client, auth, token, project, lang, lang_id, path
                 if any(expect in lab for lab in labels):
                     break
                 time.sleep(1)
-            assert any(expect in lab for lab in labels), sorted(labels)[:30]
+            assert any(expect in lab for lab in labels), (sorted(labels)[:30], [str(n)[:300] for n in c.notes[-8:]])
         c.shutdown()
 
 

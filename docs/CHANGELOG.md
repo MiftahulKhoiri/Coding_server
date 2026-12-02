@@ -1,5 +1,25 @@
 # Changelog
 
+## 1.10.0 — 2026-12-02
+### Ditambah
+- **Language server & formatter untuk 6 bahasa baru** — autocomplete, error langsung di editor, ke definisi,
+  referensi, rename, info simbol, outline, dan Format kode:
+  | Bahasa | LSP | Formatter |
+  |---|---|---|
+  | Rust | rust-analyzer (+ rust-src untuk std) | rustfmt (edisi dari `Cargo.toml`, `rustfmt.toml` dihormati) |
+  | Dart | `dart language-server` | `dart format` |
+  | Zig | zls (versi dicocokkan dengan zig) | `zig fmt` |
+  | Lua | lua-language-server | StyLua (`stylua.toml` dihormati) |
+  | Ruby | ruby-lsp (diagnostik pull diubah proxy jadi push) | rufo |
+  | Perl | PerlNavigator | perltidy (`.perltidyrc` dihormati) |
+- `backend/services/editor_tools.py`: pemasang alat editor tanpa sudo ke `.lsp/` (komponen Rust ke toolchain-nya).
+  Otomatis ikut terpasang saat bahasa dipasang dari aplikasi; `install_runtimes.sh` memasang untuk bahasa yang
+  runtimenya sudah ada; CLI `python -m backend.services.editor_tools status|install|install-available`.
+- API `POST /system/runtimes/{id}/tools`; daftar bahasa kini memuat `editor_tools` (status LSP & formatter).
+- APK: Monitor › Bahasa pemrograman menampilkan "Editor: <lsp> ✓ · <formatter> ✓" dan tombol **Pasang alat**.
+### Diperbaiki
+- Proxy LSP mematikan server yang tidak keluar sendiri setelah `exit` (lua-language-server) dalam 3 detik.
+
 ## 1.9.0 — 2026-12-01
 ### Ditambah
 - **7 bahasa baru** (total 18 engine), lengkap dengan run, cek error (build), template proyek, warna sintaks, snippet,

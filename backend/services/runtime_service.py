@@ -515,6 +515,9 @@ def remove(engine_id: str, log: Log) -> None:
 
 
 def runtimes(registry) -> list[dict]:
+    from backend.services import editor_tools
+
+    tools = editor_tools.status()
     sudo = can_sudo()
     mine = managed()
     total = _total_mb()
@@ -534,6 +537,7 @@ def runtimes(registry) -> list[dict]:
             "managed": spec.get("user") in mine, "methods": m, "installable": bool(m),
             "apt_packages": spec.get("apt", []), "download_mb": spec.get("download_mb"),
             "disk_mb": spec.get("disk_mb"), "note": spec.get("note", ""), "warning": warn,
+            "editor_tools": tools.get(eng.language_id),
         })
     return out
 
@@ -585,11 +589,18 @@ class RuntimeService:
             job["current"] = eid
             log(f"== {job['action']} {eid} ==")
             try:
+                from backend.services import editor_tools
+
                 if job["action"] == "install":
                     how = install(eid, log, method)
                     job["results"][eid] = {"ok": True, "method": how}
+                    editor_tools.install_for_runtime(eid, log)  # LSP & formatter; gagal = peringatan saja
+                elif job["action"] == "tools":
+                    editor_tools.install(eid, log)
+                    job["results"][eid] = {"ok": True}
                 else:
                     remove(eid, log)
+                    editor_tools.remove(eid, log)
                     job["results"][eid] = {"ok": True}
             except Exception as e:  # noqa: BLE001 - pesan dikirim ke pengguna
                 log(f"GAGAL: {e}")
@@ -626,10 +637,14 @@ def _cli(argv: list[str]) -> int:
     rc = 0
     for eid in ids:
         try:
+            from backend.services import editor_tools
+
             if action == "install":
                 install(eid, print)
+                editor_tools.install_for_runtime(eid, print)
             else:
                 remove(eid, print)
+                editor_tools.remove(eid, print)
             print(f"[OK] {action} {eid}")
         except Exception as e:  # noqa: BLE001
             print(f"[XX] {eid}: {e}")

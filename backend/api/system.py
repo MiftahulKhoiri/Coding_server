@@ -59,6 +59,12 @@ def runtimes_remove(engine_id: str, user: dict = Depends(require("system")), svc
     return svc.runtimes.start("remove", [engine_id])
 
 
+@router.post("/runtimes/{engine_id}/tools", summary="Pasang/ulang alat editor (LSP & formatter) untuk satu bahasa")
+def runtimes_tools(engine_id: str, user: dict = Depends(require("system")), svc: Services = Depends(services)):
+    svc.db.audit("runtime.tools", user=user, target=engine_id)
+    return svc.runtimes.start("tools", [engine_id])
+
+
 @router.get("/runtimes/job", summary="Status & log job pemasangan terakhir")
 def runtimes_job(_: dict = Depends(current_user), svc: Services = Depends(services)):
     return {"job": svc.runtimes.job_public()}

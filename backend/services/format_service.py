@@ -1,23 +1,26 @@
-"""Format kode untuk editor: clang-format (C/C++/Java/C#), ruff (Python), prettier (JS/TS/CSS/HTML/JSON/YAML/MD), gofmt.
+"""Format kode untuk editor: clang-format (C/C++/Java/C#), ruff (Python), prettier (JS/TS/CSS/HTML/JSON/YAML/MD), gofmt,
+rustfmt (Rust), dart format (Dart), zig fmt (Zig), StyLua (Lua), rufo (Ruby), perltidy (Perl).
 
 Formatter membaca isi dari stdin dan menulis hasil ke stdout; tidak ada file yang ditulis. Proses dijalankan di
 sandbox bubblewrap (proyek read-only, tanpa jaringan) karena konfigurasi proyek (mis. .prettierrc.js) bisa berisi kode.
-Konfigurasi gaya milik proyek (.clang-format, pyproject.toml/ruff.toml, .prettierrc, …) dihormati; bila tidak ada,
-dipakai gaya bawaan dengan lebar indentasi editor.
+Konfigurasi gaya milik proyek (.clang-format, pyproject.toml/ruff.toml, .prettierrc, rustfmt.toml, stylua.toml,
+.perltidyrc, …) dihormati; bila tidak ada, dipakai gaya bawaan dengan lebar indentasi editor.
 """
 from __future__ import annotations
 
 import asyncio
 import os
+import re
 import shutil
 import sys
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from pathlib import Path
 
 from backend.config import Settings
 from backend.core.exceptions import AppError
 from backend.core.logging import get_logger
 from backend.core.sandbox import Limits, SandboxSpec, make_preexec, wrap
+from backend.services import editor_tools as et
 
 log = get_logger("format")
 
@@ -26,10 +29,20 @@ PRETTIER_EXT = {".js", ".mjs", ".cjs", ".jsx", ".ts", ".tsx", ".json", ".css", "
                 ".vue", ".yaml", ".yml", ".md", ".markdown", ".graphql"}
 PY_EXT = {".py", ".pyi"}
 GO_EXT = {".go"}
+RUST_EXT = {".rs"}
+DART_EXT = {".dart"}
+ZIG_EXT = {".zig"}
+LUA_EXT = {".lua"}
+RUBY_EXT = {".rb", ".rake", ".gemspec", ".ru"}
+RUBY_NAMES = {"Gemfile", "Rakefile", "Guardfile", "Podfile"}
+PERL_EXT = {".pl", ".pm", ".t"}
 CLANG_STYLE_FILES = (".clang-format", "_clang-format")
 PRETTIER_CONFIGS = (".prettierrc", ".prettierrc.json", ".prettierrc.yaml", ".prettierrc.yml", ".prettierrc.json5",
                     ".prettierrc.js", ".prettierrc.cjs", ".prettierrc.mjs", ".prettierrc.toml", "prettier.config.js",
                     "prettier.config.cjs", "prettier.config.mjs")
+RUSTFMT_CONFIGS = ("rustfmt.toml", ".rustfmt.toml")
+STYLUA_CONFIGS = ("stylua.toml", ".stylua.toml")
+PERLTIDY_CONFIGS = (".perltidyrc",)
 MAX_INPUT = 2 * 1024 * 1024
 TIMEOUT = 25
 
@@ -39,7 +52,8 @@ class Tool:
     name: str
     argv: list[str]
     readonly: list[Path]
-
+    env: dict[str, str] = field(default_factory=dict)
+    ok_codes: tuple[int, ...] = (0,)
 
 class FormatService:
     def __init__(self, settings: Settings):
@@ -75,9 +89,14 @@ class FormatService:
         return Path(os.path.realpath(exe)) if exe else None
 
     def status(self) -> dict:
+        pt = et.perltidy()
         return {"clang-format": self._clang_format() is not None, "ruff": self._ruff() is not None,
                 "prettier": self._prettier() is not None, "gofmt": self._gofmt() is not None,
-                "extensions": sorted(CLANG_EXT | PRETTIER_EXT | PY_EXT | GO_EXT)}
+                "rustfmt": et.rustfmt() is not None, "dart": et.dart() is not None, "zig": et.zig() is not None,
+                "stylua": et.stylua() is not None, "rufo": et.rufo() is not None,
+                "perltidy": bool(pt and et.perl()),
+                "extensions": sorted(CLANG_EXT | PRETTIER_EXT | PY_EXT | GO_EXT | RUST_EXT | DART_EXT | ZIG_EXT
+                                     | LUA_EXT | RUBY_EXT | PERL_EXT)}
 
     # ---------- pemilihan ----------
     @staticmethod
@@ -121,7 +140,79 @@ class FormatService:
             if not exe:
                 raise AppError("gofmt belum terpasang (sudo apt install golang)", code="formatter_missing")
             return Tool("gofmt", [str(exe)], ro)
+        extra = self._extra_tool(root, file, ext, tab_size)
+        if extra is not None:
+            return extra
         raise AppError(f"Belum ada formatter untuk file {ext or file.name}", code="formatter_unsupported")
+
+    @staticmethod
+    def _missing(name: str, lang: str) -> AppError:
+        return AppError(f"{name} belum terpasang (Monitor › Bahasa pemrograman › pasang ulang {lang}, atau "
+                        f"python -m backend.services.editor_tools install {lang.lower()})", code="formatter_missing")
+
+    def _extra_tool(self, root: Path, file: Path, ext: str, tab_size: int) -> Tool | None:
+        """Formatter bahasa yang alatnya dipasang editor_tools."""
+        ro = [root]
+        home = et.home_of
+        if ext in RUST_EXT:
+            exe = et.rustfmt()
+            if not exe:
+                raise self._missing("rustfmt", "Rust")
+            argv = [str(exe), "--edition", self._rust_edition(root, file)]
+            if not self._has_config(root, file, RUSTFMT_CONFIGS):
+                argv += ["--config", f"tab_spaces={tab_size}"]
+            return Tool("rustfmt", argv, ro + [p for p in (home(exe),) if p])
+        if ext in DART_EXT:
+            exe = et.dart()
+            if not exe:
+                raise self._missing("Dart SDK", "Dart")
+            return Tool("dart format", [str(exe), "format", "--suppress-analytics"],
+                        ro + [p for p in (home(exe),) if p], {"PUB_CACHE": str(self.s.cache_dir / "format" / "pub")})
+        if ext in ZIG_EXT:
+            exe = et.zig()
+            if not exe:
+                raise self._missing("Zig", "Zig")
+            return Tool("zig fmt", [str(exe), "fmt", "--stdin"], ro + [p for p in (home(exe),) if p])
+        if ext in LUA_EXT:
+            exe = et.stylua()
+            if not exe:
+                raise self._missing("StyLua", "Lua")
+            argv = [str(exe), "--stdin-filepath", str(file)]
+            if not self._has_config(root, file, STYLUA_CONFIGS):
+                argv += ["--indent-type", "Spaces", "--indent-width", str(tab_size)]
+            return Tool("stylua", argv + ["-"], ro + [self.s.base_dir / ".lsp"] + [p for p in (home(exe),) if p])
+        if ext in RUBY_EXT or file.name in RUBY_NAMES:
+            rb, exe = et.ruby(), et.rufo()
+            if not rb or not exe:
+                raise self._missing("rufo", "Ruby")
+            gh = str(et.gem_home())
+            # rufo: keluar 3 = isi berubah (bukan galat)
+            return Tool("rufo", [str(rb), str(exe), "--filename", str(file)],
+                        ro + [self.s.base_dir / ".lsp"] + [p for p in (home(rb),) if p],
+                        {"GEM_HOME": gh, "GEM_PATH": gh}, ok_codes=(0, 3))
+        if ext in PERL_EXT:
+            pl, found = et.perl(), et.perltidy()
+            if not pl or not found:
+                raise self._missing("perltidy", "Perl")
+            script, lib = found
+            argv = [str(pl), f"-I{lib}", str(script), "-st", "-se", "-nlog"]
+            if not self._has_config(root, file, PERLTIDY_CONFIGS):
+                argv += ["-npro", f"-i={tab_size}"]
+            return Tool("perltidy", argv, ro + [self.s.base_dir / ".lsp"] + [p for p in (home(pl),) if p])
+        return None
+
+    @staticmethod
+    def _rust_edition(root: Path, file: Path) -> str:
+        """Edisi dari Cargo.toml terdekat (bawaan 2021)."""
+        d = file.parent
+        while True:
+            cargo = d / "Cargo.toml"
+            if cargo.is_file():
+                m = re.search(r'^\s*edition\s*=\s*"(\d{4})"', cargo.read_text(errors="replace"), re.M)
+                return m.group(1) if m else "2021"
+            if d == root or root not in d.parents:
+                return "2021"
+            d = d.parent
 
     # ---------- jalankan ----------
     async def format(self, root: Path, file: Path, content: str, tab_size: int = 4) -> dict:
@@ -132,12 +223,12 @@ class FormatService:
         tool = self._tool(root, file, tab_size)
         home = Path.home()
         # Hanya folder di $HOME yang perlu diikat (sistem /usr sudah read-only di sandbox); jangan pernah mengikat "/".
-        tool.readonly = [p for p in tool.readonly if p == root or home in p.parents]
+        tool.readonly = list(dict.fromkeys(p for p in tool.readonly if p == root or home in p.parents))
         cache = self.s.cache_dir / "format"
         cache.mkdir(parents=True, exist_ok=True)
         spec = SandboxSpec(cwd=file.parent if file.parent.is_dir() else root, writable=[cache],
                            readonly=[p for p in tool.readonly if p.exists()], network=False,
-                           env={"HOME": str(cache), "XDG_CACHE_HOME": str(cache), "NO_COLOR": "1"})
+                           env={"HOME": str(cache), "XDG_CACHE_HOME": str(cache), "NO_COLOR": "1", **tool.env})
         argv, env = wrap(tool.argv, spec, enabled=self.s.sandbox_enabled)
         limits = Limits(timeout=TIMEOUT, memory_mb=768, address_space_limit=False, cpu_seconds=TIMEOUT * 2, nice=5)
         proc = await asyncio.create_subprocess_exec(
@@ -149,7 +240,7 @@ class FormatService:
             proc.kill()
             await proc.wait()
             raise AppError(f"{tool.name} terlalu lama (> {TIMEOUT} dtk)", code="formatter_timeout")
-        if proc.returncode != 0:
+        if proc.returncode not in tool.ok_codes or (proc.returncode != 0 and not out):
             msg = (err or out).decode("utf-8", "replace").strip()
             msg = msg.replace(str(root) + "/", "").replace(str(root), ".")[-1500:]
             raise AppError(f"{tool.name} gagal: {msg or 'kode keluar ' + str(proc.returncode)}", code="format_failed")

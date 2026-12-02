@@ -40,3 +40,9 @@ elif command -v go >/dev/null; then
     && c_ok "gopls terpasang" || c_warn "gopls gagal dipasang (opsional)"
   rm -rf "$GP"
 else c_warn "go tidak ada: gopls dilewati (sudo apt install golang)"; fi
+# LSP & formatter untuk Rust, Zig, Lua, Ruby, Perl (Dart bawaan SDK) — hanya bahasa yang runtimenya sudah ada.
+if [ -x "$PY" ]; then
+  c_info "Alat editor bahasa tambahan (rust-analyzer, zls, lua-language-server, ruby-lsp, PerlNavigator, formatter)..."
+  "$PY" -m backend.services.editor_tools install-available && c_ok "Alat editor bahasa tambahan lengkap" \
+    || c_warn "Sebagian alat editor bahasa tambahan gagal (opsional; lihat: $PY -m backend.services.editor_tools status)"
+fi

@@ -99,6 +99,14 @@ fun RuntimesCard(client: ApiClient?, isAdmin: Boolean) {
                     r = r, isAdmin = isAdmin, enabled = !running, checked = r.engine_id in chosen,
                     onCheck = { on -> if (on) chosen.add(r.engine_id) else chosen.remove(r.engine_id) },
                     onRemove = { confirmRemove = r },
+                    onTools = {
+                        client?.let { c ->
+                            scope.launch {
+                                apiCall { c.api.installEditorTools(r.engine_id) }
+                                    .onSuccess { job = it; error = null }.onFailure { error = it.message }
+                            }
+                        }
+                    },
                 )
             }
 
@@ -146,7 +154,7 @@ fun RuntimesCard(client: ApiClient?, isAdmin: Boolean) {
 @Composable
 private fun RuntimeRow(
     r: RuntimeInfo, isAdmin: Boolean, enabled: Boolean, checked: Boolean,
-    onCheck: (Boolean) -> Unit, onRemove: () -> Unit,
+    onCheck: (Boolean) -> Unit, onRemove: () -> Unit, onTools: () -> Unit,
 ) {
     Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.fillMaxWidth()) {
         when {
@@ -176,6 +184,18 @@ private fun RuntimeRow(
             if (!r.installed && r.warning != null) {
                 Text(r.warning, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.error)
             }
+            val t = r.editor_tools
+            if (r.installed && t != null) {
+                val mark = { ok: Boolean -> if (ok) "✓" else "✗" }
+                Text("Editor: ${t.lsp} ${mark(t.lsp_ok)} · ${t.format} ${mark(t.format_ok)}",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = if (t.lsp_ok && t.format_ok) MaterialTheme.colorScheme.onSurfaceVariant
+                    else MaterialTheme.colorScheme.error)
+            }
+        }
+        val tools = r.editor_tools
+        if (isAdmin && r.installed && tools != null && !(tools.lsp_ok && tools.format_ok)) {
+            TextButton(enabled = enabled, onClick = onTools) { Text("Pasang alat") }
         }
         if (isAdmin && r.installed && r.managed) {
             TextButton(enabled = enabled, onClick = onRemove) { Text("Hapus") }

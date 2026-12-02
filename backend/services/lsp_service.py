@@ -1,5 +1,7 @@
 """Language Server Protocol (LSP) untuk editor: clangd (C/C++), pyright (Python), typescript-language-server
-(JavaScript/TypeScript), gopls (Go), intelephense (PHP), vscode-html/css/json-language-server, bash-language-server.
+(JavaScript/TypeScript), gopls (Go), intelephense (PHP), vscode-html/css/json-language-server, bash-language-server,
+rust-analyzer (Rust), dart language-server (Dart), zls (Zig), lua-language-server (Lua), ruby-lsp (Ruby),
+PerlNavigator (Perl). Alat untuk 6 bahasa terakhir dipasang oleh backend/services/editor_tools.py.
 
 Satu proses language server per koneksi WebSocket (/ws/lsp), dijalankan di sandbox bubblewrap:
 folder proyek READ-ONLY, jaringan diputus, $HOME kosong. Proxy ini:
@@ -23,13 +25,16 @@ from backend.config import Settings
 from backend.core.exceptions import AppError, ServiceUnavailable
 from backend.core.logging import get_logger
 from backend.core.sandbox import Limits, SandboxSpec, make_preexec, require_sandbox, wrap
+from backend.services import editor_tools as et
 
 log = get_logger("lsp")
 
 VIRTUAL_ROOT = "/workspace"
 MAX_MESSAGE = 8 * 1024 * 1024
 LANG_SERVER = {"c": "clangd", "cpp": "clangd", "python": "pyright", "javascript": "tsserver", "typescript": "tsserver",
-               "go": "gopls", "php": "intelephense", "html": "html", "css": "css", "json": "json", "shell": "bash"}
+               "go": "gopls", "php": "intelephense", "html": "html", "css": "css", "json": "json", "shell": "bash",
+               "rust": "rust-analyzer", "dart": "dart", "zig": "zls", "lua": "lua-ls", "ruby": "ruby-lsp",
+               "perl": "perlnavigator"}
 # stub bawaan intelephense (fungsi/kelas PHP inti & ekstensi umum)
 INTELEPHENSE_STUBS = ["apache", "bcmath", "bz2", "calendar", "com_dotnet", "Core", "ctype", "curl", "date", "dba", "dom",
                       "enchant", "exif", "FFI", "fileinfo", "filter", "fpm", "ftp", "gd", "gettext", "gmp", "hash", "iconv",
@@ -39,6 +44,7 @@ INTELEPHENSE_STUBS = ["apache", "bcmath", "bz2", "calendar", "com_dotnet", "Core
                       "sodium", "SPL", "sqlite3", "standard", "superglobals", "sysvmsg", "sysvsem", "sysvshm", "tidy",
                       "tokenizer", "xml", "xmlreader", "xmlrpc", "xmlwriter", "xsl", "Zend OPcache", "zip", "zlib"]
 # server berbasis Node di .lsp/node_modules: id -> (file JS, argumen)
+PULL_DIAGNOSTICS = {"ruby-lsp"}
 NODE_SERVERS = {
     "tsserver": ("typescript-language-server/lib/cli.mjs", ["--stdio"]),
     "intelephense": ("intelephense/lib/intelephense.js", ["--stdio"]),
@@ -120,6 +126,61 @@ class LspService:
             ro = [self.s.base_dir / ".lsp"] + ([goroot] if str(goroot).startswith(str(Path.home())) else [])
             return ServerInfo("gopls", [str(exe)], ro, {"GOFLAGS": "-mod=mod", "GOPROXY": "off", "GOTOOLCHAIN": "local",
                                                         "PATH": f"{goroot / 'bin'}:/usr/local/bin:/usr/bin:/bin"})
+        return self._extra_server(kind)
+
+    def _extra_server(self, kind: str | None) -> ServerInfo | None:
+        """Server untuk bahasa yang alatnya dipasang editor_tools (Rust, Dart, Zig, Lua, Ruby, Perl)."""
+        lsp = self.s.base_dir / ".lsp"
+        cache = self.s.cache_dir / "lsp" / (kind or "-")
+
+        def ro(*exes: Path | None) -> list[Path]:
+            out: list[Path] = []
+            for e in exes:
+                h = et.home_of(e)
+                if h and h not in out:
+                    out.append(h)
+            return out
+
+        if kind == "rust-analyzer":
+            ra, rustc = et.rust_analyzer(), et._exe("rustc")
+            if not ra or not rustc:
+                return None
+            return ServerInfo(kind, [str(ra)], ro(ra, rustc, et._exe("cargo")),
+                              {"CARGO_HOME": str(cache / "cargo"), "CARGO_TARGET_DIR": str(cache / "target"),
+                               "CARGO_NET_OFFLINE": "true"})
+        if kind == "dart":
+            d = et.dart()
+            if not d:
+                return None
+            return ServerInfo(kind, [str(d), "language-server", "--protocol=lsp", "--client-id=coding-server",
+                                     "--suppress-analytics"], ro(d), {"PUB_CACHE": str(cache / "pub")})
+        if kind == "zls":
+            z, zig = et.zls(), et.zig()
+            if not z or not zig:
+                return None
+            return ServerInfo(kind, [str(z)], ([lsp] if str(z).startswith(str(lsp)) else ro(z)) + ro(zig), {})
+        if kind == "lua-ls":
+            exe = et.lua_ls()
+            if not exe:
+                return None
+            return ServerInfo(kind, [str(exe), f"--logpath={cache / 'log'}", f"--metapath={cache / 'meta'}"], [lsp], {})
+        if kind == "ruby-lsp":
+            rb, exe = et.ruby(), et.ruby_lsp()
+            if not rb or not exe:
+                return None
+            gh = str(et.gem_home())
+            gemfile = et.gem_home() / "Gemfile"
+            if not gemfile.is_file():
+                gemfile.write_text("# kosong: ruby-lsp jalan tanpa composed bundle (proyek read-only di sandbox)\n")
+            # BUNDLE_GEMFILE terisi = ruby-lsp tidak membuat .ruby-lsp/ di proyek (read-only) & tidak bundle install
+            return ServerInfo(kind, [str(rb), str(exe)], [lsp, *ro(rb)],
+                              {"GEM_HOME": gh, "GEM_PATH": gh, "BUNDLE_GEMFILE": str(gemfile)})
+        if kind == "perlnavigator":
+            node, js, pl = shutil.which("node"), et.perlnavigator(), et.perl()
+            if not node or not js or not pl:
+                return None
+            return ServerInfo(kind, [os.path.realpath(node), "--max-old-space-size=512", str(js), "--stdio"],
+                              [lsp, *ro(pl)], {})
         return None
 
     def status(self) -> dict:
@@ -164,6 +225,13 @@ class LspSession:
         self.language = language
         self.last_activity = time.time()
         self._closed = False
+        self._reaping = False
+        # server yang hanya mendukung "pull diagnostics" (textDocument/diagnostic): proxy meminta diagnostik sendiri
+        # setelah didOpen/didChange lalu meneruskannya ke editor sebagai publishDiagnostics biasa.
+        self._pull = info.id in PULL_DIAGNOSTICS
+        self._diag_seq = 0
+        self._diag_pending: dict[str, str] = {}
+        self._diag_timers: dict[str, asyncio.Task] = {}
         self._write_lock = asyncio.Lock()
         # intelephense menjawab kosong (dan terus kosong untuk dokumen itu) bila diminta sebelum indeks pertama selesai:
         # tahan permintaan klien sampai notifikasi "indexingEnded".
@@ -189,6 +257,10 @@ class LspSession:
             return {"storagePath": store, "globalStoragePath": store, "clearCache": False}
         if self.info.id in ("html", "css", "json"):
             return {"provideFormatter": False, "embeddedLanguages": {"css": True, "javascript": True}}
+        if self.info.id in ("rust-analyzer", "zls", "lua-ls", "perlnavigator"):
+            return self._config_for(self.info.id) or {}
+        if self.info.id == "dart":
+            return {"onlyAnalyzeProjectsWithOpenFiles": True, "suggestFromUnimportedLibraries": True}
         if self.info.id != "clangd":
             return {}
         # tanpa -std: clangd memilih C/C++ dari ekstensi file (satu sesi melayani .c dan .cpp)
@@ -207,6 +279,27 @@ class LspSession:
         if self.info.id == "intelephense" and section in (None, "intelephense"):
             return {"stubs": INTELEPHENSE_STUBS, "files": {"maxSize": 1000000}, "telemetry": {"enabled": False},
                     "completion": {"insertUseDeclaration": True, "fullyQualifyGlobalConstantsAndFunctions": False}}
+        sid = self.info.id
+        if sid == "rust-analyzer" and section in (None, "rust-analyzer"):
+            # proyek read-only & tanpa jaringan: jangan menjalankan cargo check/build script/proc macro
+            return {"checkOnSave": False, "check": {"command": "check"}, "cachePriming": {"enable": False},
+                    "cargo": {"buildScripts": {"enable": False}}, "procMacro": {"enable": False},
+                    "diagnostics": {"enable": True, "disabled": ["unlinked-file"]}, "files": {"watcher": "server"},
+                    "showUnlinkedFileNotification": False}
+        if sid == "zls" and section in (None, "zls"):
+            zig = et.zig()
+            return {"zig_exe_path": str(zig) if zig else None, "enable_build_on_save": False,
+                    "enable_snippets": False, "enable_argument_placeholders": False}
+        if sid == "lua-ls" and section in (None, "Lua"):
+            return {"runtime": {"version": "Lua 5.4"}, "telemetry": {"enable": False},
+                    "diagnostics": {"libraryFiles": "Disable", "workspaceDelay": -1},
+                    "workspace": {"checkThirdParty": False, "maxPreload": 2000}, "window": {"progressBar": False}}
+        if sid == "perlnavigator" and section in (None, "perlnavigator"):
+            pl = et.perl()
+            return {"perlPath": str(pl) if pl else "perl", "enableWarnings": True, "perltidyEnabled": False,
+                    "perlcriticEnabled": False, "perlimportsLintEnabled": False, "perlimportsTidyEnabled": False}
+        if sid == "dart" and section in (None, "dart"):
+            return {"enableSdkFormatter": True, "completeFunctionCalls": False}
         return None
 
     def _compile_db(self) -> str | None:
@@ -246,6 +339,44 @@ class LspSession:
         async with self._write_lock:
             self.proc.stdin.write(b"Content-Length: %d\r\n\r\n" % len(body) + body)
             await self.proc.stdin.drain()
+        if self._pull and msg.get("method") in ("textDocument/didOpen", "textDocument/didChange"):
+            uri = ((msg.get("params") or {}).get("textDocument") or {}).get("uri")
+            if uri:
+                old = self._diag_timers.pop(uri, None)
+                if old:
+                    old.cancel()
+                self._diag_timers[uri] = asyncio.get_running_loop().create_task(self._pull_diagnostics(uri))
+        if msg.get("method") == "exit" and not self._reaping:
+            # beberapa server (mis. lua-language-server) tidak keluar sendiri setelah `exit`
+            self._reaping = True
+            asyncio.get_running_loop().create_task(self._reap_after_exit())
+
+    async def _pull_diagnostics(self, uri: str, delay: float = 0.4) -> None:
+        try:
+            await asyncio.sleep(delay)
+            self._diag_seq += 1
+            rid = f"cs-diag-{self._diag_seq}"
+            self._diag_pending[rid] = uri
+            await self.send({"jsonrpc": "2.0", "id": rid, "method": "textDocument/diagnostic",
+                             "params": {"textDocument": {"uri": uri}}})
+        except (asyncio.CancelledError, AppError):
+            pass
+        except Exception as e:  # noqa: BLE001
+            log.debug("pull diagnostics: %s", e)
+        finally:
+            if self._diag_timers.get(uri) is asyncio.current_task():
+                self._diag_timers.pop(uri, None)
+
+    async def _reap_after_exit(self, grace: float = 3.0) -> None:
+        try:
+            if self.proc.stdin is not None and not self.proc.stdin.is_closing():
+                self.proc.stdin.close()
+            await asyncio.wait_for(self.proc.wait(), grace)
+        except asyncio.TimeoutError:
+            from backend.core.process_manager import kill_tree
+            kill_tree(self.proc.pid)
+        except Exception as e:  # noqa: BLE001
+            log.debug("reap LSP: %s", e)
 
     async def _read_raw(self) -> dict | None:
         assert self.proc.stdout is not None
@@ -272,6 +403,13 @@ class LspSession:
             if msg is None:
                 return None
             method = msg.get("method")
+            if not method and str(msg.get("id")) in self._diag_pending:  # jawaban pull diagnostics milik proxy
+                uri = self._diag_pending.pop(str(msg.get("id")))
+                res = msg.get("result") or {}
+                if msg.get("error") or res.get("kind") == "unchanged":
+                    continue
+                return {"jsonrpc": "2.0", "method": "textDocument/publishDiagnostics",
+                        "params": {"uri": uri, "diagnostics": res.get("items") or []}}
             if method and "id" in msg:  # request dari server
                 result = None
                 if method == "workspace/configuration":
@@ -297,6 +435,9 @@ class LspSession:
         if self._closed:
             return
         self._closed = True
+        for t in self._diag_timers.values():
+            t.cancel()
+        self._diag_timers.clear()
         self.svc.active = max(0, self.svc.active - 1)
         try:
             if self.proc.returncode is None and self.proc.stdin is not None:

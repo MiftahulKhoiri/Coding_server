@@ -47,6 +47,7 @@ interface CodingApi {
     @POST("api/v1/system/runtimes/install") suspend fun installRuntimes(@Body body: RuntimeInstall): RuntimeJob
     @POST("api/v1/system/runtimes/{id}/remove") suspend fun removeRuntime(@Path("id") id: String): RuntimeJob
     @GET("api/v1/system/runtimes/job") suspend fun runtimeJob(): RuntimeJobHolder
+    @POST("api/v1/system/runtimes/{id}/tools") suspend fun installEditorTools(@Path("id") id: String): RuntimeJob
     @GET("api/v1/monitor/dashboard") suspend fun dashboard(): Dashboard
 
     // projects

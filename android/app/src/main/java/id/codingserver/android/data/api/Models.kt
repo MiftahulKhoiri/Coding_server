@@ -99,7 +99,12 @@ import kotlinx.serialization.json.JsonElement
     val version: String? = null, val executable: String? = null, val builtin: Boolean = false,
     val managed: Boolean = false, val methods: List<String> = emptyList(), val installable: Boolean = false,
     val apt_packages: List<String> = emptyList(), val download_mb: Int? = null, val disk_mb: Int? = null,
-    val note: String = "", val warning: String? = null,
+    val note: String = "", val warning: String? = null, val editor_tools: EditorTools? = null,
+)
+/** Alat editor bahasa tambahan (LSP & formatter) — hanya untuk Rust, Dart, Zig, Lua, Ruby, Perl. */
+@Serializable data class EditorTools(
+    val lsp: String = "", val lsp_ok: Boolean = false, val format: String = "", val format_ok: Boolean = false,
+    val runtime: Boolean = false,
 )
 @Serializable data class RuntimeResult(val ok: Boolean = false, val method: String? = null, val error: String? = null)
 @Serializable data class RuntimeJob(

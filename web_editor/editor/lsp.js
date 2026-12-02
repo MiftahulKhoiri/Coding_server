@@ -1,14 +1,16 @@
-// Klien LSP ringan untuk CodeMirror 6 di WebView. Server: /ws/lsp di CODING_SERVER (clangd, pyright),
+// Klien LSP ringan untuk CodeMirror 6 di WebView. Server: /ws/lsp di CODING_SERVER (clangd, pyright, ...),
 // satu WebSocket per jenis server per proyek. URI file memakai akar virtual file:///workspace/.
 import { setDiagnostics } from "@codemirror/lint";
 
 const SERVER_OF = {
   c: "clangd", cpp: "clangd", python: "pyright", javascript: "tsserver", typescript: "tsserver", go: "gopls",
   php: "intelephense", html: "html", css: "css", json: "json", shell: "bash",
+  rust: "rust-analyzer", dart: "dart", zig: "zls", lua: "lua-ls", ruby: "ruby-lsp", perl: "perlnavigator",
 };
 const WS_LANG = {
   clangd: "cpp", pyright: "python", tsserver: "typescript", gopls: "go", intelephense: "php", html: "html", css: "css",
-  json: "json", bash: "shell",
+  json: "json", bash: "shell", "rust-analyzer": "rust", dart: "dart", zls: "zig", "lua-ls": "lua", "ruby-lsp": "ruby",
+  perlnavigator: "perl",
 };
 const LANGUAGE_ID = { shell: "shellscript" };  // languageId LSP yang berbeda dari nama bahasa editor
 const ROOT = "file:///workspace/";
