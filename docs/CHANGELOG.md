@@ -1,5 +1,18 @@
 # Changelog
 
+## 1.15.0 — 2026-12-02
+### Ditambah
+- **AI Agent meninjau diff-nya sendiri sebelum selesai**: saat agen memanggil `finish`, server memberinya diff
+  gabungan semua perubahan task (diterapkan & menunggu persetujuan) dan memintanya memeriksa sisa debug, kode
+  terhapus, konsistensi nama/impor, lalu memperbaiki atau memanggil `finish` lagi. Tidak menghabiskan langkah;
+  diulang bila ada perubahan baru setelah tinjauan (maks. 2 kali). Log: "🧐 Agen membaca ulang semua perubahannya".
+- **Setujui sebagian (per hunk)**: kartu perubahan AI (AI Chat & AI Agent) punya tombol **Pilih bagian…** —
+  centang bagian yang mau diterapkan; sisanya tetap isi lama. Diff, jumlah baris, dan "Batalkan perubahan" ikut
+  menyesuaikan. API `GET /ai/proposals/{id}/hunks`, `decide {hunks: [...]}`.
+- **Pratinjau HTML di origin terpisah**: halaman pengguna dilayani server kecil di port sendiri (`CS_PREVIEW_PORT`,
+  bawaan 8801) tanpa API/dokumentasi, dengan CSP + `nosniff` + `no-referrer` + COOP. URL lama di origin API
+  dialihkan (307), jadi APK lama tetap jalan. `CS_PREVIEW_PORT=0` = perilaku lama.
+
 ## 1.14.0 — 2026-12-02
 ### Ditambah
 - **Debugger** untuk **Python** (debugpy) dan **C / C++ / Rust** (gdb `-i=dap`, dikompilasi otomatis `-g -O0`):

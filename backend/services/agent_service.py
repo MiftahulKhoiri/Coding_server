@@ -41,6 +41,8 @@ FREE_PLAN_UPDATES = 8      # update_plan yang tidak dihitung sebagai langkah
 ESCALATE_AFTER_PARSE = 2  # balasan salah format berturut-turut sebelum eskalasi ke model yang lebih kuat
 ESC_STEPS = 3             # langkah yang dikerjakan model eskalasi sebelum kembali ke peran normal
 MAX_REVIEWS = 2           # peninjauan sebelum finish (mencegah loop tinjau tanpa akhir)
+MAX_DIFF_REVIEWS = 2      # tinjau-diff-sendiri sebelum finish (diulang bila ada perubahan baru setelahnya)
+DIFF_REVIEW_CHARS = 12_000
 ROLE_LABEL = {"planner": "Perencana", "executor": "Pelaksana", "reviewer": "Peninjau", "online": "Online"}
 ESC_LEVEL = {"planner": 1, "online": 2}
 
@@ -51,6 +53,17 @@ klaim yang tidak didukung hasil tool?
 - Bila semuanya benar: panggil finish (perbaiki ringkasan/keterbatasan bila perlu).
 - Bila belum: panggil tool untuk memeriksa atau memperbaiki (mis. read_file, run_tests, edit_file).
 Balas dengan format JSON tool seperti biasa."""
+
+DIFF_REVIEW_PROMPT = """[cek diff] Sebelum task dinyatakan selesai, baca ulang SEMUA perubahan yang kamu buat di
+task ini (diff gabungan di bawah). Periksa dengan teliti:
+- apakah setiap perubahan memang diperlukan untuk tugas, dan tidak ada yang terlewat;
+- tidak ada kode yang terhapus tanpa sengaja, sisa debug (print/console.log), TODO palsu, atau isi yang disingkat;
+- sintaks, impor, dan nama yang dipakai konsisten di semua file;
+- proposal yang masih menunggu persetujuan disebut di ringkasan finish.
+Bila ada masalah: perbaiki dengan tool (edit_file/write_file) lalu verifikasi lagi. Bila semuanya benar: panggil
+finish lagi (boleh memperbaiki ringkasan/keterbatasan). Balas dengan format JSON tool seperti biasa.
+
+{diff}"""
 
 SYSTEM_PROMPT = """Kamu adalah AI Coding Agent di CODING_SERVER (Raspberry Pi 5). Kamu bekerja pada SATU proyek
 nyata dan hanya bisa bertindak lewat tool di bawah. Jangan pernah mengarang isi file: baca dulu.
@@ -837,7 +850,9 @@ class AgentService:
                 # status peran/eskalasi/peninjauan (ikut checkpoint agar bertahan saat dijeda/restart)
                 "_esc_role": ast.get("esc_role"), "_esc_left": int(ast.get("esc_left") or 0),
                 "_reviews": int(ast.get("reviews") or 0), "_review_pending": bool(ast.get("review_pending")),
-                "_fail_runs": int(ast.get("fail_runs") or 0), "_free_plans": int(ast.get("free_plans") or 0)}
+                "_fail_runs": int(ast.get("fail_runs") or 0), "_free_plans": int(ast.get("free_plans") or 0),
+                "_diff_reviews": int(ast.get("diff_reviews") or 0),
+                "_diff_reviewed_at": int(ast.get("diff_reviewed_at") or 0)}
         messages = self._messages(row, ai_perms)
         steps_used = row["steps_used"]
         parse_fails = 0
@@ -853,7 +868,8 @@ class AgentService:
             return {"runs": task["_runs"], "pending_call": pc, "agent_state": {
                 "esc_role": task["_esc_role"], "esc_left": task["_esc_left"], "reviews": task["_reviews"],
                 "review_pending": task["_review_pending"], "fail_runs": task["_fail_runs"],
-                "free_plans": task["_free_plans"]}}
+                "free_plans": task["_free_plans"], "diff_reviews": task["_diff_reviews"],
+                "diff_reviewed_at": task["_diff_reviewed_at"]}}
 
         while True:
             if task_id in self._pause:
@@ -922,6 +938,19 @@ class AgentService:
                     if filled is not None:
                         pending_call["code"] = filled
                 self._event(task_id, "thought", {"text": pending_call["thought"], "role": role, "model": model, **stats})
+                diff_text = self._diff_review_text(task_id, task) if call["tool"] == "finish" else None
+                if diff_text is not None:
+                    # Tinjau-diri: agen membaca ulang diff gabungan semua perubahannya sebelum boleh selesai
+                    # (tidak menghabiskan langkah; diulang bila ada proposal baru setelah tinjauan terakhir).
+                    task["_diff_reviews"] += 1
+                    steps_used = max(0, steps_used - 1)
+                    self._update(task_id, steps_used=steps_used)
+                    messages.append({"role": "user", "content": DIFF_REVIEW_PROMPT.format(diff=diff_text)})
+                    self._event(task_id, "diff_review", {"round": task["_diff_reviews"], "chars": len(diff_text)})
+                    self._set_stage(task_id, "REVIEWING", "Agen membaca ulang semua perubahannya (diff) sebelum selesai")
+                    self._save_checkpoint(task_id, messages, extra())
+                    pending_call = None
+                    continue
                 if role == "reviewer":
                     task["_review_pending"] = False
                     self._event(task_id, "review", {"model": model, "approved": call["tool"] == "finish"})
@@ -993,6 +1022,32 @@ class AgentService:
             if name == "finish" and ok:
                 self._finish(task_id, task, steps_used, task.get("_finish") or {})
                 return
+
+    def _diff_review_text(self, task_id: str, task: dict) -> str | None:
+        """Diff gabungan proposal task untuk ditinjau agen sebelum finish; None bila tidak perlu (tidak ada
+        perubahan baru sejak tinjauan terakhir, atau batas tinjauan tercapai)."""
+        if task["_diff_reviews"] >= MAX_DIFF_REVIEWS:
+            return None
+        rows = self.db.all("SELECT id FROM ai_proposals WHERE task_id=? AND status IN ('pending','approved') ORDER BY id",
+                           (task_id,))
+        if not rows or rows[-1]["id"] <= task["_diff_reviewed_at"]:
+            return None
+        task["_diff_reviewed_at"] = rows[-1]["id"]
+        props = sorted(self.svc.ai.proposals(task["project_id"], None, None, task_id), key=lambda p: p["id"])
+        parts, total = [], 0
+        for p in props:
+            if p.get("status") not in ("pending", "approved"):
+                continue
+            label = "diterapkan" if p["status"] == "approved" else "MENUNGGU PERSETUJUAN"
+            head = f"### {p['path']} ({p.get('action', 'write')}, {label}, +{p.get('additions', 0)}/-{p.get('deletions', 0)})"
+            body = (p.get("diff") or "").strip() or "(tanpa diff)"
+            chunk = head + "\n```diff\n" + body + "\n```"
+            if total + len(chunk) > DIFF_REVIEW_CHARS:
+                parts.append(f"... diff {len(props) - len(parts)} proposal lain dipotong (baca filenya dengan read_file)")
+                break
+            parts.append(chunk)
+            total += len(chunk)
+        return "\n\n".join(parts) if parts else None
 
     def _finish(self, task_id: str, task: dict, steps_used: int, fin: dict, incomplete: str | None = None) -> None:
         props = self.db.all("SELECT id, path, action, status, risk, additions, deletions FROM ai_proposals "

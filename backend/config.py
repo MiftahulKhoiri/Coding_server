@@ -12,7 +12,7 @@ from functools import lru_cache
 from pathlib import Path
 
 BASE_DIR = Path(__file__).resolve().parent.parent
-VERSION = "1.14.0"
+VERSION = "1.15.0"
 
 
 def _load_env_file(path: Path) -> dict[str, str]:
@@ -83,6 +83,10 @@ class Settings:
     base_dir: Path
     host: str = "0.0.0.0"
     port: int = 8800
+    # Pratinjau HTML di origin terpisah (port sendiri) agar halaman pengguna tidak satu origin dengan API.
+    # Bawaan port+1; 0 = matikan (pratinjau dilayani di origin API seperti dulu). Diisi saat server mulai:
+    preview_port: int = 0
+    preview_port_active: int = 0
     workspace_dir: Path = field(default=Path())
     projects_dir: Path = field(default=Path())
     metadata_dir: Path = field(default=Path())
@@ -203,6 +207,8 @@ def build_settings(env: dict[str, str] | None = None) -> Settings:
     s = Settings(base_dir=base)
     s.host = g("host", s.host)
     s.port = int(g("port", str(s.port)))
+    pp = (g("preview_port") or "").strip().lower()
+    s.preview_port = 0 if pp in ("0", "off", "false", "no") else int(pp) if pp else s.port + 1
     s.workspace_dir = ws
     s.projects_dir = ws / "projects"
     s.metadata_dir = ws / "metadata"

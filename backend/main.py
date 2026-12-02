@@ -36,9 +36,11 @@ def create_app(settings: Settings | None = None) -> FastAPI:
         svc.bench.recover()
         tasks = [asyncio.create_task(svc.backup.scheduler()), asyncio.create_task(svc.ai.idle_loop())]
         await svc.ai.restore_on_start()
+        preview_srv = await preview.start_preview_server(svc)
         log.info("CODING_SERVER %s siap di %s:%s (sandbox=%s)", VERSION, settings.host, settings.port,
                  "bwrap" if settings.sandbox_enabled else "none")
         yield
+        await preview.stop_preview_server(preview_srv, svc)
         for t in tasks:
             t.cancel()
         await svc.bench.shutdown()

@@ -213,7 +213,18 @@ import kotlinx.serialization.json.JsonElement
 @Serializable data class StdinRequest(val data: String = "", val eof: Boolean = false)
 @Serializable data class Artifact(val path: String, val size: Long = 0, val modified: Double = 0.0, val location: String = "")
 @Serializable data class Artifacts(val artifacts: List<Artifact> = emptyList())
-@Serializable data class PreviewToken(val url: String, val expires_at: Long = 0)
+@Serializable data class PreviewToken(val url: String, val port: Int? = null, val expires_at: Long = 0) {
+    /** URL lengkap: origin pratinjau terpisah (host server yang sama, port sendiri) bila ada, selain itu origin API. */
+    fun fullUrl(baseUrl: String): String {
+        val base = baseUrl.trimEnd('/')
+        if (port == null) return base + url
+        val scheme = base.substringBefore("://")
+        val host = base.substringAfter("://").substringBefore('/').let { hp ->
+            if (hp.startsWith("[")) hp.substringBefore("]") + "]" else hp.substringBefore(':')
+        }
+        return "$scheme://$host:$port$url"
+    }
+}
 
 // ---------- terminal ----------
 @Serializable data class TerminalCreate(val project_id: String, val cwd: String = "", val cols: Int = 80, val rows: Int = 24)
@@ -455,7 +466,12 @@ import kotlinx.serialization.json.JsonElement
 )
 @Serializable data class AIProposalList(val proposals: List<AIProposalItem> = emptyList())
 @Serializable data class AIDecisionIn(val project_id: String, val approve: Boolean = true,
-                                      val confirm_high_risk: Boolean = false)
+                                      val confirm_high_risk: Boolean = false, val hunks: List<Int>? = null)
+/** Satu bagian perubahan (hunk) untuk persetujuan sebagian. */
+@Serializable data class ProposalHunk(val index: Int, val old_start: Int = 0, val old_lines: Int = 0, val new_start: Int = 0,
+                                      val new_lines: Int = 0, val additions: Int = 0, val deletions: Int = 0,
+                                      val text: String = "")
+@Serializable data class ProposalHunks(val hunks: List<ProposalHunk> = emptyList())
 @Serializable data class AIDecisionResult(val id: Int, val status: String, val proposal: AIProposalItem? = null)
 @Serializable data class AIReply(val content: String = "", val reasoning: String = "", val model: String? = null)
 

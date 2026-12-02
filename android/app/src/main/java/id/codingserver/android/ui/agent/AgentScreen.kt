@@ -408,7 +408,11 @@ private fun TaskDetail(vm: AppViewModel, c: ApiClient, projectId: String, taskId
                     Box(pad) {
                         EditCard(e, busy = busy, onApply = { decide(e, true) }, onReject = { decide(e, false) }, onRevert = {
                             act { apiCall { c.api.aiRevert(e.id, AIDecisionIn(pid)) }.onFailure { vm.toast(it.message ?: "Gagal") } }
-                        })
+                        }, loadHunks = { apiCall { c.api.aiHunks(e.id, pid) }.getOrNull()?.hunks.orEmpty() },
+                        onApplyHunks = { sel -> act {
+                            apiCall { c.api.aiDecide(e.id, AIDecisionIn(pid, true, confirm_high_risk = e.risk == "HIGH", hunks = sel)) }
+                                .onFailure { vm.toast(it.message ?: "Gagal") }
+                        } })
                     }
                 }
             }
@@ -497,6 +501,8 @@ private fun EventRow(ev: AgentEvent) {
                          else "🔍 Peninjau (${str(ev, "model")}) meminta pemeriksaan/perbaikan lagi",
                          style = MaterialTheme.typography.bodySmall,
                          color = if (str(ev, "approved") == "true") OkGreen else Color(0xFF5E35B1))
+        "diff_review" -> Text("🧐 Agen membaca ulang semua perubahannya (diff, putaran ${str(ev, "round")}) sebelum selesai",
+                              style = MaterialTheme.typography.bodySmall, color = Color(0xFF5E35B1))
         "report" -> Text("📄 Laporan dibuat", style = MaterialTheme.typography.labelSmall)
         else -> Text("${ev.kind}: ${ev.data}", style = MaterialTheme.typography.labelSmall)
     }

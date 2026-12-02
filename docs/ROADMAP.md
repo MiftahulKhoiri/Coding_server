@@ -18,8 +18,8 @@ Diperbarui 2 Des 2026 (1.14.0). Urutan mengikuti dampak dan ketergantungan. Liha
 - [ ] **Uji agen dengan model asli di Pi 5** (llama-server) dan catat tingkat keberhasilan per model
 - [x] Streaming log agen lewat WebSocket (ganti polling) — 1.13.0
 - [ ] Indeks simbol ringan (ctags/regex) + ringkasan file tersimpan untuk proyek besar
-- [ ] Review diri: agen membaca `git diff` semua proposal sebelum finish
-- [ ] Setujui sebagian (per hunk)
+- [x] Review diri: agen membaca diff gabungan semua proposalnya sebelum finish — 1.15.0
+- [x] Setujui sebagian (per hunk) — 1.15.0
 
 ## Milestone 4 — IDE profesional
 - [x] Testing Center (UI di atas `test_detect` + `submit_command`, riwayat hasil) — 1.12.0
@@ -39,7 +39,7 @@ Diperbarui 2 Des 2026 (1.14.0). Urutan mengikuti dampak dan ketergantungan. Liha
 
 ## Milestone 6 — Polish
 - [x] pip-audit + gitleaks di CI (workflow Security scan, mingguan) — 1.14.0
-- [ ] Pratinjau HTML di origin terpisah
+- [x] Pratinjau HTML di origin terpisah (port sendiri) — 1.15.0
 - [ ] Uji UI Compose (navigasi, layar agen)
 
 ## Langkah berikutnya yang tepat

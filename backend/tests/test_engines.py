@@ -150,12 +150,51 @@ def test_web_preview(client, auth):
     r = client.post("/api/v1/execution/run", json={"project_id": pid, "path": "index.html"}, headers=auth)
     job = wait_job(client, auth, r.json()["process_id"])
     assert job["status"] == "COMPLETED" and job["preview_path"] == "index.html"
-    url = client.post("/api/v1/preview/token", params={"project_id": pid}, headers=auth).json()["url"]
+    tok = client.post("/api/v1/preview/token", params={"project_id": pid}, headers=auth).json()
+    url = tok["url"]
+    if tok.get("port"):
+        # origin terpisah: origin API hanya mengalihkan, halaman dilayani server pratinjau di port sendiri
+        import httpx
+
+        r = client.get(url, follow_redirects=False)
+        assert r.status_code == 307 and r.headers["location"].endswith(f":{tok['port']}{url}"), r.headers
+        assert "/api/" not in r.headers["location"]
+        base = f"http://127.0.0.1:{tok['port']}"
+        page = httpx.get(base + url, timeout=10)
+        assert page.status_code == 200 and "Halo dari CODING_SERVER" in page.text
+        assert "default-src 'self'" in page.headers["content-security-policy"]
+        css = httpx.get(base + url.replace("index.html", "style.css"), timeout=10)
+        assert css.status_code == 200 and "text/css" in css.headers["content-type"]
+        for bad in ("../../etc/passwd", "..%2F..%2F..%2Fetc%2Fpasswd"):
+            r = httpx.get(base + url.replace("index.html", bad), timeout=10, follow_redirects=True)
+            assert r.status_code in (400, 401, 403, 404) and "root:" not in r.text, (bad, r.status_code)
+        # origin pratinjau tidak punya API sama sekali
+        assert httpx.get(base + "/api/v1/system/health", timeout=10).status_code == 404
+        assert httpx.get(base + "/docs", timeout=10).status_code == 404
+        return
     page = client.get(url)
     assert page.status_code == 200 and "Halo dari CODING_SERVER" in page.text
     css = client.get(url.replace("index.html", "style.css"))
     assert css.status_code == 200 and "text/css" in css.headers["content-type"]
     assert client.get(url.replace("index.html", "../../etc/passwd")).status_code in (401, 403, 404)
+
+
+def test_preview_same_origin_fallback(client, auth):
+    """CS_PREVIEW_PORT=0 / port gagal dibuka: pratinjau tetap jalan di origin API."""
+    from backend.main import app
+
+    st = app.state.services.settings
+    r = client.post("/api/v1/projects", json={"name": "web2", "language": "web"}, headers=auth)
+    pid = r.json()["id"]
+    old = st.preview_port_active
+    st.preview_port_active = 0
+    try:
+        tok = client.post("/api/v1/preview/token", params={"project_id": pid}, headers=auth).json()
+        assert tok["port"] is None
+        page = client.get(tok["url"], follow_redirects=False)
+        assert page.status_code == 200 and "Halo dari CODING_SERVER" in page.text
+    finally:
+        st.preview_port_active = old
 
 
 def test_python_build_detects_duplicate_definitions(client, auth, project):

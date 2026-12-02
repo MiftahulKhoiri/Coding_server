@@ -17,6 +17,8 @@ os.environ.setdefault("CS_MODEL_PROFILES_GIT", "0")
 # Tes melakukan polling status berkali-kali per detik (agent, Uji Model): batas 600/menit bawaan bisa
 # terlampaui di mesin yang lebih lambat/cepat (mis. CI) sehingga tes-tes berikutnya kena 429.
 os.environ.setdefault("CS_RATE_LIMIT_API_PER_MINUTE", "100000")
+# Origin pratinjau terpisah di port tinggi agar tidak bentrok dengan server yang sedang berjalan.
+os.environ.setdefault("CS_PREVIEW_PORT", "18931")
 
 from fastapi.testclient import TestClient  # noqa: E402
 

@@ -486,6 +486,7 @@ class AIDecision(BaseModel):
     project_id: str
     approve: bool = True
     confirm_high_risk: bool = False
+    hunks: list[int] | None = Field(default=None, max_length=2000)  # setujui sebagian (indeks dari /hunks)
 
 
 class AgentTaskCreate(BaseModel):

@@ -8,10 +8,10 @@ menguji, dan memperbaiki kode dari HP. Kodenya tersimpan dan dijalankan di Pi, d
 
 | | |
 |---|---|
-| Versi server | **1.14.0** (FastAPI, Python 3) |
+| Versi server | **1.15.0** (FastAPI, Python 3) |
 | Aplikasi | Android 8.0+ (Kotlin + Jetpack Compose), dibangun otomatis oleh GitHub Actions |
 | Platform uji | Raspberry Pi 5 16 GB · Raspberry Pi 3 B+ 1 GB · Debian 13 (trixie) aarch64 |
-| Port bawaan | `8800` · API `/api/v1` · dokumentasi interaktif `/docs` |
+| Port bawaan | `8800` · API `/api/v1` · dokumentasi interaktif `/docs` · pratinjau HTML `8801` |
 | Lisensi | lihat [LICENSE](LICENSE) |
 
 ---
@@ -369,6 +369,7 @@ Setelah mengubah file ini, jalankan `./scripts/restart.sh`.
 | Kunci | Bawaan | Keterangan |
 |---|---|---|
 | `CS_HOST` / `CS_PORT` | `0.0.0.0` / `8800` | alamat server |
+| `CS_PREVIEW_PORT` | `CS_PORT`+1 (`8801`) | pratinjau HTML di origin terpisah (halaman pengguna tidak satu origin dengan API); `0` = layani di origin API. Bila memakai reverse proxy/firewall, buka juga port ini |
 | `CS_ADMIN_USERNAME` / `CS_ADMIN_PASSWORD` | `admin` / kosong | admin utama; sandi kosong = dari `initial_admin_password.txt` |
 | `CS_ACCESS_TOKEN_MINUTES` / `CS_REFRESH_TOKEN_DAYS` | 720 / 30 | masa berlaku token |
 | `CS_MAX_CONCURRENT_JOBS` / `CS_MAX_QUEUED_JOBS` | 2 / 20 | antrean eksekusi |
@@ -478,7 +479,7 @@ APK resmi (API 35, tanda tangan rilis) dibuat oleh GitHub Actions setiap push ke
 - Android: token disimpan di EncryptedSharedPreferences (Android Keystore). APK update diverifikasi SHA-256 dan
   tanda tangannya.
 
-> Server memakai HTTP biasa untuk jaringan rumah. **Jangan buka port 8800 ke internet.** Untuk akses dari luar, gunakan
+> Server memakai HTTP biasa untuk jaringan rumah. **Jangan buka port 8800 (dan 8801 pratinjau) ke internet.** Untuk akses dari luar, gunakan
 > VPN (Tailscale/WireGuard) atau reverse proxy HTTPS. Detail ada di [docs/SECURITY.md](docs/SECURITY.md).
 
 ---

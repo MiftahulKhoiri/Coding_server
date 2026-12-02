@@ -45,6 +45,9 @@ def fake(monkeypatch):
     CTX_FAIL["n"] = 0
     SLOW_FROM["n"] = None
     AgentService._ctx_tokens.clear()
+    # Skrip tes lama tidak menyertakan putaran tinjau-diff; tes khusus menyalakannya lagi.
+    from backend.services import agent_service
+    monkeypatch.setattr(agent_service, "MAX_DIFF_REVIEWS", 0)
 
 
 @pytest.fixture()
@@ -495,3 +498,27 @@ def test_ws_agent_stream_pushes_task_events_and_end(client, auth, token, project
     # task orang lain / token salah ditolak
     with client.websocket_connect(f"/ws/agent/{tid}?token=salah") as ws:
         assert ws.receive_json()["type"] == "error"
+
+
+def test_agent_reviews_its_own_diff_before_finish(client, auth, project, model, monkeypatch):
+    """Sebelum finish, agen diberi diff gabungan semua perubahannya (diterapkan & menunggu) dan harus memanggil
+    finish lagi; diulang hanya bila ada perubahan baru, maks. MAX_DIFF_REVIEWS kali; tidak menghabiskan langkah."""
+    from backend.services import agent_service
+    monkeypatch.setattr(agent_service, "MAX_DIFF_REVIEWS", 2)
+    SCRIPT.extend([
+        J("write_file", path="hitung.py") + "\n```python\ndef tambah(a, b):\n    return a - b\n```",
+        J("finish", summary="selesai cepat"),                        # ditahan: tinjau diff
+        J("edit_file", path="hitung.py") + "\n```\n<<<<<<< SEARCH\n    return a - b\n=======\n    return a + b\n>>>>>>> REPLACE\n```",
+        J("finish", summary="diperbaiki"),                           # ditahan lagi: ada perubahan baru
+        J("finish", summary="diperbaiki setelah tinjau"),            # diterima
+    ])
+    tid = client.post("/api/v1/agent/tasks", json={"project_id": project, "description": "fungsi tambah",
+                                                   "auto_apply": True}, headers=auth).json()["id"]
+    t = wait_status(client, auth, tid, {"COMPLETED", "FAILED"}, timeout=60)
+    assert t["status"] == "COMPLETED", t
+    assert t["report"]["ai_generated"]["summary"] == "diperbaiki setelah tinjau"
+    ev = client.get(f"/api/v1/agent/tasks/{tid}/events", headers=auth).json()["events"]
+    assert [e["data"]["round"] for e in ev if e["kind"] == "diff_review"] == [1, 2]
+    prompts = [m["messages"][-1]["content"] for m in SEEN if m.get("messages")]
+    review = [p for p in prompts if p.startswith("[cek diff]")]
+    assert len(review) == 2 and "hitung.py" in review[0] and "-    return a - b" in review[1], review

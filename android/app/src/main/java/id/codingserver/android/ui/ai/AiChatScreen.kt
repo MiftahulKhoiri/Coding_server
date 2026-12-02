@@ -59,6 +59,7 @@ import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.text.font.FontStyle
 import androidx.compose.ui.unit.dp
 import id.codingserver.android.data.api.AIProposalItem
+import id.codingserver.android.data.api.ProposalHunk
 import id.codingserver.android.data.api.AIStatus
 import id.codingserver.android.data.api.apiCall
 import id.codingserver.android.ui.AppViewModel
@@ -173,7 +174,9 @@ fun AiChatScreen(vm: AppViewModel, editor: EditorController, onOpenModels: () ->
                     EditCard(e, busy = e.id in ui.pending,
                              onApply = { chat.decide(e, true, confirmHighRisk = e.risk == "HIGH") { vm.toast(it) } },
                              onReject = { chat.decide(e, false) { vm.toast(it) } },
-                             onRevert = { chat.revert(e) { vm.toast(it) } })
+                             onRevert = { chat.revert(e) { vm.toast(it) } },
+                             loadHunks = { chat.hunks(e) },
+                             onApplyHunks = { sel -> chat.decide(e, true, confirmHighRisk = e.risk == "HIGH", hunks = sel) { vm.toast(it) } })
                 }
             }
         }
@@ -277,8 +280,12 @@ private fun MessageBubble(m: ChatMessage, onCopy: (String) -> Unit, onInsert: (S
 /** Kartu perubahan file usulan AI: diff + risiko + aksi sesuai status. Dipakai juga oleh layar Agent Tasks.
  *  Perubahan berisiko HIGH meminta konfirmasi dialog sebelum onApply dipanggil. */
 @Composable
-fun EditCard(e: AIProposalItem, busy: Boolean, onApply: () -> Unit, onReject: () -> Unit, onRevert: () -> Unit) {
+fun EditCard(e: AIProposalItem, busy: Boolean, onApply: () -> Unit, onReject: () -> Unit, onRevert: () -> Unit,
+             loadHunks: (suspend () -> List<ProposalHunk>)? = null, onApplyHunks: ((List<Int>) -> Unit)? = null) {
     var showDiff by remember(e.id) { mutableStateOf(e.status == "pending") }
+    var picking by remember(e.id) { mutableStateOf(false) }
+    if (picking && loadHunks != null && onApplyHunks != null) HunkPickerDialog(e, loadHunks,
+        onApply = { sel -> picking = false; onApplyHunks(sel) }, onDismiss = { picking = false })
     var confirmHigh by remember(e.id) { mutableStateOf(false) }
     if (confirmHigh) AlertDialog(
         onDismissRequest = { confirmHigh = false },
@@ -324,12 +331,62 @@ fun EditCard(e: AIProposalItem, busy: Boolean, onApply: () -> Unit, onReject: ()
                     androidx.compose.material3.Button(onClick = { if (e.risk == "HIGH") confirmHigh = true else onApply() },
                                                       enabled = !busy) { Text("Terapkan") }
                     OutlinedButton(onClick = onReject, enabled = !busy) { Text("Tolak") }
+                    if (!e.new_file && loadHunks != null && onApplyHunks != null && e.action == "write")
+                        TextButton(onClick = { picking = true }, enabled = !busy) { Text("Pilih bagian…") }
                 }
                 "approved" -> OutlinedButton(onClick = onRevert, enabled = !busy) { Text("Batalkan perubahan") }
             }
             if (!e.diff.isNullOrBlank()) TextButton(onClick = { showDiff = !showDiff }) { Text(if (showDiff) "Sembunyikan diff" else "Lihat diff") }
         }
     }
+}
+
+/** Persetujuan sebagian: centang bagian (hunk) yang mau diterapkan; sisanya tetap seperti isi lama. */
+@Composable
+fun HunkPickerDialog(e: AIProposalItem, load: suspend () -> List<ProposalHunk>, onApply: (List<Int>) -> Unit,
+                     onDismiss: () -> Unit) {
+    var hunks by remember(e.id) { mutableStateOf<List<ProposalHunk>?>(null) }
+    val chosen = remember(e.id) { androidx.compose.runtime.mutableStateListOf<Int>() }
+    androidx.compose.runtime.LaunchedEffect(e.id) {
+        val h = load()
+        hunks = h
+        chosen.clear(); chosen.addAll(h.map { it.index })
+    }
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        title = { Text("Pilih bagian: ${e.path.substringAfterLast('/')}") },
+        text = {
+            Column(Modifier.heightIn(max = 480.dp).verticalScroll(rememberScrollState()),
+                   verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                val list = hunks
+                when {
+                    list == null -> androidx.compose.material3.LinearProgressIndicator(Modifier.fillMaxWidth())
+                    list.isEmpty() -> Text("Perubahan ini tidak bisa dipilih per bagian.")
+                    else -> {
+                        Text("${chosen.size} dari ${list.size} bagian dipilih. Bagian yang tidak dicentang tetap memakai isi lama.",
+                             style = MaterialTheme.typography.bodySmall)
+                        list.forEach { h ->
+                            Row(verticalAlignment = Alignment.Top) {
+                                androidx.compose.material3.Checkbox(h.index in chosen, { on ->
+                                    if (on) chosen.add(h.index) else chosen.remove(h.index)
+                                })
+                                Column(Modifier.weight(1f)) {
+                                    Text("Bagian ${h.index + 1} · baris ${h.old_start} · +${h.additions} −${h.deletions}",
+                                         style = MaterialTheme.typography.labelMedium)
+                                    DiffView(h.text)
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+        },
+        confirmButton = {
+            TextButton(enabled = chosen.isNotEmpty() && !hunks.isNullOrEmpty(),
+                       onClick = { onApply(chosen.sorted()) }) { Text("Terapkan ${chosen.size} bagian") }
+        },
+        dismissButton = { TextButton(onClick = onDismiss) { Text("Batal") } },
+    )
 }
 
 @Composable

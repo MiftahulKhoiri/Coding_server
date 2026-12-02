@@ -1,4 +1,4 @@
-# PROJECT_STATUS — CODING_SERVER 1.14.0
+# PROJECT_STATUS — CODING_SERVER 1.15.0
 
 Terakhir diperbarui: 2 Des 2026. Status berdasarkan uji nyata di Raspberry Pi 5 (aarch64), CI GitHub, dan
 pemakaian APK oleh pemilik proyek di HP.
@@ -76,12 +76,11 @@ sandbox **bubblewrap aktif** · `llama-server` (systemd sistem, mode router, `--
 ## Pekerjaan rumah (masa depan)
 0. **Coba fitur IDE 1.6.0 di HP** (tombol ekstra, format, rename, cari di proyek, penanda Git): sudah diuji otomatis
    (backend, Chromium headless, kompilasi & unit test Android), belum disentuh langsung di layar HP.
-1. **Coba fitur 1.10–1.14 di HP**: LSP & format bahasa baru, Run profile, Testing Center, Perbaikan cepat,
+1. **Coba fitur 1.10–1.15 di HP** (1.15: Pilih bagian… di kartu perubahan AI, pratinjau HTML di port 8801): LSP & format bahasa baru, Run profile, Testing Center, Perbaikan cepat,
    Cari simbol, Debugger (breakpoint di kolom ●), AI Agent lewat WebSocket.
 2. **Uji panjang AI Agent dengan model asli**: 1 model untuk semua peran, konteks 16K, ulangi task contoh
    "dasbor login/register/lupa sandi" sampai selesai. Butuh waktu lama di Pi (model lokal ±1–5 token/detik).
-3. Sisa roadmap: review diri agen (`git diff` sebelum finish), setujui per hunk, indeks simbol, Project Analyzer,
-   pratinjau HTML di origin terpisah, uji UI Compose, bahasa Kotlin.
+3. Sisa roadmap: indeks simbol, Project Analyzer, uji UI Compose, bahasa Kotlin.
 4. Opsional: service sistem dengan user khusus (`sudo ./scripts/install_systemd.sh`), reverse proxy HTTPS / VPN
    untuk akses dari luar rumah.
 

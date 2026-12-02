@@ -77,6 +77,8 @@ Error: `{"error":{"code","message","details"}}`.
 | GET | /tests/detect?project_id= | read | perintah uji terdeteksi (`id`, `framework`, `command`, `filter`) |
 | POST | /tests/run {project_id, id, filter?} | execute | job uji (action `test`); filter tak boleh diawali `-` |
 | GET | /tests/results/{process_id} · /tests/history?project_id= | read | hasil per kasus (`summary`, `cases`) & riwayat |
+| GET | /ai/proposals/{id}/hunks?project_id= | read | bagian (hunk) proposal; `decide` menerima `hunks: [indeks]` untuk menerapkan sebagian (file lain tetap isi lama) |
+| POST | /preview/token?project_id=&path= | read | `{url, path, port, expires_at}` — `port` ≠ null: buka `http(s)://<host server>:<port><url>` (origin pratinjau terpisah); URL di origin API dialihkan 307 |
 | POST | /system/runtimes/{id}/tools | system | pasang ulang alat editor (LSP & formatter) satu bahasa |
 | GET | /debug/status | login | bahasa yang bisa di-debug (python, c, cpp, rust) |
 

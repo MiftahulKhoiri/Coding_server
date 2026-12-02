@@ -206,8 +206,16 @@ class AiChatController(private val scope: CoroutineScope, private val client: ()
     }
 
     /** approve=true terapkan, false tolak. */
-    fun decide(item: AIProposalItem, approve: Boolean, confirmHighRisk: Boolean = false, onError: (String) -> Unit) =
-        act(item, onError) { c, pid -> c.api.aiDecide(item.id, AIDecisionIn(pid, approve, confirmHighRisk)) }
+    fun decide(item: AIProposalItem, approve: Boolean, confirmHighRisk: Boolean = false, hunks: List<Int>? = null,
+               onError: (String) -> Unit) =
+        act(item, onError) { c, pid -> c.api.aiDecide(item.id, AIDecisionIn(pid, approve, confirmHighRisk, hunks)) }
+
+    /** Bagian-bagian proposal untuk persetujuan sebagian (kosong = tidak bisa dipilih per bagian). */
+    suspend fun hunks(item: AIProposalItem): List<id.codingserver.android.data.api.ProposalHunk> {
+        val c = client() ?: return emptyList()
+        val pid = _ui.value.projectId ?: return emptyList()
+        return apiCall { c.api.aiHunks(item.id, pid) }.getOrNull()?.hunks.orEmpty()
+    }
 
     fun revert(item: AIProposalItem, onError: (String) -> Unit) =
         act(item, onError) { c, pid -> c.api.aiRevert(item.id, AIDecisionIn(pid)) }

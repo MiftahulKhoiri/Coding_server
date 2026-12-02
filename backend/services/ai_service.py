@@ -874,11 +874,22 @@ class AIService:
             raise NotFound("Proposal tidak ditemukan")
         return row
 
+    def proposal_hunks(self, project_id: str, proposal_id: int) -> list[dict]:
+        """Hunk proposal (persetujuan sebagian). File baru / hapus = satu kesatuan (tanpa hunk)."""
+        from backend.services.hunks import hunks
+
+        row = self._proposal(project_id, proposal_id)
+        if row["action"] != "write" or not row.get("existed", 1) or row.get("content") is None:
+            return []
+        return hunks(row.get("old_content") or "", row["content"])
+
     def decide(self, user: dict, project_id: str, project_dir: Path, proposal_id: int, approve: bool,
-               confirm_high_risk: bool = False) -> dict:
+               confirm_high_risk: bool = False, hunks: list[int] | None = None) -> dict:
         row = self._proposal(project_id, proposal_id)
         if row["status"] != "pending":
             raise Conflict(f"Proposal sudah {row['status']}")
+        if approve and hunks is not None:
+            row = self._narrow_to_hunks(row, set(hunks))
         if approve and row.get("risk") == HIGH and not confirm_high_risk:
             raise Conflict("Perubahan berisiko TINGGI (" + (row.get("risk_reasons") or "-") + "). "
                            "Periksa diff lalu setujui dengan confirm_high_risk=true.",
@@ -906,6 +917,27 @@ class AIService:
         self.db.execute("UPDATE ai_proposals SET status=?, decided_at=? WHERE id=?", (status, time.time(), proposal_id))
         return {"id": proposal_id, "status": status, "result": result,
                 "proposal": self.public_proposal(self._proposal(project_id, proposal_id))}
+
+    def _narrow_to_hunks(self, row: dict, selected: set[int]) -> dict:
+        """Persetujuan sebagian: isi proposal diganti isi lama + hunk terpilih saja (diff & jumlah baris ikut
+        diperbarui agar riwayat, laporan agen, dan 'batalkan' tetap akurat)."""
+        from backend.services.hunks import apply_hunks, hunks
+
+        if row["action"] != "write" or not row.get("existed", 1):
+            raise AppError("Persetujuan per bagian hanya untuk mengubah file yang sudah ada", code="hunks_unsupported")
+        old, new = row.get("old_content") or "", row["content"] or ""
+        all_h = hunks(old, new)
+        selected = {i for i in selected if 0 <= i < len(all_h)}
+        if not selected:
+            raise AppError("Pilih minimal satu bagian (hunk) untuk diterapkan, atau tolak proposal", code="no_hunks")
+        if len(selected) == len(all_h):
+            return row
+        content = apply_hunks(old, new, selected)
+        diff, adds, dels = unified_diff(row["path"], old, content)
+        reason = ((row.get("reason") or "") + f" (sebagian: {len(selected)}/{len(all_h)} bagian)")[:500]
+        self.db.execute("UPDATE ai_proposals SET content=?, diff=?, additions=?, deletions=?, reason=? WHERE id=?",
+                        (content, diff, adds, dels, reason, row["id"]))
+        return self.db.one("SELECT * FROM ai_proposals WHERE id=?", (row["id"],))
 
     def revert(self, user: dict, project_id: str, project_dir: Path, proposal_id: int) -> dict:
         """Batalkan editan AI yang sudah diterapkan: kembalikan isi lama (atau hapus file baru)."""

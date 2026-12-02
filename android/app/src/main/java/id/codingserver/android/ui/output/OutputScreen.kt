@@ -151,7 +151,7 @@ fun OutputScreen(vm: AppViewModel, editor: EditorController, onGotoEditor: () ->
                 val c = client ?: return@OutlinedButton
                 scope.launch {
                     apiCall { c.api.previewToken(r.job.project_id, path) }.onSuccess { t ->
-                        ctx.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(c.baseUrl.trimEnd('/') + t.url)))
+                        ctx.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(t.fullUrl(c.baseUrl))))
                     }.onFailure { vm.toast(it.message ?: "") }
                 }
             }, modifier = Modifier.padding(horizontal = 8.dp)) { Text("Buka pratinjau HTML") }

@@ -22,6 +22,8 @@ import id.codingserver.android.data.api.AgentStreamEvent
 import id.codingserver.android.data.api.parseAgentStreamMessage
 import id.codingserver.android.data.api.DebugState
 import id.codingserver.android.data.api.reduceDebug
+import id.codingserver.android.data.api.PreviewToken
+import id.codingserver.android.data.api.AIDecisionIn
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
 import org.junit.Test
@@ -180,5 +182,16 @@ class UnitTests {
         assertTrue(!s.active && s.exitCode == 0 && s.frames.isEmpty() && s.output == "halo\n")
         s = reduceDebug(s, """{"type":"end"}""")
         assertEquals("exited", s.status)
+    }
+
+    @Test fun previewSeparateOriginAndHunkDecision() {
+        val t = PreviewToken(url = "/preview/tok/p1/index.html", port = 8801)
+        assertEquals("http://192.168.1.5:8801/preview/tok/p1/index.html", t.fullUrl("http://192.168.1.5:8800/"))
+        assertEquals("https://pi.tail.ts.net:8801/preview/tok/p1/index.html", t.fullUrl("https://pi.tail.ts.net/"))
+        assertEquals("http://[fd00::5]:8801/preview/tok/p1/index.html", t.fullUrl("http://[fd00::5]:8800/"))
+        assertEquals("http://h:8800/preview/tok/p1/index.html", t.copy(port = null).fullUrl("http://h:8800/"))
+        val body = ApiJson.encodeToString(AIDecisionIn.serializer(), AIDecisionIn("p", true, hunks = listOf(0, 2)))
+        assertTrue(body.contains("\"hunks\":[0,2]"))
+        assertTrue(!ApiJson.encodeToString(AIDecisionIn.serializer(), AIDecisionIn("p")).contains("hunks"))
     }
 }

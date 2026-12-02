@@ -328,10 +328,17 @@ def proposals(project_id: str, status: str | None = None, conversation_id: int |
     return {"proposals": svc.ai.proposals(project_id, status, conversation_id, task_id)}
 
 
+@router.get("/proposals/{proposal_id}/hunks", summary="Bagian-bagian (hunk) proposal untuk persetujuan sebagian")
+def proposal_hunks(proposal_id: int, project_id: str, user: dict = Depends(require("read")),
+                   svc: Services = Depends(services)):
+    project_dir(svc, project_id, user)
+    return {"hunks": svc.ai.proposal_hunks(project_id, proposal_id)}
+
+
 @router.post("/proposals/{proposal_id}/decide", summary="Setujui/tolak proposal AI (dicatat & bisa di-undo)")
 async def decide(proposal_id: int, body: AIDecision, user: dict = Depends(require("write")), svc: Services = Depends(services)):
     root = project_dir(svc, body.project_id, user)
-    res = svc.ai.decide(user, body.project_id, root, proposal_id, body.approve, body.confirm_high_risk)
+    res = svc.ai.decide(user, body.project_id, root, proposal_id, body.approve, body.confirm_high_risk, body.hunks)
     svc.db.audit("ai_proposal_decide", user=user, target=str(proposal_id), detail=res["status"])
     svc.agent.on_proposal_decided(res["proposal"].get("task_id"))
     return res
