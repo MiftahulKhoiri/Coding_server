@@ -1,0 +1,44 @@
+name: Security scan
+
+# Audit dependensi Python (pip-audit) dan pemindaian secret di seluruh riwayat Git (gitleaks).
+# Berjalan saat dependensi/konfigurasi berubah, tiap Senin, dan manual.
+on:
+  push:
+    branches: [main]
+    paths:
+      - "requirements*.txt"
+      - ".gitleaks.toml"
+      - ".github/workflows/security.yml"
+  schedule:
+    - cron: "17 3 * * 1"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  pip-audit:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - run: pip install -q pip-audit
+      - name: Audit requirements.txt
+        run: pip-audit -r requirements.txt --progress-spinner off
+
+  gitleaks:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+      - name: Pasang gitleaks
+        run: |
+          V=8.30.1
+          curl -sSL "https://github.com/gitleaks/gitleaks/releases/download/v${V}/gitleaks_${V}_linux_x64.tar.gz" | tar -xz gitleaks
+      - name: Pindai riwayat Git
+        run: ./gitleaks git --no-banner --redact --config .gitleaks.toml .

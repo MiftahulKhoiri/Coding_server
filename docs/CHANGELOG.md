@@ -12,6 +12,12 @@
   path asli server tidak pernah dikirim ke aplikasi. Maks. 2 sesi debug bersamaan (`CS_DEBUG_MAX_SESSIONS`).
 - API `GET /debug/status`, WebSocket `/ws/debug?project_id&path` (protokol sederhana, alur DAP diatur server).
 - `requirements.txt`: `debugpy`. Debug C/C++/Rust butuh `gdb` (`sudo apt install gdb`; versi ≥ 14).
+### Perawatan
+- **Cadangan otomatis DB metadata sebelum migrasi skema** (`coding_server.pre-migrate-v<lama>-<waktu>.db`, izin 0600,
+  3 terakhir disimpan) memakai API backup SQLite.
+- Workflow CI **Security scan**: `pip-audit` (requirements.txt) dan `gitleaks` (seluruh riwayat Git) saat dependensi
+  berubah, tiap Senin, dan manual; `.gitleaks.toml` mengecualikan bundel hasil build & data uji.
+- README, API_REFERENCE, FEATURE_STATUS, ROADMAP, PROJECT_STATUS diperbarui untuk 1.10–1.14.
 
 ## 1.13.0 — 2026-12-02
 ### Ditambah

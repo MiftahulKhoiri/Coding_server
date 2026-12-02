@@ -1,6 +1,6 @@
-# PROJECT_STATUS — CODING_SERVER 1.9.0
+# PROJECT_STATUS — CODING_SERVER 1.14.0
 
-Terakhir diperbarui: 1 Des 2026. Status berdasarkan uji nyata di Raspberry Pi 5 (aarch64), CI GitHub, dan
+Terakhir diperbarui: 2 Des 2026. Status berdasarkan uji nyata di Raspberry Pi 5 (aarch64), CI GitHub, dan
 pemakaian APK oleh pemilik proyek di HP.
 
 **Status proyek: SELESAI.** 1.6.0 menyempurnakan fungsi utama aplikasi: **Code Editor sebagai IDE** (lihat
@@ -36,7 +36,17 @@ sandbox **bubblewrap aktif** · `llama-server` (systemd sistem, mode router, `--
 
 `*` = mekanisme agent teruji; keberhasilan menyelesaikan tugas besar bergantung pada kemampuan model lokal.
 
-## Hasil uji aktual (1 Des 2026, 1.9.0)
+## Hasil uji aktual (2 Des 2026, 1.14.0)
+- **Pi 5**: 265 tes backend lulus, 0 dilewati — termasuk LSP asli 17 bahasa (rust-analyzer, dart, zls,
+  lua-language-server, ruby-lsp, PerlNavigator baru), 10 formatter, debugger asli (debugpy & gdb DAP di sandbox),
+  Testing Center (pytest/unittest/cargo), run profile, stream agen WebSocket, cadangan DB sebelum migrasi.
+- **Editor**: 19 uji Chromium headless lulus (termasuk gutter breakpoint & sorotan baris debug).
+- **Android**: unit test (run profile, Testing Center, stream agen, reducer debugger) lulus; build resmi dari CI.
+- **Keamanan**: `pip-audit` tanpa kerentanan; `gitleaks` atas 140+ commit tanpa kebocoran (positif palsu bundel
+  & data uji dikecualikan di `.gitleaks.toml`).
+- Ruby di Pi dikompilasi ulang dengan `libyaml-dev` (modul yaml ada → ruby-lsp terpasang).
+
+## Hasil uji sebelumnya (1 Des 2026, 1.9.0)
 - **Pi 5**: 234 tes backend lulus, 0 dilewati — 18 engine dijalankan sungguhan di sandbox bwrap (run + error build).
   Runtime baru dipasang tanpa sudo lewat `runtime_service`: TypeScript 7.0.2 + tsx, Rust 1.100.1, Lua 5.4.9,
   Ruby 4.0.10 (±15 menit kompilasi), Dart 3.14.2, Zig 0.17.1; Perl 5.40.1 bawaan sistem.
@@ -66,9 +76,13 @@ sandbox **bubblewrap aktif** · `llama-server` (systemd sistem, mode router, `--
 ## Pekerjaan rumah (masa depan)
 0. **Coba fitur IDE 1.6.0 di HP** (tombol ekstra, format, rename, cari di proyek, penanda Git): sudah diuji otomatis
    (backend, Chromium headless, kompilasi & unit test Android), belum disentuh langsung di layar HP.
-1. **Uji panjang AI Agent dengan model asli**: 1 model untuk semua peran, konteks 16K, ulangi task contoh
+1. **Coba fitur 1.10–1.14 di HP**: LSP & format bahasa baru, Run profile, Testing Center, Perbaikan cepat,
+   Cari simbol, Debugger (breakpoint di kolom ●), AI Agent lewat WebSocket.
+2. **Uji panjang AI Agent dengan model asli**: 1 model untuk semua peran, konteks 16K, ulangi task contoh
    "dasbor login/register/lupa sandi" sampai selesai. Butuh waktu lama di Pi (model lokal ±1–5 token/detik).
-2. Opsional: service sistem dengan user khusus (`sudo ./scripts/install_systemd.sh`), reverse proxy HTTPS / VPN
+3. Sisa roadmap: review diri agen (`git diff` sebelum finish), setujui per hunk, indeks simbol, Project Analyzer,
+   pratinjau HTML di origin terpisah, uji UI Compose, bahasa Kotlin.
+4. Opsional: service sistem dengan user khusus (`sudo ./scripts/install_systemd.sh`), reverse proxy HTTPS / VPN
    untuk akses dari luar rumah.
 
 ## Kunci tanda tangan APK (jangan dibuat baru)

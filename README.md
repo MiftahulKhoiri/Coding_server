@@ -8,7 +8,7 @@ menguji, dan memperbaiki kode dari HP. Kodenya tersimpan dan dijalankan di Pi, d
 
 | | |
 |---|---|
-| Versi server | **1.9.0** (FastAPI, Python 3) |
+| Versi server | **1.14.0** (FastAPI, Python 3) |
 | Aplikasi | Android 8.0+ (Kotlin + Jetpack Compose), dibangun otomatis oleh GitHub Actions |
 | Platform uji | Raspberry Pi 5 16 GB · Raspberry Pi 3 B+ 1 GB · Debian 13 (trixie) aarch64 |
 | Port bawaan | `8800` · API `/api/v1` · dokumentasi interaktif `/docs` |
@@ -76,13 +76,22 @@ kosong, tanpa jaringan, dan hanya folder proyek yang bisa ditulis. Output dikiri
     duplikat/hapus baris), tombol **⌨ buka/tutup keyboard** dan pilihan "ketuk kode = keyboard muncul" (mati = enak
     membaca kode tanpa keyboard menutupi layar), serta **simpan otomatis**;
   - **Buka file cepat**, **Cari & ganti di seluruh proyek** (teks/regex, kata utuh, huruf besar-kecil);
-  - **Format kode**: clang-format (C/C++/Java/C#), ruff (Python), prettier (JS/TS/CSS/HTML/JSON/YAML/Markdown), gofmt;
+  - **Format kode**: clang-format (C/C++/Java/C#), ruff (Python), prettier (JS/TS/CSS/HTML/JSON/YAML/Markdown), gofmt,
+    rustfmt, dart format, zig fmt, StyLua (Lua), rufo (Ruby), perltidy (Perl);
   - **penanda baris Git** (ditambah/diubah/dihapus dibanding commit terakhir), **outline** & **breadcrumb**,
     **snippet** per bahasa, **panel Masalah** (⛔/⚠).
 - **Language server (LSP)** di server, di dalam sandbox, untuk **C/C++ (clangd), Python (pyright),
-  JavaScript/TypeScript, Go (gopls), PHP (intelephense), HTML, CSS, JSON, Bash**: autocomplete pintar, error saat
-  mengetik, info simbol, ke definisi, **cari semua referensi**, **ganti nama simbol** lintas file, dan **petunjuk
-  parameter** saat mengetik.
+  JavaScript/TypeScript, Go (gopls), PHP (intelephense), HTML, CSS, JSON, Bash, Rust (rust-analyzer), Dart, Zig (zls),
+  Lua (lua-language-server), Ruby (ruby-lsp), Perl (PerlNavigator)**: autocomplete pintar, error saat mengetik, info
+  simbol, ke definisi, **cari semua referensi**, **ganti nama simbol** lintas file, **perbaikan cepat (quick fix) &
+  refactor**, **cari simbol di proyek**, dan **petunjuk parameter** saat mengetik. Alat untuk 6 bahasa terakhir
+  terpasang otomatis bersama bahasanya (atau `python -m backend.services.editor_tools install-available`).
+- **Debugger** untuk **Python** (debugpy) dan **C/C++/Rust** (gdb DAP): breakpoint di kolom ● sebelah nomor baris,
+  lanjut/step over/into/out/jeda, variabel bertingkat, stack, output, dan evaluasi ekspresi — di sandbox yang sama.
+- **Run profile per proyek** (`.codingserver/run.json`): argumen, env, folder kerja, stdin, timeout untuk ▶ Jalankan,
+  Build, dan Debug.
+- **Testing Center**: deteksi pytest/unittest, go test, cargo test, zig build test, prove, npm test, make test;
+  hasil per kasus, penyaring nama tes, "ulangi yang gagal", dan riwayat.
 - **Terminal interaktif** (PTY + WebSocket, xterm.js): banyak sesi, tombol ESC/TAB/Ctrl, idle timeout, bisa dibuka
   langsung di folder mana pun dari Project Explorer. Punya internet untuk instal paket: `deps`, `pip` (otomatis memakai
   `.venv` proyek), `npm`, `go get`.
@@ -147,6 +156,8 @@ kosong, tanpa jaringan, dan hanya folder proyek yang bisa ditulis. Output dikiri
   Node.js, TypeScript, Go, Rust, Java (JDK 21), .NET 8, PHP, Dart, dan Zig dipasang tanpa sudo ke `~/.local/opt`
   dan bisa dihapus lagi; Lua 5.4 dan Ruby dikompilasi dari sumber resmi (butuh `gcc make`, juga tanpa sudo);
   C/C++ dan Perl lewat apt (`gcc g++ make cmake`, `perl` — biasanya sudah ada).
+- Debugger opsional: Python memakai `debugpy` (ikut terpasang di venv server); C/C++/Rust butuh `gdb` ≥ 14
+  (`sudo apt install gdb`). Ruby dengan modul yaml (untuk ruby-lsp) butuh `libyaml-dev` sebelum Ruby dipasang.
 - AI opsional: **offline** (`llama-server` di mesin ini atau mesin lain di LAN/Tailscale) atau **online**
   (OpenAI, OpenRouter, Groq, DeepSeek, Anthropic, Gemini, custom). Model lokal butuh RAM besar; di mesin kecil
   arahkan ke llama-server di mesin lain atau pakai penyedia online.

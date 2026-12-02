@@ -1,6 +1,6 @@
 # Roadmap
 
-Diperbarui 24 Nov 2026. Urutan mengikuti dampak dan ketergantungan. Lihat `PROJECT_AUDIT.md` untuk temuan.
+Diperbarui 2 Des 2026 (1.14.0). Urutan mengikuti dampak dan ketergantungan. Lihat `PROJECT_AUDIT.md` untuk temuan.
 
 ## Milestone 1 — Stabilisasi ✅ (sesi ini)
 - [x] Audit kode (`PROJECT_AUDIT.md`, `SECURITY_REVIEW.md`, `FEATURE_STATUS.md`)
@@ -16,26 +16,29 @@ Diperbarui 24 Nov 2026. Urutan mengikuti dampak dan ketergantungan. Lihat `PROJE
 
 ## Milestone 3 — Agen otonom (lanjutan)
 - [ ] **Uji agen dengan model asli di Pi 5** (llama-server) dan catat tingkat keberhasilan per model
-- [ ] Streaming log agen lewat WebSocket (ganti polling)
+- [x] Streaming log agen lewat WebSocket (ganti polling) — 1.13.0
 - [ ] Indeks simbol ringan (ctags/regex) + ringkasan file tersimpan untuk proyek besar
 - [ ] Review diri: agen membaca `git diff` semua proposal sebelum finish
 - [ ] Setujui sebagian (per hunk)
 
 ## Milestone 4 — IDE profesional
-- [ ] Testing Center (UI di atas `test_detect` + `submit_command`, riwayat hasil)
-- [ ] Global search: regex, case-sensitive, eksklusi, lintas proyek
-- [ ] Run profiles per proyek (args, env, cwd, timeout)
+- [x] Testing Center (UI di atas `test_detect` + `submit_command`, riwayat hasil) — 1.12.0
+- [x] Global search: regex, case-sensitive, kata utuh — 1.6.0 (lintas proyek belum)
+- [x] Run profiles per proyek (args, env, cwd, stdin, timeout) — 1.11.0
 - [ ] Project Analyzer (dependensi, entry point, TODO/FIXME, temuan terkonfirmasi vs hipotesis)
-- [ ] LSP opsional tambahan (gopls, typescript-language-server) setelah ukur RAM di Pi
+- [x] LSP tambahan: gopls, typescript-language-server (1.6.0), rust-analyzer, dart, zls, lua-ls, ruby-lsp, PerlNavigator (1.10.0)
+- [x] Perbaikan cepat (code action) & cari simbol proyek — 1.13.0
+- [x] Debugger Python/C/C++/Rust (DAP) — 1.14.0
 
 ## Milestone 5 — Manajemen server
 - [ ] Riwayat monitor ringan + ambang alarm
 - [ ] Security Center (status sandbox, audit log, konfigurasi)
 - [ ] Backup per proyek & enkripsi
+- [x] Cadangan otomatis DB metadata sebelum migrasi skema — 1.14.0
 - [ ] Deployment Manager (hanya systemd user service yang terdeteksi)
 
 ## Milestone 6 — Polish
-- [ ] pip-audit + gitleaks di CI
+- [x] pip-audit + gitleaks di CI (workflow Security scan, mingguan) — 1.14.0
 - [ ] Pratinjau HTML di origin terpisah
 - [ ] Uji UI Compose (navigasi, layar agen)
 

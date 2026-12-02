@@ -1,0 +1,12 @@
+# Konfigurasi gitleaks (workflow Security scan). Aturan bawaan + pengecualian untuk positif palsu yang sudah diperiksa:
+# bundel editor/terminal hasil build (kode pihak ketiga yang di-minify) dan sandi contoh di uji otomatis.
+[extend]
+useDefault = true
+
+[allowlist]
+description = "Bundel hasil build & data uji"
+paths = [
+  '''^web_editor/dist/''',
+  '''^android/app/src/main/assets/web/''',
+  '''^backend/tests/''',
+]

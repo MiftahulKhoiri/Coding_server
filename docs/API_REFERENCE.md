@@ -72,6 +72,13 @@ Error: `{"error":{"code","message","details"}}`.
 | GET/POST/PATCH/DELETE | /ai/conversations[/{id}] | read | riwayat chat per pengguna |
 | POST | /ai/chat | execute | chat tanpa streaming |
 | POST/GET | /ai/proposals · /ai/proposals/{id}/decide | read / write | proposal perubahan file oleh AI |
+| GET/PUT | /projects/{id}/run-profiles | read / write | run profile (`.codingserver/run.json`): args, env, cwd, stdin, timeout |
+| POST | /execution/run · /execution/build — `profile?`, `env?`, `cwd?` | execute / build | nilai request menang atas profil; `path` boleh kosong bila profil punya `file` |
+| GET | /tests/detect?project_id= | read | perintah uji terdeteksi (`id`, `framework`, `command`, `filter`) |
+| POST | /tests/run {project_id, id, filter?} | execute | job uji (action `test`); filter tak boleh diawali `-` |
+| GET | /tests/results/{process_id} · /tests/history?project_id= | read | hasil per kasus (`summary`, `cases`) & riwayat |
+| POST | /system/runtimes/{id}/tools | system | pasang ulang alat editor (LSP & formatter) satu bahasa |
+| GET | /debug/status | login | bahasa yang bisa di-debug (python, c, cpp, rust) |
 
 ## WebSocket
 - `/ws/ai/chat?token=` — klien: `{type:"send", content, conversation_id?, project_id?, files?, editor_text?, editor_name?}`,
@@ -82,10 +89,21 @@ Error: `{"error":{"code","message","details"}}`.
 - `/ws/terminal/{session_id}?token=` — klien: `{type:"input",data}`, `{type:"resize",cols,rows}`,
   `{type:"signal",signal:"SIGINT"}`, `{type:"ping"}`; server: `{type:"output",data}`, `{type:"exit",exit_code}`.
 
+- `/ws/agent/{task_id}?token=&after=` — server: `{type:"task",task}`, `{type:"events",events}`,
+  `{type:"proposals",proposals}`, `{type:"end",task}` (task selesai), `{type:"error",code,message}`. Didorong saat
+  ada perubahan (progres token maks. 1x/detik), cadangan tiap 2 detik.
+- `/ws/debug?project_id=&path=&token=` — server: `{type:"ready",language}`; klien wajib mengirim
+  `{cmd:"start", breakpoints:{path:[baris]}, args?, env?, cwd?}`, lalu `{cmd:"continue"|"next"|"stepIn"|"stepOut"|"pause"|"stop"}`,
+  `{cmd:"breakpoints",path,lines}`, `{cmd:"frame",frameId}`, `{cmd:"variables",ref}`, `{cmd:"evaluate",expression,frameId}`.
+  Server: `status` (compiling/starting/running), `output`, `stopped` (frames, scopes + variabel lokal), `scopes`,
+  `variables`, `evaluate`, `breakpoints` (verified), `exited`, `error`, `end`. Path selalu relatif proyek.
+
 ## Language server (LSP)
 - `GET /api/v1/lsp/status` → ketersediaan per bahasa (`c`, `cpp` → clangd; `python` → pyright; `javascript`,
   `typescript` → typescript-language-server; `go` → gopls; `php` → intelephense; `html`, `css`, `json` →
-  vscode-*-language-server; `shell` → bash-language-server) + sesi aktif (maks. `CS_LSP_MAX_SESSIONS`, bawaan 6).
+  vscode-*-language-server; `shell` → bash-language-server; `rust` → rust-analyzer; `dart` → dart language-server;
+  `zig` → zls; `lua` → lua-language-server; `ruby` → ruby-lsp (diagnostik pull diubah proxy jadi push);
+  `perl` → PerlNavigator) + sesi aktif (maks. `CS_LSP_MAX_SESSIONS`, bawaan 6).
 - `WS /ws/lsp?project_id=&language=<bahasa di atas>&token=` — satu pesan WS = satu pesan JSON-RPC LSP.
   URI file memakai akar virtual `file:///workspace/<path>`; path asli server tidak pernah dikirim ke klien.
   Server mengirim `cs/ready` setelah language server berjalan, `cs/error` (`lsp_unavailable`, `lsp_busy`,

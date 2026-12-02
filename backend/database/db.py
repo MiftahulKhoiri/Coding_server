@@ -2,6 +2,7 @@
 from __future__ import annotations
 
 import json
+import os
 import sqlite3
 import threading
 import time
@@ -181,11 +182,52 @@ class Database:
         path.parent.mkdir(parents=True, exist_ok=True)
         self._lock = threading.RLock()
         self._local = threading.local()
+        existed = path.is_file() and path.stat().st_size > 0
         with self._lock:
+            if existed and self._pending_migration():
+                self._backup_before_migrate()
             self._conn().executescript(SCHEMA)
             self._migrate()
         with self.tx() as c:
             c.execute("INSERT OR REPLACE INTO meta(key, value) VALUES('schema_version', ?)", (str(SCHEMA_VERSION),))
+
+    def _pending_migration(self) -> bool:
+        """True bila DB lama akan diubah (versi skema lebih lama atau ada kolom yang akan ditambahkan)."""
+        conn = self._conn()
+        try:
+            row = conn.execute("SELECT value FROM meta WHERE key='schema_version'").fetchone()
+            if row is None or int(row[0]) < SCHEMA_VERSION:
+                return True
+        except (sqlite3.Error, ValueError):
+            return True
+        for table, cols in MIGRATIONS.items():
+            have = {r[1] for r in conn.execute(f"PRAGMA table_info({table})")}
+            if have and any(name not in have for name, _ in cols):
+                return True
+        return False
+
+    def _backup_before_migrate(self, keep: int = 3) -> Path | None:
+        """Salinan utuh DB (API backup SQLite, aman walau WAL) sebelum migrasi; simpan `keep` terbaru."""
+        try:
+            row = self._conn().execute("SELECT value FROM meta WHERE key='schema_version'").fetchone()
+            old = row[0] if row else "0"
+        except sqlite3.Error:
+            old = "0"
+        dst_path = self.path.with_name(f"{self.path.stem}.pre-migrate-v{old}-{time.strftime('%Y%m%d-%H%M%S')}.db")
+        try:
+            dst = sqlite3.connect(dst_path)
+            with dst:
+                self._conn().backup(dst)
+            dst.close()
+            os.chmod(dst_path, 0o600)
+        except (sqlite3.Error, OSError) as e:  # cadangan gagal tidak boleh menghentikan server
+            import logging
+            logging.getLogger("coding_server.db").warning("Cadangan sebelum migrasi gagal: %s", e)
+            return None
+        olds = sorted(self.path.parent.glob(f"{self.path.stem}.pre-migrate-v*.db"), key=lambda p: p.stat().st_mtime)
+        for p in olds[:-keep]:
+            p.unlink(missing_ok=True)
+        return dst_path
 
     def _migrate(self) -> None:
         conn = self._conn()
