@@ -32,6 +32,8 @@ sealed interface EditorEvent {
     data class Outline(val items: List<OutlineItem>) : EditorEvent
     data class CodeActions(val items: List<CodeActionItem>) : EditorEvent
     data class WorkspaceSymbols(val items: List<WorkspaceSymbolItem>) : EditorEvent
+    /** Breakpoint di satu tab berubah (diketuk di gutter atau lewat menu). */
+    data class BreakpointsChanged(val tabId: String, val lines: List<Int>) : EditorEvent
 }
 
 /** Perbaikan cepat / refactor dari language server (index = posisi di daftar terakhir di WebView). */
@@ -104,6 +106,10 @@ class EditorBridge(private val c: EditorController) {
     @JavascriptInterface fun onWorkspaceSymbols(json: String?) {
         json?.let { runCatching { ApiJson.decodeFromString(ListSerializer(WorkspaceSymbolItem.serializer()), it) }.getOrNull() }
             ?.let { c.events.tryEmit(EditorEvent.WorkspaceSymbols(it)) }
+    }
+    @JavascriptInterface fun onBreakpoints(tabId: String?, json: String?) {
+        val lines = json?.let { runCatching { ApiJson.decodeFromString(ListSerializer(Int.serializer()), it) }.getOrNull() } ?: return
+        tabId?.let { c.events.tryEmit(EditorEvent.BreakpointsChanged(it, lines)) }
     }
     @JavascriptInterface fun onRenameEdits(json: String?) {
         json?.let { runCatching { ApiJson.decodeFromString(RenameResult.serializer(), it) }.getOrNull() }
@@ -269,6 +275,16 @@ class EditorController(context: Context) {
         return runCatching { ApiJson.decodeFromString(ListSerializer(SnippetItem.serializer()), raw) }.getOrDefault(emptyList())
     }
     suspend fun insertSnippet(label: String) { eval("CS.insertSnippet(${q(label)})") }
+    /** Breakpoint semua tab: tabId -> baris. */
+    suspend fun breakpoints(): Map<String, List<Int>> {
+        val raw = decodeString(eval("CS.breakpoints()")) ?: return emptyMap()
+        return runCatching {
+            ApiJson.decodeFromString(kotlinx.serialization.builtins.MapSerializer(String.serializer(), ListSerializer(Int.serializer())), raw)
+        }.getOrDefault(emptyMap())
+    }
+    suspend fun toggleBreakpoint() = eval("CS.toggleBreakpoint()") == "true"
+    /** Sorot baris eksekusi debugger (tabId null = hapus semua sorotan). */
+    suspend fun setDebugLine(tabId: String?, line: Int) { eval("CS.setDebugLine(${tabId?.let { q(it) } ?: "null"}, $line)") }
     suspend fun codeActions() = eval("CS.codeActions()") == "true"
     suspend fun applyCodeAction(index: Int) { eval("CS.applyCodeAction($index)") }
     suspend fun workspaceSymbols(query: String) = eval("CS.workspaceSymbols(${q(query)})") == "true"

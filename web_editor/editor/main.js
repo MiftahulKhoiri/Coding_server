@@ -24,6 +24,7 @@ import { detectLanguage, languageExtension, SYMBOL_PATTERNS } from "./languages.
 import { LspManager, applyDiagnosticsTo } from "./lsp.js";
 import { fontCss, whenFontReady } from "./fonts.js";
 import { gitGutter, setGitMarks, gitMarksFor, snippetSource, snippetList, insertSnippet } from "./extras.js";
+import { breakpointGutter, bpLines, toggleBp, setBps, setDebugLine } from "./debug.js";
 
 // Android WebView: CodeMirror memakai API EditContext bila tersedia. Pada sebagian WebView/keyboard
 // (Gboard, SwiftKey) input lewat EditContext tidak sampai ke editor sehingga "tidak bisa mengetik".
@@ -158,6 +159,7 @@ function baseExtensions(lang, editable = true) {
     EditorState.languageData.of(() => [{ autocomplete: lspCompletion }, { autocomplete: wordCompletion },
                                        { autocomplete: snippetSource(lang) }]),
     gitGutter,
+    breakpointGutter((v) => { if (current) { const t = tabs.get(current); if (t) t.state = v.state; callBridge("onBreakpoints", current, JSON.stringify(bpLines(v.state))); } }),
     rectangularSelection(), crosshairCursor(), highlightActiveLine(), highlightSelectionMatches(), lintGutter(),
     search({ top: true }),
     keymap.of([
@@ -654,6 +656,48 @@ window.CS = {
     lsp.workspaceSymbols(current, query || "").then((r) => {
       callBridge("onWorkspaceSymbols", JSON.stringify(r && !r.error ? r : []));
     });
+    return true;
+  },
+  // ---------- debugger ----------
+  /** Breakpoint semua tab: {tabId: [baris]} (hanya tab yang punya breakpoint). */
+  breakpoints() {
+    const out = {};
+    for (const id of tabs.keys()) {
+      const st = stateOf(id);
+      const lines = st ? bpLines(st) : [];
+      if (lines.length) out[id] = lines;
+    }
+    return JSON.stringify(out);
+  },
+  /** Pasang/lepas breakpoint di baris kursor tab aktif. */
+  toggleBreakpoint() {
+    if (!current) return false;
+    const line = view.state.doc.lineAt(view.state.selection.main.head);
+    view.dispatch({ effects: toggleBp.of(line.from) });
+    tabs.get(current).state = view.state;
+    callBridge("onBreakpoints", current, JSON.stringify(bpLines(view.state)));
+    return true;
+  },
+  setBreakpoints(id, linesJson) {
+    const t = tabs.get(id);
+    if (!t) return false;
+    const eff = setBps.of(JSON.parse(linesJson || "[]"));
+    if (id === current) { view.dispatch({ effects: eff }); t.state = view.state; } else t.state = t.state.update({ effects: eff }).state;
+    return true;
+  },
+  /** Sorot baris yang sedang dieksekusi (line 0 / id null = hapus sorotan di semua tab). */
+  setDebugLine(id, line) {
+    for (const tid of tabs.keys()) {
+      const want = tid === id ? line : 0;
+      const eff = setDebugLine.of(want);
+      if (tid === current) {
+        view.dispatch({ effects: want > 0 ? [eff, EditorView.scrollIntoView(view.state.doc.line(Math.min(want, view.state.doc.lines)).from, { y: "center" })] : eff });
+        tabs.get(tid).state = view.state;
+      } else {
+        const t = tabs.get(tid);
+        t.state = t.state.update({ effects: eff }).state;
+      }
+    }
     return true;
   },
   currentWord() { return wordAtCursor(); },

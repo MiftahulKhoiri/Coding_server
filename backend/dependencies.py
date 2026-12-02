@@ -29,6 +29,7 @@ from backend.services.monitor_service import MonitorService
 from backend.services.project_service import ProjectService
 from backend.services.terminal_service import TerminalService
 from backend.services.runtime_service import RuntimeService
+from backend.services.debug_service import DebugService
 
 
 @dataclass
@@ -55,6 +56,7 @@ class Services:
     fmt: "FormatService"
     oauth: "OAuthService"
     runtimes: RuntimeService
+    debug: DebugService
     login_limiter: RateLimiter
     api_limiter: RateLimiter
 
@@ -78,6 +80,7 @@ def build_services(settings: Settings, registry: EngineRegistry) -> Services:
         fmt=FormatService(settings),
         oauth=None,  # diisi di bawah
         runtimes=RuntimeService(registry),
+        debug=DebugService(settings, registry),
     )
     from backend.services.llama_context import LlamaContextService
 

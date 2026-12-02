@@ -45,6 +45,7 @@ import androidx.compose.material3.OutlinedTextField
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -63,6 +64,8 @@ import id.codingserver.android.data.api.FormatRequest
 import id.codingserver.android.data.api.HistoryEntry
 import id.codingserver.android.data.api.RestoreRequest
 import id.codingserver.android.data.api.apiCall
+import id.codingserver.android.data.api.DebugSession
+import id.codingserver.android.data.api.DebugState
 import id.codingserver.android.ui.AppViewModel
 import id.codingserver.android.ui.EditorTab
 import id.codingserver.android.ui.common.InputDialog
@@ -98,6 +101,11 @@ fun EditorScreen(vm: AppViewModel, editor: EditorController, onMenu: () -> Unit 
     var codeActionList by remember { mutableStateOf<List<CodeActionItem>?>(null) }
     var symbolSearch by remember { mutableStateOf(false) }
     var symbolResults by remember { mutableStateOf<List<WorkspaceSymbolItem>?>(null) }
+    var debug by remember { mutableStateOf<DebugSession?>(null) }
+    val idleDebug = remember { kotlinx.coroutines.flow.MutableStateFlow(DebugState(status = "ended")) }
+    val dbg by (debug?.state ?: idleDebug).collectAsState()
+    var pendingDebugLine by remember { mutableStateOf<Pair<String, Int>?>(null) }
+    DisposableEffect(Unit) { onDispose { debug?.stop() } }  // keluar dari editor = sesi debug dihentikan
     val problems by editor.problems.collectAsState()
     val breadcrumb by editor.breadcrumb.collectAsState()
     val imeVisible = WindowInsets.isImeVisible
@@ -145,6 +153,23 @@ fun EditorScreen(vm: AppViewModel, editor: EditorController, onMenu: () -> Unit 
         vm.execute(FileEntry(tab.name, path, "file"), build, projectId = tab.projectId, profile = prof?.name)
             .onSuccess { onRunStarted() }
             .onFailure { vm.toast(it.message ?: "Gagal menjalankan") }
+    }
+
+    /** Mulai debug file aktif dengan breakpoint semua tab proyek ini (+ argumen/env/cwd dari run profile aktif). */
+    suspend fun startDebug() {
+        val tab = active ?: return
+        val c = client ?: return
+        if (tab.dirty && !save(tab)) return
+        debug?.stop()
+        val prefix = tab.projectId + ":"
+        val bps = editor.breakpoints().filterKeys { it.startsWith(prefix) }.mapKeys { it.key.removePrefix(prefix) }
+        if (bps.isEmpty()) vm.toast("Belum ada breakpoint — ketuk kolom ● di kiri nomor baris. Program jalan sampai selesai.")
+        val prof = runProfiles?.takeIf { it.projectId == tab.projectId }?.data?.current()
+            ?.takeIf { it.file.isBlank() || it.file == tab.path }
+        editor.setDebugLine(null, 0)
+        debug = DebugSession(c, tab.projectId, tab.path).also {
+            it.start(bps, prof?.args.orEmpty(), prof?.env.orEmpty(), prof?.cwd?.takeIf { d -> d.isNotBlank() })
+        }
     }
 
     /** Penanda baris berubah: bandingkan dengan isi file di commit HEAD (file baru di repo = semua baris "ditambah"). */
@@ -238,6 +263,18 @@ fun EditorScreen(vm: AppViewModel, editor: EditorController, onMenu: () -> Unit 
                 }
         } else { editor.switchTab(tab.id); refreshGit(tab) }
         pendingGoto?.let { (id, line, col) -> if (id == tab.id && editor.hasTab(id)) { editor.gotoLine(line, col); pendingGoto = null } }
+        pendingDebugLine?.let { (id, line) -> if (id == tab.id && editor.hasTab(id)) { editor.setDebugLine(id, line); pendingDebugLine = null } }
+    }
+    // Debugger berhenti di baris proyek: buka file itu dan sorot barisnya.
+    LaunchedEffect(dbg.version) {
+        val d = debug ?: return@LaunchedEffect
+        val f = dbg.currentFrame
+        if (dbg.status != "stopped" || f == null || f.external || f.path == null) { editor.setDebugLine(null, 0); return@LaunchedEffect }
+        val tab = EditorTab(d.projectId, f.path, null)
+        if (editor.hasTab(tab.id)) {
+            if (activeId != tab.id) { vm.setActiveTab(tab.id); editor.switchTab(tab.id) }
+            editor.setDebugLine(tab.id, f.line)
+        } else { pendingDebugLine = tab.id to f.line; vm.addOrFocusTab(tab) }
     }
     LaunchedEffect(prefs.tapKeyboard) { editor.setTapKeyboard(prefs.tapKeyboard) }
     LaunchedEffect(prefs) { editor.applyPrefs(prefs.darkTheme, prefs.fontSize, prefs.wordWrap, prefs.tabSize, prefs.textColor, prefs.backgroundColor, prefs.fontFamily) }
@@ -266,6 +303,10 @@ fun EditorScreen(vm: AppViewModel, editor: EditorController, onMenu: () -> Unit 
                     if (ev.items.isEmpty()) vm.toast("Tidak ada perbaikan cepat di posisi ini") else codeActionList = ev.items
                 }
                 is EditorEvent.WorkspaceSymbols -> { busy = null; symbolResults = ev.items }
+                is EditorEvent.BreakpointsChanged -> debug?.let { d ->
+                    val prefix = d.projectId + ":"
+                    if (d.state.value.active && ev.tabId.startsWith(prefix)) d.setBreakpoints(ev.tabId.removePrefix(prefix), ev.lines)
+                }
                 is EditorEvent.OpenFile -> {
                     val pid = project?.id ?: vm.tabs.value.firstOrNull { it.id == activeId }?.projectId
                     if (pid != null) {
@@ -326,6 +367,10 @@ fun EditorScreen(vm: AppViewModel, editor: EditorController, onMenu: () -> Unit 
                 ToolIcon(Icons.Default.MoreVert, "Lainnya", onClick = { menu = true })
                 DropdownMenu(menu, { menu = false }) {
                     if (canWrite) DropdownMenuItem({ Text("Simpan sebagai…") }, enabled = active != null, onClick = { menu = false; saveAs = true })
+                    if ("execute" in perms) DropdownMenuItem({ Text("🐞 Debug file ini") }, enabled = active != null,
+                        onClick = { menu = false; scope.launch { startDebug() } })
+                    DropdownMenuItem({ Text("● Breakpoint di baris kursor") }, enabled = active != null,
+                        onClick = { menu = false; scope.launch { editor.toggleBreakpoint() } })
                     if ("execute" in perms) DropdownMenuItem({ Text("Run profile (argumen, env, stdin)…") },
                         enabled = project != null && runProfiles != null, onClick = { menu = false; showProfiles = true })
                     DropdownMenuItem({ Text("Ke baris…") }, enabled = active != null, onClick = { menu = false; gotoLine = true })
@@ -415,6 +460,13 @@ fun EditorScreen(vm: AppViewModel, editor: EditorController, onMenu: () -> Unit 
         }
         Box(Modifier.fillMaxWidth().weight(1f, fill = true).heightIn(min = 300.dp)) {
             AndroidView(factory = { editor.detach(); editor.webView }, modifier = Modifier.fillMaxSize().heightIn(min = 300.dp))
+        }
+        debug?.let { d ->
+            DebugPanel(dbg, d.path,
+                onResume = d::resume, onStepOver = d::stepOver, onStepIn = d::stepIn, onStepOut = d::stepOut,
+                onPause = d::pause, onStop = { d.stop(); scope.launch { editor.setDebugLine(null, 0) } },
+                onClose = { debug = null; scope.launch { editor.setDebugLine(null, 0) } },
+                onFrame = { f -> d.selectFrame(f.id) }, onExpand = d::loadVariables, onEvaluate = d::evaluate)
         }
         if (prefs.keyBar && active != null) EditorKeyBar(
             imeVisible = imeVisible, onToggleKeyboard = { toggleKeyboard() },

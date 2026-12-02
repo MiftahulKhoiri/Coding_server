@@ -20,6 +20,8 @@ import id.codingserver.android.data.api.RunRequest
 import id.codingserver.android.ui.testing.failedFilter
 import id.codingserver.android.data.api.AgentStreamEvent
 import id.codingserver.android.data.api.parseAgentStreamMessage
+import id.codingserver.android.data.api.DebugState
+import id.codingserver.android.data.api.reduceDebug
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
 import org.junit.Test
@@ -154,5 +156,29 @@ class UnitTests {
         assertTrue(parseAgentStreamMessage("""{"type":"end","task":{"id":"a1","status":"COMPLETED"}}""") is AgentStreamEvent.End)
         assertTrue(parseAgentStreamMessage("""{"type":"error","message":"x"}""") is AgentStreamEvent.Failed)
         assertEquals(null, parseAgentStreamMessage("bukan json"))
+    }
+
+    @Test fun debugStateReducer() {
+        var s = DebugState()
+        s = reduceDebug(s, """{"type": "ready", "language": "python"}""")
+        s = reduceDebug(s, """{"type":"status","state":"running"}""")
+        s = reduceDebug(s, """{"type":"output","category":"stdout","text":"halo\n"}""")
+        s = reduceDebug(s, """{"type":"stopped","reason":"breakpoint","threadId":1,"frameId":2,
+            "frames":[{"id":2,"name":"<module>","path":"app/m.py","line":3,"column":1,"external":false}],
+            "scopes":[{"name":"Locals","ref":3,"variables":[{"name":"x","value":"41","type":"int","ref":0}]},
+                      {"name":"Globals","ref":4,"variables":null}]}""")
+        assertEquals("stopped", s.status)
+        assertEquals("app/m.py", s.currentFrame?.path)
+        assertEquals("41", s.scopes[0].variables!!.single().value)
+        s = reduceDebug(s, """{"type":"variables","ref":4,"variables":[{"name":"g","value":"1"}]}""")
+        assertEquals("g", s.scopes[1].variables!!.single().name)
+        s = reduceDebug(s, """{"type":"evaluate","expression":"x*2","result":"82"}""")
+        assertEquals("x*2" to "82", s.evals.last())
+        s = reduceDebug(s, """{"type":"breakpoints","path":"app/m.py","lines":[3],"verified":[3]}""")
+        assertEquals(listOf(3), s.verified["app/m.py"])
+        s = reduceDebug(s, """{"type":"exited","exitCode":0}""")
+        assertTrue(!s.active && s.exitCode == 0 && s.frames.isEmpty() && s.output == "halo\n")
+        s = reduceDebug(s, """{"type":"end"}""")
+        assertEquals("exited", s.status)
     }
 }

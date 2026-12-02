@@ -1,5 +1,18 @@
 # Changelog
 
+## 1.14.0 — 2026-12-02
+### Ditambah
+- **Debugger** untuk **Python** (debugpy) dan **C / C++ / Rust** (gdb `-i=dap`, dikompilasi otomatis `-g -O0`):
+  breakpoint (ketuk kolom ● di kiri nomor baris, atau ⋮ › *Breakpoint di baris kursor*), lanjut, step over/into/out,
+  jeda, hentikan; panel **Variabel** (bertingkat, Globals dimuat saat diketuk), **Stack** (pilih frame),
+  **Output**, dan **Evaluasi** ekspresi. Baris yang sedang dieksekusi disorot dan file dibuka otomatis.
+  Breakpoint ikut bergeser saat kode diedit dan bisa diubah selama sesi berjalan. Argumen/env/cwd memakai run
+  profile aktif. Mulai: Code Editor › ⋮ › *🐞 Debug file ini*.
+- Program yang di-debug berjalan di sandbox yang sama dengan Jalankan (tanpa jaringan, $HOME kosong);
+  path asli server tidak pernah dikirim ke aplikasi. Maks. 2 sesi debug bersamaan (`CS_DEBUG_MAX_SESSIONS`).
+- API `GET /debug/status`, WebSocket `/ws/debug?project_id&path` (protokol sederhana, alur DAP diatur server).
+- `requirements.txt`: `debugpy`. Debug C/C++/Rust butuh `gdb` (`sudo apt install gdb`; versi ≥ 14).
+
 ## 1.13.0 — 2026-12-02
 ### Ditambah
 - **Perbaikan cepat (quick fix) & refactor** dari language server: Code Editor › ⋮ › *Perbaikan cepat…* — daftar

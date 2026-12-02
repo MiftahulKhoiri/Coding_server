@@ -139,4 +139,22 @@ const CASES = {
     CS.configure({ fontFamily: "jetbrains" });
     return ok || JSON.stringify([fam, document.fonts.check('14px "CS Fira Code"')]);
   },
+  "debugger: breakpoint toggle, ikut bergeser saat edit, sorotan baris": () => {
+    open("a = 1\nb = 2\nc = 3\n", "bp.py");
+    CS.gotoLine(2, 1);
+    CS.toggleBreakpoint();
+    let bps = JSON.parse(CS.breakpoints());
+    if (JSON.stringify(bps[id]) !== "[2]") return "awal: " + JSON.stringify(bps);
+    CS.gotoLine(1, 1); CS.typeText("x\n");  // sisip baris di atas -> breakpoint pindah ke baris 3
+    bps = JSON.parse(CS.breakpoints());
+    if (JSON.stringify(bps[id]) !== "[3]") return "geser: " + JSON.stringify(bps);
+    CS.setBreakpoints(id, "[1,4]");
+    bps = JSON.parse(CS.breakpoints());
+    if (JSON.stringify(bps[id]) !== "[1,4]") return "set: " + JSON.stringify(bps);
+    if (document.querySelectorAll(".cs-bp").length < 2) return "marker gutter tidak tampil";
+    CS.setDebugLine(id, 2);
+    if (!document.querySelector(".cs-debug-line")) return "sorotan tidak ada";
+    CS.setDebugLine(null, 0);
+    return !document.querySelector(".cs-debug-line") || "sorotan tidak hilang";
+  },
 };
