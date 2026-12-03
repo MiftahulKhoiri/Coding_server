@@ -249,10 +249,41 @@ def extract_call(text: str) -> tuple[dict, str | None]:
     if obj is None or not isinstance(obj.get("tool"), str):
         raise ValueError("Balasan tidak berisi objek JSON dengan field \"tool\"")
     code = None
-    m = re.search(r"```[^\n`]*\n(.*?)```", text[end:], re.S)
+    rest = text[end:]
+    m = re.search(r"```[^\n`]*\n(.*?)```", rest, re.S)
     if m:
         code = m.group(1)
+    else:
+        sr = re.search(r"^<{5,9} ?SEARCH", rest, re.M)
+        if sr:
+            # SEARCH/REPLACE tanpa pagar ``` (gaya gpt-oss & model kecil yang lupa membungkus)
+            code = rest[sr.start():].strip("\n") + "\n"
+        else:
+            m = re.search(r"```[^\n`]*\n(.*)$", rest, re.S)
+            if m and m.group(1).strip():
+                code = m.group(1)  # pagar penutup lupa ditulis / jawaban terpotong
     return obj, code
+
+
+def continuation_prompt(path: str) -> str:
+    """Permintaan lanjutan bila write_file dipanggil tanpa isi (dipakai agen & Uji Model)."""
+    return (f"[lanjutan] JSON-mu memanggil write_file untuk {path} tetapi isinya belum ada. "
+            f"Balas SEKARANG hanya dengan isi LENGKAP file {path} di dalam satu blok kode ```, tanpa JSON "
+            f"dan tanpa penjelasan.")
+
+
+def parse_continuation(text: str) -> str | None:
+    """Isi file dari jawaban lanjutan: blok kode pertama yang bukan tool call, atau teks apa adanya."""
+    content = None
+    for m in re.finditer(r"```([^\n`]*)\n(.*?)```", text, re.S):
+        body = m.group(2)
+        if body.lstrip().startswith("{") and '"tool"' in body:  # model malah mengirim tool call lagi
+            continue
+        content = body
+        break
+    if content is None and "```" not in text and '"tool"' not in text and text.strip():
+        content = text.strip("\n") + "\n"  # tanpa pagar kode: pakai teks apa adanya
+    return content if content and content.strip() else None
 
 
 class AgentService:
@@ -852,9 +883,7 @@ class AgentService:
     async def _ask_file_content(self, task_id: str, messages: list[dict], target: tuple[str, str], role: str,
                                 path: str) -> str | None:
         """Lanjutan write_file: minta HANYA isi file. Tidak dihitung sebagai langkah task."""
-        ask = (f"[lanjutan] JSON-mu memanggil write_file untuk {path} tetapi isinya belum ada. "
-               f"Balas SEKARANG hanya dengan isi LENGKAP file {path} di dalam satu blok kode ```, tanpa JSON "
-               f"dan tanpa penjelasan.")
+        ask = continuation_prompt(path)
         messages.append({"role": "user", "content": ask})
         self._update(task_id, current_op=f"Meminta isi {path} dari model", last_activity=_now())
         try:
@@ -863,18 +892,10 @@ class AgentService:
             messages.pop()
             return None
         messages.append({"role": "assistant", "content": text})
-        content = None
-        for m in re.finditer(r"```([^\n`]*)\n(.*?)```", text, re.S):
-            body = m.group(2)
-            if body.lstrip().startswith("{") and '"tool"' in body:  # model malah mengirim tool call lagi
-                continue
-            content = body
-            break
-        if content is None and "```" not in text and '"tool"' not in text and text.strip():
-            content = text.strip("\n") + "\n"  # tanpa pagar kode: pakai teks apa adanya
+        content = parse_continuation(text)
         self._event(task_id, "continuation", {"path": path, "model": model, "ok": bool(content),
                                               "chars": len(content or ""), **{k: stats[k] for k in ("seconds", "tokens")}})
-        return content if content and content.strip() else None
+        return content
 
     async def _run(self, task_id: str, user: dict) -> None:
         async with self._sem:

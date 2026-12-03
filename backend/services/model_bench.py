@@ -28,7 +28,8 @@ from backend.core.exceptions import AppError, Conflict, NotFound
 from backend.core.logging import get_logger
 from backend.database.db import Database
 from backend.services import agent_tools
-from backend.services.agent_service import extract_call, system_prompt
+from backend.services import ai_providers
+from backend.services.agent_service import continuation_prompt, extract_call, parse_continuation, system_prompt
 from backend.services.ai_edits import EditError, apply_replace, parse_edits
 from backend.services.model_profiles import describe
 
@@ -587,7 +588,6 @@ class ModelBench:
         res = {"id": case.id, "title": case.title, "category": case.category, "format_ok": False, "score": 0.0,
                "note": "", "tool": None, "seconds": 0.0, "tokens": 0, "tps": None, "prompt_tokens": None, "output": "",
                "thinking_tokens": 0, "empty": False}
-        from backend.services import ai_providers
         note_tok = ai_providers.rate_limit_note.set(lambda m: self._log(run_id, m, "wait"))
         try:
             await asyncio.wait_for(collect(), self.s.agent_model_timeout)
@@ -622,12 +622,39 @@ class ModelBench:
         res["format_ok"] = True
         res["tool"] = call.get("tool")
         self._log(run_id, f"🔧 Format JSON benar, model memanggil tool: {res['tool']}", "check")
+        # Sama seperti agent: write_file tanpa isi → minta isinya sekali (model sering berhenti setelah JSON).
+        args = call.get("args") if isinstance(call.get("args"), dict) else {}
+        continued = False
+        if (call.get("tool") == "write_file" and args.get("content") is None and code is None
+                and isinstance(args.get("path"), str)):
+            self._log(run_id, f"↪ write_file tanpa isi — meminta isi {args['path']} (seperti di agent)", "check")
+            msgs2 = messages + [{"role": "assistant", "content": text},
+                                {"role": "user", "content": continuation_prompt(args["path"])}]
+            parts2: list[str] = []
+
+            async def collect2() -> None:
+                async for kind2, t2 in prov.stream_chat(model, msgs2, opts["temperature"], opts["max_tokens"],
+                                                        opts.get("extra")):
+                    if kind2 == "delta":
+                        parts2.append(t2)
+
+            note_tok2 = ai_providers.rate_limit_note.set(lambda m: self._log(run_id, m, "wait"))
+            try:
+                await asyncio.wait_for(collect2(), self.s.agent_model_timeout)
+                code = parse_continuation("".join(parts2))
+                continued = code is not None
+            except (AppError, asyncio.TimeoutError) as e:
+                self._log(run_id, f"⚠ Lanjutan gagal: {getattr(e, 'message', e) or 'timeout'}", "error")
+            finally:
+                ai_providers.rate_limit_note.reset(note_tok2)
         if case.category == "kode" and res["tool"] in ("write_file", "edit_file"):
             self._log(run_id, "🧪 Menerapkan editan & menjalankan tes tersembunyi di sandbox…", "check")
         try:
             score, note = await case.check(self, call, code)
         except Exception as e:  # pemeriksa tidak boleh menggagalkan seluruh uji
             score, note = 0.1, f"pemeriksaan error: {e}"
+        if continued:  # tetap berguna untuk agent, tapi butuh 1 permintaan tambahan
+            score, note = score * 0.9, note + " (isi file diminta lanjutan, seperti di agent)"
         res.update(score=round(score, 2), note=note)
         return res
 

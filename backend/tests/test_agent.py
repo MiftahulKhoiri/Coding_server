@@ -568,3 +568,26 @@ def test_live_activity_model_and_tool(client, auth, project, model, tmp_path):
     pub_live = agent.public(agent._row(tid))["live"]  # task selesai → None; pastikan _parts tidak bocor di tempat lain
     assert pub_live is None
     agent._live.pop("T1"); agent._activity.pop("T1")
+
+
+def test_extract_call_accepts_unfenced_search_replace_and_unclosed_fence():
+    """gpt-oss menulis SEARCH/REPLACE tanpa pagar ```; model kecil kadang lupa menutup pagar."""
+    t = ('```json\n{"thought": "x", "tool": "edit_file", "args": {"path": "calc.py"}}\n```\n'
+         "<<<<<<< SEARCH\ndef add(a, b):\n    return a - b\n=======\ndef add(a, b):\n    return a + b\n>>>>>>> REPLACE")
+    call, code = extract_call(t)
+    assert call["tool"] == "edit_file" and code.startswith("<<<<<<< SEARCH") and code.rstrip().endswith(">>>>>>> REPLACE")
+    from backend.services.ai_edits import parse_edits
+    blocks = [b for e in parse_edits(f"```edit file=calc.py\n{code}```") for b in e.blocks]
+    assert blocks == [("def add(a, b):\n    return a - b\n", "def add(a, b):\n    return a + b\n")]
+    call, code = extract_call('{"tool": "write_file", "args": {"path": "a.py"}}\n```python\nprint(1)\n')
+    assert code == "print(1)\n"
+    # tanpa kode sama sekali tetap None (agen lalu meminta lanjutan)
+    assert extract_call('```json\n{"tool": "write_file", "args": {"path": "a.py"}}\n```')[1] is None
+
+
+def test_parse_continuation():
+    from backend.services.agent_service import parse_continuation
+    assert parse_continuation("```python\nx = 1\n```") == "x = 1\n"
+    assert parse_continuation("x = 1") == "x = 1\n"
+    assert parse_continuation('```json\n{"tool": "write_file"}\n```') is None
+    assert parse_continuation("   ") is None
