@@ -226,7 +226,7 @@ fun LiveStepNote(task: AgentTask, m: LiveMode.StepNote) {
         SceneHeader("✍️ Menyusun langkah berikutnya…", m.who, "$secs dtk")
         Box(Modifier.weight(1f).fillMaxWidth().notebookPaper(lineHPx)) {
             Column(Modifier.fillMaxSize().padding(start = 56.dp, end = 14.dp, top = 16.dp)) {
-                Text("Langkah ${task.steps_used + 1}", color = Color(0xFFB23B3B), fontFamily = FontFamily.Cursive,
+                Text("Langkah ${task.steps_used + 1}", color = Color(0xFFB23B3B), fontFamily = LiveFont,
                      fontSize = 24.sp, fontWeight = FontWeight.Bold)
                 Spacer(Modifier.height(14.dp))
                 LazyColumn(state = list, modifier = Modifier.fillMaxSize()) {
@@ -235,7 +235,7 @@ fun LiveStepNote(task: AgentTask, m: LiveMode.StepNote) {
                         Row(verticalAlignment = Alignment.Top) {
                             Text(mark, color = Ink, fontSize = 18.sp, lineHeight = lineH, modifier = Modifier.width(30.dp))
                             Text(text + if (last) " ✍️" else "", color = if (mark == "🔧") Color(0xFFB23B3B) else Ink,
-                                 fontFamily = FontFamily.Cursive, fontSize = 21.sp, lineHeight = lineH,
+                                 fontFamily = LiveFont, fontSize = 21.sp, lineHeight = lineH,
                                  modifier = Modifier.weight(1f).offset(y = if (last) bob.dp / 3 else 0.dp))
                         }
                     }
@@ -247,92 +247,161 @@ fun LiveStepNote(task: AgentTask, m: LiveMode.StepNote) {
 }
 
 // =====================================================================================
-// 4. Berpikir: otak berdenyut yang "mengeluarkan" isi pikirannya sebagai catatan tempel.
+// 4. Berpikir: jaringan saraf berbentuk otak — sinyal merambat antar-neuron — dan aliran isi pikiran.
 // =====================================================================================
 
-private val NoteColors = listOf(Color(0xFFFFF59D), Color(0xFFFFE0B2), Color(0xFFC8E6C9), Color(0xFFB3E5FC))
+/** Font yang mudah dibaca untuk layar Live (Nunito, dibundel di res/font). */
+val LiveFont = FontFamily(
+    androidx.compose.ui.text.font.Font(id.codingserver.android.R.font.nunito_regular, FontWeight.Normal),
+    androidx.compose.ui.text.font.Font(id.codingserver.android.R.font.nunito_medium, FontWeight.Medium),
+    androidx.compose.ui.text.font.Font(id.codingserver.android.R.font.nunito_bold, FontWeight.Bold),
+)
 
-/** Pecah isi pikiran menjadi catatan-catatan (per kalimat/baris); catatan terakhir boleh belum selesai. */
-fun thoughtNotes(text: String): List<String> =
-    text.replace("\r", "").split(Regex("(?<=[.!?])\\s+|\\n+")).map { it.trim() }.filter { it.isNotEmpty() }
+private val NeuroA = Color(0xFFB388FF) // ungu
+private val NeuroB = Color(0xFF64FFDA) // cyan
+
+private val LIST_MARK = Regex("^(\\d+[.)]|[-*•])$")
+private val SENTENCE_SPLIT = Regex("(?<=[.!?])\\s+(?=[A-Z\u00C0-\u024F`\"'(\\[])")
+
+/**
+ * Pecah isi pikiran menjadi kalimat/baris; penanda daftar ("1.", "-") digabung dengan teks sesudahnya.
+ * Kalimat terakhir boleh belum selesai (masih di-stream).
+ */
+fun thoughtNotes(text: String): List<String> {
+    val raw = text.replace("\r", "").split('\n').map { it.trim() }.filter { it.isNotEmpty() }
+        .flatMap { line -> line.split(SENTENCE_SPLIT).map { it.trim() }.filter { it.isNotEmpty() } }
+    val out = mutableListOf<String>()
+    var carry: String? = null
+    for (r in raw) {
+        val cur = if (carry != null) "$carry $r" else r
+        carry = null
+        if (LIST_MARK.matches(cur)) carry = cur else out += cur
+    }
+    carry?.let { out += it }
+    return out
+}
+
+private data class Neuron(val x: Float, val y: Float)
+
+/** Titik-titik neuron dalam bentuk dua belahan otak (koordinat -1..1), tetap sama tiap kali digambar. */
+private val NEURONS: List<Neuron> = run {
+    val rnd = kotlin.random.Random(7)
+    val out = mutableListOf<Neuron>()
+    while (out.size < 58) {
+        val x = rnd.nextFloat() * 2f - 1f
+        val y = rnd.nextFloat() * 2f - 1f
+        val cx = if (x < 0) -0.48f else 0.48f
+        val dx = (x - cx) / 0.5f
+        val dy = y / 0.82f
+        if (abs(x) > 0.05f && dx * dx + dy * dy <= 1f) out += Neuron(x, y)
+    }
+    out
+}
+private val SYNAPSES: List<Pair<Int, Int>> = run {
+    val set = LinkedHashSet<Pair<Int, Int>>()
+    NEURONS.forEachIndexed { i, a ->
+        NEURONS.indices.filter { it != i }
+            .sortedBy { j -> val b = NEURONS[j]; (a.x - b.x) * (a.x - b.x) + (a.y - b.y) * (a.y - b.y) }
+            .take(3).forEach { j -> set += if (i < j) i to j else j to i }
+    }
+    set.toList()
+}
 
 @Composable
 fun LiveBrain(task: AgentTask, m: LiveMode.Thinking) {
     val secs = rememberElapsed(task, "brain")
-    val notes = thoughtNotes(m.text).takeLast(4)
-    val total = thoughtNotes(m.text).size
-    val tr = rememberInfiniteTransition(label = "brain")
-    val pulse by tr.animateFloat(0.94f, 1.04f, infiniteRepeatable(tween(700), RepeatMode.Reverse), label = "pulse")
-    val spin by tr.animateFloat(0f, 1f, infiniteRepeatable(tween(2400, easing = LinearEasing)), label = "spin")
-
+    val notes = thoughtNotes(m.text)
+    // Waktu berjalan terus (bukan per-siklus) agar sinyal mengalir mulus.
+    val time by androidx.compose.runtime.produceState(0f) {
+        val start = androidx.compose.runtime.withFrameMillis { it }
+        while (true) androidx.compose.runtime.withFrameMillis { value = (it - start) / 1000f }
+    }
     Column(Modifier.fillMaxSize()) {
         SceneHeader("🧠 ${m.note}", m.who, "$secs dtk" + (task.live?.tps?.let { " · $it tok/dtk" } ?: ""))
-        // Otak
-        Box(Modifier.fillMaxWidth().height(190.dp), contentAlignment = Alignment.Center) {
-            Canvas(Modifier.fillMaxSize()) {
-                val c = Offset(size.width / 2, size.height * 0.48f)
-                val r = size.height * 0.34f * pulse
-                // aura
-                drawCircle(Brush.radialGradient(listOf(Color(0x55BA68C8), Color.Transparent), c, r * 1.9f), r * 1.9f, c)
-                // dua belahan otak
-                val pink = Color(0xFFF48FB1)
-                val dark = Color(0xFFC2185B)
-                drawOval(pink, Offset(c.x - r * 1.15f, c.y - r * 0.85f), Size(r * 1.2f, r * 1.6f))
-                drawOval(pink, Offset(c.x - r * 0.05f, c.y - r * 0.85f), Size(r * 1.2f, r * 1.6f))
-                drawOval(Color(0xFFEC6F9A), Offset(c.x - r * 0.35f, c.y + r * 0.45f), Size(r * 0.7f, r * 0.45f)) // batang otak/serebelum
-                // lipatan (gyri)
-                val st = Stroke(3.dp.toPx())
-                for (k in 0 until 3) {
-                    val yy = c.y - r * 0.5f + k * r * 0.42f
-                    drawArc(dark, 200f, 140f, false, Offset(c.x - r * 1.0f, yy - r * 0.2f), Size(r * 0.8f, r * 0.45f), style = st)
-                    drawArc(dark, 200f, 140f, false, Offset(c.x + r * 0.15f, yy - r * 0.2f), Size(r * 0.8f, r * 0.45f), style = st)
-                }
-                drawLine(dark, Offset(c.x, c.y - r * 0.8f), Offset(c.x, c.y + r * 0.5f), 3.dp.toPx())
-                // percikan neuron mengorbit
-                for (k in 0 until 6) {
-                    val a = (spin + k / 6f) * 6.2832f
-                    val p = Offset(c.x + kotlin.math.cos(a) * r * 1.45f, c.y + sin(a) * r * 0.95f)
-                    drawCircle(if (k % 2 == 0) Color(0xFF80DEEA) else Color(0xFFFFF59D), 4.dp.toPx() * (0.6f + 0.4f * pulse), p)
-                }
-                // gelembung pikiran menuju catatan
-                for (k in 0 until 3) {
-                    val ph = (spin * 3 + k / 3f) % 1f
-                    drawCircle(Color(0xCCFFFFFF), (3 + k * 2).dp.toPx(), Offset(c.x + r * 0.6f, c.y + r + ph * size.height * 0.18f))
+        Canvas(Modifier.fillMaxWidth().height(230.dp)) {
+            val cx = size.width / 2
+            val cy = size.height / 2
+            val sx = size.width * 0.40f
+            val sy = size.height * 0.44f
+            fun pos(n: Neuron) = Offset(cx + n.x * sx, cy + n.y * sy)
+            val breathe = 0.5f + 0.5f * sin(time * 1.6f)
+            drawCircle(Brush.radialGradient(listOf(NeuroA.copy(alpha = 0.22f + 0.08f * breathe), Color.Transparent),
+                                            Offset(cx, cy), sx * 1.25f), sx * 1.25f, Offset(cx, cy))
+            // sinaps
+            SYNAPSES.forEach { (a, b) ->
+                drawLine(Brush.linearGradient(listOf(NeuroA.copy(alpha = 0.28f), NeuroB.copy(alpha = 0.22f)), pos(NEURONS[a]), pos(NEURONS[b])),
+                         pos(NEURONS[a]), pos(NEURONS[b]), strokeWidth = 1.2.dp.toPx())
+            }
+            // sinyal: tiap pulsa menempuh satu sinaps lalu pindah ke sinaps lain
+            val lit = FloatArray(NEURONS.size)
+            val pulses = 16
+            for (p in 0 until pulses) {
+                val tt = time * 0.9f + p.toFloat() / pulses * 3f
+                val cycle = tt.toInt()
+                val f = tt - cycle
+                val e = SYNAPSES[((p * 7919 + cycle * 104729) and 0x7fffffff) % SYNAPSES.size]
+                val (from, to) = if ((p + cycle) % 2 == 0) e else e.second to e.first
+                val a = pos(NEURONS[from]); val b = pos(NEURONS[to])
+                val pt = Offset(a.x + (b.x - a.x) * f, a.y + (b.y - a.y) * f)
+                val col = if (p % 2 == 0) NeuroB else NeuroA
+                drawCircle(col.copy(alpha = 0.25f), 7.dp.toPx(), pt)
+                drawCircle(col, 2.6.dp.toPx(), pt)
+                if (f > 0.8f) lit[to] = maxOf(lit[to], (f - 0.8f) / 0.2f)
+                if (f < 0.2f) lit[from] = maxOf(lit[from], 1f - f / 0.2f)
+            }
+            // neuron
+            NEURONS.forEachIndexed { i, n ->
+                val p = pos(n)
+                val glow = lit[i]
+                val base = if (n.x < 0) NeuroA else NeuroB
+                if (glow > 0f) drawCircle(base.copy(alpha = 0.35f * glow), 11.dp.toPx() * (0.6f + 0.4f * glow), p)
+                drawCircle(base.copy(alpha = 0.55f + 0.45f * glow), (2.2f + 1.6f * glow).dp.toPx(), p)
+            }
+        }
+        // Aliran isi pikiran: panel kaca, terbaru di bawah sambil diketik.
+        val list = rememberLazyListState()
+        LaunchedEffect(notes.size, notes.lastOrNull()?.length) { if (notes.isNotEmpty()) list.animateScrollToItem(notes.lastIndex) }
+        val cursor = 0.5f + 0.5f * sin(time * 7f)
+        Box(Modifier.weight(1f).fillMaxWidth().padding(horizontal = 14.dp, vertical = 8.dp)
+            .clip(RoundedCornerShape(18.dp))
+            .background(Brush.verticalGradient(listOf(Color(0xFF1C2133), Color(0xFF151927))))
+            .drawBehind {
+                drawRoundRect(Brush.linearGradient(listOf(NeuroA.copy(alpha = 0.6f), NeuroB.copy(alpha = 0.5f))),
+                              cornerRadius = CornerRadius(18.dp.toPx()), style = Stroke(1.2.dp.toPx()))
+            }.padding(horizontal = 16.dp, vertical = 12.dp)) {
+            Column(Modifier.fillMaxSize()) {
+                Text("ISI PIKIRAN", color = NeuroB.copy(alpha = 0.8f), fontSize = 11.sp, fontWeight = FontWeight.Bold,
+                     fontFamily = LiveFont)
+                Spacer(Modifier.height(8.dp))
+                LazyColumn(state = list, modifier = Modifier.fillMaxSize(), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                    if (notes.isEmpty()) item {
+                        Text("Sedang berpikir…", color = SceneDim, fontSize = 16.sp, fontFamily = LiveFont)
+                    }
+                    itemsIndexed(notes, key = { i, _ -> i }) { i, note ->
+                        val newest = i == notes.lastIndex
+                        val appear = remember { androidx.compose.animation.core.Animatable(0f) }
+                        LaunchedEffect(Unit) { appear.animateTo(1f, tween(450)) }
+                        Row(Modifier.graphicsLayer { alpha = appear.value; translationY = (1f - appear.value) * 40f }) {
+                            Box(Modifier.width(3.dp).height(if (newest) 22.dp else 16.dp).clip(RoundedCornerShape(2.dp))
+                                .background(if (newest) NeuroB else NeuroA.copy(alpha = 0.45f)))
+                            Spacer(Modifier.width(10.dp))
+                            androidx.compose.material3.Text(
+                                androidx.compose.ui.text.buildAnnotatedString {
+                                    append(note)
+                                    if (newest) {
+                                        pushStyle(androidx.compose.ui.text.SpanStyle(color = NeuroB.copy(alpha = cursor)))
+                                        append(" ▍"); pop()
+                                    }
+                                },
+                                color = if (newest) Color(0xFFF1F3F9) else Color(0xFF9AA3B8),
+                                fontSize = if (newest) 17.sp else 14.sp, lineHeight = if (newest) 24.sp else 20.sp,
+                                fontFamily = LiveFont, fontWeight = if (newest) FontWeight.Medium else FontWeight.Normal,
+                            )
+                        }
+                    }
                 }
             }
         }
-        // Catatan-catatan pikiran: yang terbaru keluar dari otak di paling atas, yang lama turun & memudar.
-        LazyColumn(Modifier.weight(1f).fillMaxWidth().padding(horizontal = 18.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
-            val ordered = notes.asReversed()
-            itemsIndexed(ordered, key = { i, _ -> total - i }) { i, note ->
-                val idx = total - i // nomor catatan (stabil) agar animasi muncul hanya untuk catatan baru
-                ThoughtNote(note, idx, newest = i == 0, fade = 1f - i * 0.18f)
-            }
-            if (notes.isEmpty()) item { ThoughtNote("…", 0, newest = true, fade = 1f) }
-        }
-    }
-}
-
-@Composable
-private fun ThoughtNote(text: String, idx: Int, newest: Boolean, fade: Float) {
-    val appear = remember(idx) { androidx.compose.animation.core.Animatable(0f) }
-    LaunchedEffect(idx) { appear.animateTo(1f, tween(650)) }
-    val tr = rememberInfiniteTransition(label = "cur")
-    val blink by tr.animateFloat(0.2f, 1f, infiniteRepeatable(tween(500), RepeatMode.Reverse), label = "blink")
-    val tilt = if (idx % 2 == 0) -1.6f else 1.4f
-    Box(Modifier.fillMaxWidth().graphicsLayer {
-        val a = appear.value
-        alpha = a * fade
-        scaleX = 0.4f + 0.6f * a
-        scaleY = 0.4f + 0.6f * a
-        translationY = (1f - a) * -160f
-        rotationZ = tilt * a
-    }.shadow(6.dp, RoundedCornerShape(3.dp)).clip(RoundedCornerShape(3.dp)).background(NoteColors[idx.mod(NoteColors.size)])
-        .padding(horizontal = 14.dp, vertical = 12.dp)) {
-        Text(text + if (newest) " ▌" else "", color = Color(0xFF3E2723).copy(alpha = if (newest) 1f else 0.85f),
-             fontFamily = FontFamily.Cursive, fontSize = 19.sp, lineHeight = 24.sp)
-        if (newest) Box(Modifier.align(Alignment.TopEnd).offset(x = 6.dp, y = (-8).dp)
-            .graphicsLayer { alpha = blink }) { Text("💭", color = Color.Unspecified, fontSize = 16.sp) }
     }
 }
 
@@ -353,7 +422,7 @@ fun LivePlanning(task: AgentTask, m: LiveMode.Planning) {
                     "$secs dtk · ${steps.size} langkah")
         Box(Modifier.weight(1f).fillMaxWidth().notebookPaper(lineHPx)) {
             Column(Modifier.fillMaxSize().padding(start = 56.dp, end = 14.dp, top = 16.dp)) {
-                Text("Rencana: ${task.title}", color = Color(0xFFB23B3B), fontFamily = FontFamily.Cursive, fontSize = 22.sp,
+                Text("Rencana: ${task.title}", color = Color(0xFFB23B3B), fontFamily = LiveFont, fontSize = 22.sp,
                      fontWeight = FontWeight.Bold, maxLines = 1, overflow = TextOverflow.Ellipsis)
                 if (m.thought.isNotBlank()) Text(m.thought, color = Color(0xFF7A7461), fontSize = 12.sp, maxLines = 2,
                                                  overflow = TextOverflow.Ellipsis, modifier = Modifier.padding(top = 2.dp))
@@ -363,15 +432,15 @@ fun LivePlanning(task: AgentTask, m: LiveMode.Planning) {
                         val last = i == steps.lastIndex
                         val mark = when (s.status) { "done" -> "✓"; "in_progress" -> "▶"; "failed" -> "✗"; "skipped" -> "–"; else -> "${i + 1}." }
                         Row(verticalAlignment = Alignment.Top) {
-                            Text(mark, color = if (s.status == "done") InkDone else Ink, fontFamily = FontFamily.Cursive,
+                            Text(mark, color = if (s.status == "done") InkDone else Ink, fontFamily = LiveFont,
                                  fontSize = 22.sp, lineHeight = lineH, modifier = Modifier.width(30.dp))
-                            Text(s.text + if (last && m.writing) " ✍️" else "", color = Ink, fontFamily = FontFamily.Cursive,
+                            Text(s.text + if (last && m.writing) " ✍️" else "", color = Ink, fontFamily = LiveFont,
                                  fontSize = 21.sp, lineHeight = lineH,
                                  modifier = Modifier.weight(1f).offset(y = if (last && m.writing) bob.dp / 3 else 0.dp))
                         }
                     }
                     if (steps.isEmpty()) item {
-                        Text(if (m.writing) "✍️ …" else "(rencana kosong)", color = Ink, fontFamily = FontFamily.Cursive,
+                        Text(if (m.writing) "✍️ …" else "(rencana kosong)", color = Ink, fontFamily = LiveFont,
                              fontSize = 22.sp, lineHeight = lineH, modifier = Modifier.offset(y = bob.dp / 3))
                     }
                     item { Spacer(Modifier.height(40.dp)) }

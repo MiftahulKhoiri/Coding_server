@@ -239,4 +239,11 @@ class AgentLiveModeTest {
         assertEquals("def add", (w as LiveMode.Editor).code)
         assertTrue(benchLiveMode(null, "PENDING") is LiveMode.Waiting)
     }
+
+    @Test fun thoughtNotesKeepListItemsTogether() {
+        val t = "1. Make the project a library with `[lib]`. Then move code\n2.\nUse `#[path]` to tell the test where"
+        assertEquals(listOf("1. Make the project a library with `[lib]`.", "Then move code",
+                            "2. Use `#[path]` to tell the test where"), thoughtNotes(t))
+        assertEquals(listOf("versi 1.2 sudah ada"), thoughtNotes("versi 1.2 sudah ada"))
+    }
 }
