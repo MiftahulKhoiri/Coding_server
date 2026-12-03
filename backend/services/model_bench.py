@@ -29,7 +29,8 @@ from backend.core.logging import get_logger
 from backend.database.db import Database
 from backend.services import agent_tools
 from backend.services import ai_providers
-from backend.services.agent_service import continuation_prompt, extract_call, parse_continuation, system_prompt
+from backend.services.agent_service import (answer_or_reasoning, continuation_prompt, extract_call,
+                                            parse_continuation, system_prompt)
 from backend.services.ai_edits import EditError, apply_replace, parse_edits
 from backend.services.model_profiles import describe
 
@@ -553,6 +554,7 @@ class ModelBench:
             [{"role": "system", "content": system_prompt(ALL_PERMS)}, *case.messages], opts.get("prompt_extra") or "")
         approx_prompt = sum(len(m["content"]) for m in messages) // 4
         parts: list[str] = []
+        rparts: list[str] = []
         started = time.time()
         live = {"phase": "prompt", "case": case.title, "started": started, "tokens": 0, "reasoning_tokens": 0,
                 "first_token_s": None, "tps": None, "text": "", "approx_prompt_tokens": approx_prompt,
@@ -570,6 +572,7 @@ class ModelBench:
                     self._log(run_id, f"💡 Selesai membaca prompt dalam {live['first_token_s']} dtk, mulai "
                                       f"{'berpikir' if kind == 'reasoning' else 'menulis jawaban'}", "first")
                 if kind == "reasoning":
+                    rparts.append(text)
                     if live["phase"] != "thinking":
                         live["phase"] = "thinking"
                     live["reasoning_tokens"] += max(1, len(text) // 4)
@@ -602,7 +605,8 @@ class ModelBench:
         finally:
             ai_providers.rate_limit_note.reset(note_tok)
         secs = time.time() - started
-        text = "".join(parts)
+        raw = "".join(parts)
+        text = answer_or_reasoning(raw, "".join(rparts))
         st = dict(prov.last_stats)
         tokens = int(st.get("completion_tokens") or max(1, len(text) // 4))
         res.update(seconds=round(secs, 1), tokens=tokens, output=text[:4000], prompt_tokens=st.get("prompt_tokens"),
@@ -612,6 +616,9 @@ class ModelBench:
                           + (f" (prompt {st['prompt_tokens']} token)" if st.get("prompt_tokens") else ""), "answer")
         if not text.strip() and live["reasoning_tokens"]:
             self._log(run_id, "⚠ Model hanya berpikir tanpa jawaban akhir (batas token habis untuk berpikir)", "error")
+        if text != raw:
+            self._log(run_id, "↪ JSON tool ditulis di isi pikiran (jawaban kosong) — diambil dari sana, seperti di agent",
+                      "check")
         live["phase"] = "checking"
         try:
             call, code = extract_call(text)

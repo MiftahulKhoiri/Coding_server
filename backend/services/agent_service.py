@@ -265,6 +265,27 @@ def extract_call(text: str) -> tuple[dict, str | None]:
     return obj, code
 
 
+_TOOL_JSON_START = re.compile(r'\{\s*"(?:thought|tool)"\s*:')
+
+
+def answer_or_reasoning(text: str, reasoning: str) -> str:
+    """Jawaban yang dipakai agen. Beberapa model (gpt-oss di Groq) kadang menaruh JSON tool di AKHIR isi pikiran
+    (reasoning) dan membiarkan jawaban kosong: ambil JSON itu dari reasoning bila jawaban tidak berisi tool call."""
+    if '"tool"' in text or not reasoning or '"tool"' not in reasoning:
+        return text
+    dec = json.JSONDecoder()
+    starts = [m.start() for m in _TOOL_JSON_START.finditer(reasoning)]
+    for st in reversed(starts):  # JSON terakhir yang lengkap (ketat, bukan toleran) & berisi "tool"
+        try:
+            obj, n = dec.raw_decode(reasoning[st:])
+        except json.JSONDecodeError:
+            continue
+        if isinstance(obj, dict) and isinstance(obj.get("tool"), str):
+            cand = reasoning[st:st + n]
+            return (cand + ("\n" + text if text.strip() else "")).strip()
+    return text
+
+
 def continuation_prompt(path: str) -> str:
     """Permintaan lanjutan bila write_file dipanggil tanpa isi (dipakai agen & Uji Model)."""
     return (f"[lanjutan] JSON-mu memanggil write_file untuk {path} tetapi isinya belum ada. "
@@ -799,6 +820,7 @@ class AgentService:
                                                                                  last_activity=_now()))
         conf = ai.settings()
         parts: list[str] = []
+        rparts: list[str] = []  # isi pikiran (reasoning) — cadangan bila JSON tool ditaruh di sana
         live["_parts"] = parts  # jawaban penuh sejauh ini (untuk editor Live)
         thinking = {"tokens": 0}
         started = time.time()
@@ -832,6 +854,7 @@ class AgentService:
                     live["phase"] = "writing"
                     live["tokens"] += max(1, len(text) // 4)
                 else:
+                    rparts.append(text)
                     thinking["tokens"] += max(1, len(text) // 4)
                     live["phase"] = "thinking"
                     live["reasoning_tokens"] = thinking["tokens"]
@@ -870,7 +893,7 @@ class AgentService:
             ai_providers.rate_limit_note.reset(note_tok)
             ai.release(cid, model)
         secs = time.time() - started
-        text = "".join(parts)
+        text = answer_or_reasoning("".join(parts), "".join(rparts))
         st = dict(prov.last_stats)
         tokens = int(st.get("completion_tokens") or max(1, len(text) // 4))
         stats = {"seconds": round(secs, 1), "tokens": tokens,

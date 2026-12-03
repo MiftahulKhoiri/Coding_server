@@ -591,3 +591,18 @@ def test_parse_continuation():
     assert parse_continuation("x = 1") == "x = 1\n"
     assert parse_continuation('```json\n{"tool": "write_file"}\n```') is None
     assert parse_continuation("   ") is None
+
+
+def test_tool_json_taken_from_reasoning_when_answer_empty():
+    """gpt-oss (Groq) kadang menaruh JSON tool di akhir isi pikiran dan jawabannya kosong."""
+    from backend.services.agent_service import answer_or_reasoning
+    r = 'We need to inspect project. Use project_info.{"thought":"lihat proyek", "tool":"project_info", "args":{}}'
+    t = answer_or_reasoning("", r)
+    assert extract_call(t)[0]["tool"] == "project_info"
+    # jawaban normal tidak diubah
+    ok = '```json\n{"tool": "list_dir", "args": {}}\n```'
+    assert answer_or_reasoning(ok, r) == ok
+    # reasoning tanpa JSON tool: jawaban tetap apa adanya
+    assert answer_or_reasoning("", "hanya berpikir") == ""
+    # JSON rusak di reasoning tidak dipakai
+    assert answer_or_reasoning("", 'coba {"tool": "x", "args": {') == ""
