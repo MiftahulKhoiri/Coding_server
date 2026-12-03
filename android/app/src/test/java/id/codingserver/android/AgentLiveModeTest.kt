@@ -10,6 +10,8 @@ import id.codingserver.android.ui.agent.EdKind
 import id.codingserver.android.ui.agent.editLines
 import id.codingserver.android.ui.agent.parseSearchReplace
 import id.codingserver.android.ui.agent.readingSheets
+import id.codingserver.android.ui.agent.parseArgsDraft
+import id.codingserver.android.ui.agent.thoughtNotes
 import id.codingserver.android.data.api.AgentEvent
 import id.codingserver.android.ui.agent.decodePartialJsonString
 import id.codingserver.android.ui.agent.fencedBlocks
@@ -73,9 +75,13 @@ class AgentLiveModeTest {
         val t = liveMode(AgentActivity(kind = "model", phase = "thinking", reasoning = "hmm", role = "planner", model = "q"), "", "")
         assertEquals("hmm", (t as LiveMode.Thinking).text)
         assertTrue(t.who.contains("Perencana") && t.who.contains("q"))
-        // Saat menulis JSON tool lain: yang tampil isi "thought", bukan JSON mentah
-        val w = liveMode(AgentActivity(kind = "model", phase = "writing", text = "{\"thought\": \"Melihat struktur\", \"tool\": \"list_dir\""), "", "")
-        assertEquals("Melihat struktur", (w as LiveMode.Thinking).text)
+        // Alat sudah diketahui → kertas langkah (pikiran + alat + argumen), bukan JSON mentah
+        val w = liveMode(AgentActivity(kind = "model", phase = "writing",
+            text = "{\"thought\": \"Melihat struktur\", \"tool\": \"list_dir\", \"args\": {\"path\": \"sr"), "", "")
+        assertEquals(LiveMode.StepNote("", "Melihat struktur", "list_dir", listOf("path" to "sr")), w)
+        // Alat belum diketahui → otak dengan catatan pikiran
+        val b = liveMode(AgentActivity(kind = "model", phase = "writing", text = "{\"thought\": \"Error: test gagal. Perlu pindah"), "", "")
+        assertEquals("Error: test gagal. Perlu pindah", (b as LiveMode.Thinking).text)
     }
 
     @Test fun planBeingWrittenShowsNotebook() {
@@ -194,5 +200,13 @@ class AgentLiveModeTest {
         m as LiveMode.Editor
         assertEquals("[dependencies]", m.search); assertEquals("[dependencies]\n[[bin]]", m.replace)
         assertEquals("[package]\n[dependencies]\n", m.base)
+    }
+
+    @Test fun argsDraftAndThoughtNotes() {
+        val t = "{\"tool\": \"run_file\", \"args\": {\"path\": \"a.py\", \"args\": [\"1\", \"2\"], \"stdin\": \"x\\ny\"}}"
+        assertEquals(listOf("path" to "a.py", "args" to "[\"1\", \"2\"]", "stdin" to "x\ny"), parseArgsDraft(t))
+        assertEquals(listOf("path" to "src/ma"), parseArgsDraft("{\"args\": {\"path\": \"src/ma"))
+        assertEquals(emptyList<Pair<String, String>>(), parseArgsDraft("{\"tool\": \"x\""))
+        assertEquals(listOf("Error: gagal.", "Perlu pindah", "lalu uji"), thoughtNotes("Error: gagal. Perlu pindah\nlalu uji"))
     }
 }

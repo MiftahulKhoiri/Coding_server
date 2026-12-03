@@ -32,6 +32,11 @@ sealed interface LiveMode {
         override val key get() = "plan"
     }
 
+    /** Menyusun langkah berikutnya: selembar kertas yang ditulisi pikiran, alat, dan argumennya. */
+    data class StepNote(val who: String, val thought: String, val tool: String, val args: List<Pair<String, String>>) : LiveMode {
+        override val key get() = "step"
+    }
+
     /** Model dimuat ke RAM. */
     data class Loading(val who: String, val model: String) : LiveMode {
         override val key get() = "load"
@@ -111,6 +116,48 @@ fun parsePlanDraft(text: String): List<PlanLine> {
         val status = STATUS_RE.find(seg)?.groupValues?.get(1) ?: "pending"
         PlanLine(decodePartialJsonString(seg), status)
     }
+}
+
+private val ARGS_RE = Regex("\"args\"\\s*:\\s*\\{")
+private val ARG_KEY_RE = Regex("\"([A-Za-z_][A-Za-z0-9_]*)\"\\s*:\\s*")
+
+/** Argumen tool (kunci → nilai ringkas) dari JSON yang sedang di-stream; nilai terakhir boleh belum selesai. */
+fun parseArgsDraft(text: String): List<Pair<String, String>> {
+    val start = ARGS_RE.find(text)?.range?.last?.plus(1) ?: return emptyList()
+    val out = mutableListOf<Pair<String, String>>()
+    var i = start
+    var depth = 0
+    while (i < text.length) {
+        val m = ARG_KEY_RE.find(text, i) ?: break
+        // hanya kunci tingkat pertama di dalam "args"
+        depth += text.substring(i, m.range.first).count { it == '{' || it == '[' } -
+                 text.substring(i, m.range.first).count { it == '}' || it == ']' }
+        if (depth < 0) break
+        var j = m.range.last + 1
+        val value: String
+        if (j < text.length && text[j] == '"') {
+            value = decodePartialJsonString(text.substring(j + 1))
+            var k = j + 1
+            while (k < text.length && text[k] != '"') { if (text[k] == '\\') k++; k++ }
+            j = k + 1
+        } else {
+            var k = j
+            var d = 0
+            while (k < text.length) {
+                val ch = text[k]
+                if (ch == '[' || ch == '{') d++
+                if (ch == ']' || ch == '}') { if (d == 0) break; d-- }
+                if (ch == ',' && d == 0) break
+                k++
+            }
+            value = text.substring(j, k).trim()
+            j = k
+        }
+        if (depth == 0) out += m.groupValues[1] to value.take(300)
+        i = j.coerceAtMost(text.length)
+        if (i >= text.length) break
+    }
+    return out
 }
 
 /** Isi "thought" (boleh belum selesai) dari JSON tool yang sedang di-stream. */
@@ -262,14 +309,10 @@ fun liveMode(act: AgentActivity?, statusText: String, currentOp: String, sheets:
             return LiveMode.Editor(d.path ?: "(file baru)", d.code!!, writing = true,
                 status = if (d.tool == "edit_file") "✍ Menyusun editan…" else "✍ Menulis…")
         }
-        val note = when {
-            d.tool in PROCESS_TOOLS -> "Menyiapkan perintah ${d.tool}…"
-            d.tool != null -> "Memanggil ${d.tool}…"
-            else -> "Menyusun langkah berikutnya"
-        }
-        // Tampilkan isi "thought" yang rapi, bukan JSON mentah.
-        val shown = parseThought(act.text)?.takeIf { it.isNotBlank() } ?: act.text
-        return LiveMode.Thinking(who, shown, note = note)
+        val thought = parseThought(act.text)
+        // Alat sudah diketahui → kertas langkah; belum → otak yang "mengeluarkan" isi pikirannya.
+        if (d.tool != null) return LiveMode.StepNote(who, thought.orEmpty(), d.tool, parseArgsDraft(act.text))
+        return LiveMode.Thinking(who, thought?.takeIf { it.isNotBlank() } ?: act.text, note = "Menyusun langkah berikutnya")
     }
     // kind == "tool"
     val tool = act.tool.orEmpty()

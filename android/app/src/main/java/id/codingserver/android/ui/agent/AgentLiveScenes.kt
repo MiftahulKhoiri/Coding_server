@@ -191,6 +191,151 @@ private fun ReadingSheet(title: String, lines: List<String>, pageMs: Int, lineH:
 // 2. Menulis rencana: selembar kertas bergaris, langkah ditulis tangan satu per satu.
 // =====================================================================================
 
+/** Selembar kertas buku tulis: garis biru, margin merah, lubang binder, sedikit miring. */
+fun Modifier.notebookPaper(lineHPx: Float): Modifier = this
+    .padding(horizontal = 16.dp, vertical = 6.dp)
+    .graphicsLayer { rotationZ = -0.8f }.shadow(10.dp, RoundedCornerShape(4.dp))
+    .clip(RoundedCornerShape(4.dp)).background(Paper)
+    .drawBehind {
+        var y = 86.dp.toPx()
+        while (y < size.height) { drawLine(RuleBlue, Offset(0f, y), Offset(size.width, y), 1.5f); y += lineHPx }
+        drawLine(MarginRed, Offset(44.dp.toPx(), 0f), Offset(44.dp.toPx(), size.height), 2.5f)
+        for (k in 0 until 6) drawCircle(Color(0xFF0F1117), 7.dp.toPx(), Offset(18.dp.toPx(), size.height * (k + 0.5f) / 6))
+    }
+
+// =====================================================================================
+// 2b. Menyusun langkah berikutnya: langkah ditulis tangan di selembar kertas.
+// =====================================================================================
+
+@Composable
+fun LiveStepNote(task: AgentTask, m: LiveMode.StepNote) {
+    val secs = rememberElapsed(task, "step")
+    val lineH = 34.sp
+    val lineHPx = with(LocalDensity.current) { lineH.toPx() }
+    val tr = rememberInfiniteTransition(label = "pen")
+    val bob by tr.animateFloat(-3f, 3f, infiniteRepeatable(tween(220), RepeatMode.Reverse), label = "bob")
+    // Baris yang ditulis: pikiran → alat → argumen (berurutan seperti yang di-stream model).
+    val rows = buildList {
+        if (m.thought.isNotBlank()) add("💭" to m.thought)
+        add("🔧" to "Alat: ${m.tool}")
+        m.args.forEach { (k, v) -> add("•" to "$k: $v") }
+    }
+    val list = rememberLazyListState()
+    LaunchedEffect(rows.size, rows.lastOrNull()?.second?.length) { list.animateScrollToItem(rows.size) }
+    Column(Modifier.fillMaxSize()) {
+        SceneHeader("✍️ Menyusun langkah berikutnya…", m.who, "$secs dtk")
+        Box(Modifier.weight(1f).fillMaxWidth().notebookPaper(lineHPx)) {
+            Column(Modifier.fillMaxSize().padding(start = 56.dp, end = 14.dp, top = 16.dp)) {
+                Text("Langkah ${task.steps_used + 1}", color = Color(0xFFB23B3B), fontFamily = FontFamily.Cursive,
+                     fontSize = 24.sp, fontWeight = FontWeight.Bold)
+                Spacer(Modifier.height(14.dp))
+                LazyColumn(state = list, modifier = Modifier.fillMaxSize()) {
+                    itemsIndexed(rows) { i, (mark, text) ->
+                        val last = i == rows.lastIndex
+                        Row(verticalAlignment = Alignment.Top) {
+                            Text(mark, color = Ink, fontSize = 18.sp, lineHeight = lineH, modifier = Modifier.width(30.dp))
+                            Text(text + if (last) " ✍️" else "", color = if (mark == "🔧") Color(0xFFB23B3B) else Ink,
+                                 fontFamily = FontFamily.Cursive, fontSize = 21.sp, lineHeight = lineH,
+                                 modifier = Modifier.weight(1f).offset(y = if (last) bob.dp / 3 else 0.dp))
+                        }
+                    }
+                    item { Spacer(Modifier.height(40.dp)) }
+                }
+            }
+        }
+    }
+}
+
+// =====================================================================================
+// 4. Berpikir: otak berdenyut yang "mengeluarkan" isi pikirannya sebagai catatan tempel.
+// =====================================================================================
+
+private val NoteColors = listOf(Color(0xFFFFF59D), Color(0xFFFFE0B2), Color(0xFFC8E6C9), Color(0xFFB3E5FC))
+
+/** Pecah isi pikiran menjadi catatan-catatan (per kalimat/baris); catatan terakhir boleh belum selesai. */
+fun thoughtNotes(text: String): List<String> =
+    text.replace("\r", "").split(Regex("(?<=[.!?])\\s+|\\n+")).map { it.trim() }.filter { it.isNotEmpty() }
+
+@Composable
+fun LiveBrain(task: AgentTask, m: LiveMode.Thinking) {
+    val secs = rememberElapsed(task, "brain")
+    val notes = thoughtNotes(m.text).takeLast(4)
+    val total = thoughtNotes(m.text).size
+    val tr = rememberInfiniteTransition(label = "brain")
+    val pulse by tr.animateFloat(0.94f, 1.04f, infiniteRepeatable(tween(700), RepeatMode.Reverse), label = "pulse")
+    val spin by tr.animateFloat(0f, 1f, infiniteRepeatable(tween(2400, easing = LinearEasing)), label = "spin")
+
+    Column(Modifier.fillMaxSize()) {
+        SceneHeader("🧠 ${m.note}", m.who, "$secs dtk" + (task.live?.tps?.let { " · $it tok/dtk" } ?: ""))
+        // Otak
+        Box(Modifier.fillMaxWidth().height(190.dp), contentAlignment = Alignment.Center) {
+            Canvas(Modifier.fillMaxSize()) {
+                val c = Offset(size.width / 2, size.height * 0.48f)
+                val r = size.height * 0.34f * pulse
+                // aura
+                drawCircle(Brush.radialGradient(listOf(Color(0x55BA68C8), Color.Transparent), c, r * 1.9f), r * 1.9f, c)
+                // dua belahan otak
+                val pink = Color(0xFFF48FB1)
+                val dark = Color(0xFFC2185B)
+                drawOval(pink, Offset(c.x - r * 1.15f, c.y - r * 0.85f), Size(r * 1.2f, r * 1.6f))
+                drawOval(pink, Offset(c.x - r * 0.05f, c.y - r * 0.85f), Size(r * 1.2f, r * 1.6f))
+                drawOval(Color(0xFFEC6F9A), Offset(c.x - r * 0.35f, c.y + r * 0.45f), Size(r * 0.7f, r * 0.45f)) // batang otak/serebelum
+                // lipatan (gyri)
+                val st = Stroke(3.dp.toPx())
+                for (k in 0 until 3) {
+                    val yy = c.y - r * 0.5f + k * r * 0.42f
+                    drawArc(dark, 200f, 140f, false, Offset(c.x - r * 1.0f, yy - r * 0.2f), Size(r * 0.8f, r * 0.45f), style = st)
+                    drawArc(dark, 200f, 140f, false, Offset(c.x + r * 0.15f, yy - r * 0.2f), Size(r * 0.8f, r * 0.45f), style = st)
+                }
+                drawLine(dark, Offset(c.x, c.y - r * 0.8f), Offset(c.x, c.y + r * 0.5f), 3.dp.toPx())
+                // percikan neuron mengorbit
+                for (k in 0 until 6) {
+                    val a = (spin + k / 6f) * 6.2832f
+                    val p = Offset(c.x + kotlin.math.cos(a) * r * 1.45f, c.y + sin(a) * r * 0.95f)
+                    drawCircle(if (k % 2 == 0) Color(0xFF80DEEA) else Color(0xFFFFF59D), 4.dp.toPx() * (0.6f + 0.4f * pulse), p)
+                }
+                // gelembung pikiran menuju catatan
+                for (k in 0 until 3) {
+                    val ph = (spin * 3 + k / 3f) % 1f
+                    drawCircle(Color(0xCCFFFFFF), (3 + k * 2).dp.toPx(), Offset(c.x + r * 0.6f, c.y + r + ph * size.height * 0.18f))
+                }
+            }
+        }
+        // Catatan-catatan pikiran: yang terbaru keluar dari otak di paling atas, yang lama turun & memudar.
+        LazyColumn(Modifier.weight(1f).fillMaxWidth().padding(horizontal = 18.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+            val ordered = notes.asReversed()
+            itemsIndexed(ordered, key = { i, _ -> total - i }) { i, note ->
+                val idx = total - i // nomor catatan (stabil) agar animasi muncul hanya untuk catatan baru
+                ThoughtNote(note, idx, newest = i == 0, fade = 1f - i * 0.18f)
+            }
+            if (notes.isEmpty()) item { ThoughtNote("…", 0, newest = true, fade = 1f) }
+        }
+    }
+}
+
+@Composable
+private fun ThoughtNote(text: String, idx: Int, newest: Boolean, fade: Float) {
+    val appear = remember(idx) { androidx.compose.animation.core.Animatable(0f) }
+    LaunchedEffect(idx) { appear.animateTo(1f, tween(650)) }
+    val tr = rememberInfiniteTransition(label = "cur")
+    val blink by tr.animateFloat(0.2f, 1f, infiniteRepeatable(tween(500), RepeatMode.Reverse), label = "blink")
+    val tilt = if (idx % 2 == 0) -1.6f else 1.4f
+    Box(Modifier.fillMaxWidth().graphicsLayer {
+        val a = appear.value
+        alpha = a * fade
+        scaleX = 0.4f + 0.6f * a
+        scaleY = 0.4f + 0.6f * a
+        translationY = (1f - a) * -160f
+        rotationZ = tilt * a
+    }.shadow(6.dp, RoundedCornerShape(3.dp)).clip(RoundedCornerShape(3.dp)).background(NoteColors[idx.mod(NoteColors.size)])
+        .padding(horizontal = 14.dp, vertical = 12.dp)) {
+        Text(text + if (newest) " ▌" else "", color = Color(0xFF3E2723).copy(alpha = if (newest) 1f else 0.85f),
+             fontFamily = FontFamily.Cursive, fontSize = 19.sp, lineHeight = 24.sp)
+        if (newest) Box(Modifier.align(Alignment.TopEnd).offset(x = 6.dp, y = (-8).dp)
+            .graphicsLayer { alpha = blink }) { Text("💭", color = Color.Unspecified, fontSize = 16.sp) }
+    }
+}
+
 @Composable
 fun LivePlanning(task: AgentTask, m: LiveMode.Planning) {
     val secs = rememberElapsed(task, "plan")
@@ -206,17 +351,7 @@ fun LivePlanning(task: AgentTask, m: LiveMode.Planning) {
     Column(Modifier.fillMaxSize()) {
         SceneHeader(if (m.writing) "📝 Menulis rencana…" else "📝 Rencana tersimpan", m.who,
                     "$secs dtk · ${steps.size} langkah")
-        Box(Modifier.weight(1f).fillMaxWidth().padding(horizontal = 16.dp, vertical = 6.dp)
-            .graphicsLayer { rotationZ = -0.8f }.shadow(10.dp, RoundedCornerShape(4.dp))
-            .clip(RoundedCornerShape(4.dp)).background(Paper)
-            .drawBehind {
-                // Garis buku tulis + margin merah
-                var y = 86.dp.toPx()
-                while (y < size.height) { drawLine(RuleBlue, Offset(0f, y), Offset(size.width, y), 1.5f); y += lineHPx }
-                drawLine(MarginRed, Offset(44.dp.toPx(), 0f), Offset(44.dp.toPx(), size.height), 2.5f)
-                // lubang binder
-                for (k in 0 until 6) drawCircle(Color(0xFF0F1117), 7.dp.toPx(), Offset(18.dp.toPx(), size.height * (k + 0.5f) / 6))
-            }) {
+        Box(Modifier.weight(1f).fillMaxWidth().notebookPaper(lineHPx)) {
             Column(Modifier.fillMaxSize().padding(start = 56.dp, end = 14.dp, top = 16.dp)) {
                 Text("Rencana: ${task.title}", color = Color(0xFFB23B3B), fontFamily = FontFamily.Cursive, fontSize = 22.sp,
                      fontWeight = FontWeight.Bold, maxLines = 1, overflow = TextOverflow.Ellipsis)
