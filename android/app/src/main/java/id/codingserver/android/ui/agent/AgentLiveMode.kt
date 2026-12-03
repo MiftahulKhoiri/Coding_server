@@ -18,8 +18,23 @@ sealed interface LiveMode {
         override val key get() = "wait"
     }
 
-    data class Thinking(val who: String, val text: String, val loading: Boolean, val note: String) : LiveMode {
+    data class Thinking(val who: String, val text: String, val note: String) : LiveMode {
         override val key get() = "think"
+    }
+
+    /** Model membaca konteks (prompt): animasi lembar-lembar catatan yang dibaca. */
+    data class Reading(val who: String, val sheets: List<String>) : LiveMode {
+        override val key get() = "read"
+    }
+
+    /** Menulis rencana: kertas catatan yang ditulisi langkah demi langkah. */
+    data class Planning(val who: String, val thought: String, val steps: List<PlanLine>, val writing: Boolean) : LiveMode {
+        override val key get() = "plan"
+    }
+
+    /** Model dimuat ke RAM. */
+    data class Loading(val who: String, val model: String) : LiveMode {
+        override val key get() = "load"
     }
 
     data class Editor(
@@ -39,6 +54,27 @@ sealed interface LiveMode {
 /** Tool yang menjalankan proses di sandbox (output di-stream lewat /ws/execution). */
 val PROCESS_TOOLS = setOf("run_file", "build_file", "run_tests", "install_deps")
 private val WRITE_TOOLS = setOf("write_file", "edit_file")
+
+/** Satu baris rencana di kertas catatan (status: pending | in_progress | done | failed | skipped). */
+data class PlanLine(val text: String, val status: String = "pending")
+
+private val DESC_RE = Regex("\"description\"\\s*:\\s*\"")
+private val STATUS_RE = Regex("\"status\"\\s*:\\s*\"([a-z_]+)\"")
+private val THOUGHT_RE = Regex("\"thought\"\\s*:\\s*\"")
+
+/** Langkah rencana dari JSON update_plan yang sedang di-stream (deskripsi terakhir boleh belum selesai). */
+fun parsePlanDraft(text: String): List<PlanLine> {
+    val starts = DESC_RE.findAll(text).map { it.range.last + 1 }.toList()
+    return starts.mapIndexed { i, st ->
+        val end = starts.getOrNull(i + 1) ?: text.length
+        val seg = text.substring(st, end)
+        val status = STATUS_RE.find(seg)?.groupValues?.get(1) ?: "pending"
+        PlanLine(decodePartialJsonString(seg), status)
+    }
+}
+
+/** Isi "thought" (boleh belum selesai) dari JSON tool yang sedang di-stream. */
+fun parseThought(text: String): String? = THOUGHT_RE.find(text)?.let { decodePartialJsonString(text.substring(it.range.last + 1)) }
 
 /** Isi jawaban model yang sedang ditulis: tool yang dipanggil, path, dan kode (boleh belum lengkap). */
 data class ModelDraft(val tool: String?, val path: String?, val code: String?)
@@ -134,7 +170,10 @@ fun toolCommand(tool: String, args: JsonObject?): String {
     }
 }
 
-fun liveMode(act: AgentActivity?, statusText: String, currentOp: String): LiveMode {
+/**
+ * @param readFiles file yang sudah dibaca agen (dari log), dipakai sebagai "lembar catatan" saat membaca konteks.
+ */
+fun liveMode(act: AgentActivity?, statusText: String, currentOp: String, readFiles: List<String> = emptyList()): LiveMode {
     if (act == null) return LiveMode.Waiting(statusText, currentOp)
     val who = listOf(roleName(act.role.orEmpty()), act.model.orEmpty()).filter { it.isNotBlank() }.joinToString(" · ")
     if (act.kind == "model") {
@@ -144,12 +183,17 @@ fun liveMode(act: AgentActivity?, statusText: String, currentOp: String): LiveMo
             val code = fencedBlocks(act.text).firstOrNull() ?: act.text.takeIf { "```" !in it }.orEmpty()
             return LiveMode.Editor(p, code, writing = true, status = if (phase == "writing") "✍ Menulis…" else "Menyiapkan…")
         }
-        if (phase == "loading" || phase == "prompt") {
-            return LiveMode.Thinking(who, "", loading = true,
-                note = if (phase == "loading") "Memuat model ke RAM…" else "Membaca konteks proyek…")
+        if (phase == "loading") return LiveMode.Loading(who, act.model.orEmpty())
+        if (phase == "prompt") {
+            val sheets = (listOf("Tugas") + readFiles.takeLast(5).reversed().map { it.substringAfterLast('/') } +
+                          listOf("Riwayat langkah")).distinct()
+            return LiveMode.Reading(who, sheets)
         }
-        if (phase == "thinking") return LiveMode.Thinking(who, act.reasoning, loading = false, note = "Berpikir")
+        if (phase == "thinking") return LiveMode.Thinking(who, act.reasoning, note = "Berpikir")
         val d = parseModelDraft(act.text)
+        if (d.tool == "update_plan") {
+            return LiveMode.Planning(who, parseThought(act.text).orEmpty(), parsePlanDraft(act.text), writing = true)
+        }
         if (d.tool in WRITE_TOOLS && d.code != null) {
             return LiveMode.Editor(d.path ?: "(file baru)", d.code!!, writing = true,
                 status = if (d.tool == "edit_file") "✍ Menyusun editan…" else "✍ Menulis…")
@@ -159,13 +203,22 @@ fun liveMode(act: AgentActivity?, statusText: String, currentOp: String): LiveMo
             d.tool != null -> "Memanggil ${d.tool}…"
             else -> "Menyusun langkah berikutnya"
         }
-        return LiveMode.Thinking(who, act.text, loading = false, note = note)
+        // Tampilkan isi "thought" yang rapi, bukan JSON mentah.
+        val shown = parseThought(act.text)?.takeIf { it.isNotBlank() } ?: act.text
+        return LiveMode.Thinking(who, shown, note = note)
     }
     // kind == "tool"
     val tool = act.tool.orEmpty()
     val args = act.args as? JsonObject
     val path = act.path ?: args.s("path").orEmpty()
     return when {
+        tool == "update_plan" -> {
+            val steps = (args?.get("steps") as? JsonArray).orEmpty().mapNotNull { el ->
+                val o = el as? JsonObject ?: return@mapNotNull null
+                PlanLine(o.s("description").orEmpty(), o.s("status") ?: "pending")
+            }
+            LiveMode.Planning(who, act.thought, steps, writing = !act.done)
+        }
         tool in WRITE_TOOLS -> {
             val status = when {
                 !act.done -> "💾 Menyimpan…"

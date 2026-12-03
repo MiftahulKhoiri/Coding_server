@@ -4,6 +4,7 @@ import id.codingserver.android.data.api.AgentActivity
 import id.codingserver.android.data.api.AgentTask
 import id.codingserver.android.data.api.ApiJson
 import id.codingserver.android.ui.agent.LiveMode
+import id.codingserver.android.ui.agent.PlanLine
 import id.codingserver.android.ui.agent.decodePartialJsonString
 import id.codingserver.android.ui.agent.fencedBlocks
 import id.codingserver.android.ui.agent.languageOf
@@ -59,11 +60,28 @@ class AgentLiveModeTest {
         assertEquals(LiveMode.Editor("a.js", "let a = 1", writing = true, status = "✍ Menulis…"), m)
     }
 
-    @Test fun thinkingAndLoading() {
-        assertTrue((liveMode(AgentActivity(kind = "model", phase = "loading"), "", "") as LiveMode.Thinking).loading)
+    @Test fun thinkingLoadingAndReading() {
+        assertEquals(LiveMode.Loading("q", "q"), liveMode(AgentActivity(kind = "model", phase = "loading", model = "q"), "", ""))
+        val r = liveMode(AgentActivity(kind = "model", phase = "prompt"), "", "", listOf("src/a.rs", "b.rs", "src/a.rs"))
+        assertEquals(LiveMode.Reading("", listOf("Tugas", "a.rs", "b.rs", "Riwayat langkah")), r)
         val t = liveMode(AgentActivity(kind = "model", phase = "thinking", reasoning = "hmm", role = "planner", model = "q"), "", "")
         assertEquals("hmm", (t as LiveMode.Thinking).text)
         assertTrue(t.who.contains("Perencana") && t.who.contains("q"))
+        // Saat menulis JSON tool lain: yang tampil isi "thought", bukan JSON mentah
+        val w = liveMode(AgentActivity(kind = "model", phase = "writing", text = "{\"thought\": \"Melihat struktur\", \"tool\": \"list_dir\""), "", "")
+        assertEquals("Melihat struktur", (w as LiveMode.Thinking).text)
+    }
+
+    @Test fun planBeingWrittenShowsNotebook() {
+        val txt = "{\"thought\": \"Membuat rencana\", \"tool\": \"update_plan\", \"args\": {\"steps\": [{\"id\": 1, " +
+            "\"description\": \"Jalankan cargo test\", \"status\": \"done\"}, {\"id\": 2, \"description\": \"Perbaiki err"
+        val m = liveMode(AgentActivity(kind = "model", phase = "writing", text = txt), "", "")
+        assertEquals(LiveMode.Planning("", "Membuat rencana",
+            listOf(PlanLine("Jalankan cargo test", "done"), PlanLine("Perbaiki err", "pending")), writing = true), m)
+        val args = kotlinx.serialization.json.Json.parseToJsonElement(
+            "{\"steps\": [{\"description\": \"A\", \"status\": \"in_progress\"}]}")
+        val t = liveMode(AgentActivity(kind = "tool", tool = "update_plan", args = args, done = true, thought = "x"), "", "")
+        assertEquals(LiveMode.Planning("", "x", listOf(PlanLine("A", "in_progress")), writing = false), t)
     }
 
     @Test fun runTestsToolShowsTerminalWithProcess() {

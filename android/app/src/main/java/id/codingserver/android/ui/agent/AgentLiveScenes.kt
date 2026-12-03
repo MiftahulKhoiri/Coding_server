@@ -1,0 +1,341 @@
+package id.codingserver.android.ui.agent
+
+import androidx.compose.animation.AnimatedContent
+import androidx.compose.animation.core.LinearEasing
+import androidx.compose.animation.core.RepeatMode
+import androidx.compose.animation.core.animateFloat
+import androidx.compose.animation.core.infiniteRepeatable
+import androidx.compose.animation.core.rememberInfiniteTransition
+import androidx.compose.animation.core.tween
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.slideInHorizontally
+import androidx.compose.animation.slideOutHorizontally
+import androidx.compose.animation.togetherWith
+import androidx.compose.foundation.Canvas
+import androidx.compose.foundation.background
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.aspectRatio
+import androidx.compose.foundation.layout.fillMaxHeight
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.offset
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.itemsIndexed
+import androidx.compose.foundation.lazy.rememberLazyListState
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.drawBehind
+import androidx.compose.ui.draw.shadow
+import androidx.compose.ui.geometry.CornerRadius
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Size
+import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.text.font.FontFamily
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
+import id.codingserver.android.data.api.AgentTask
+import kotlinx.coroutines.delay
+import kotlin.math.abs
+import kotlin.math.exp
+import kotlin.math.sin
+
+private val SceneFg = Color(0xFFD4D4D4)
+private val SceneDim = Color(0xFF8B93A7)
+private val Paper = Color(0xFFF7F3E8)
+private val PaperShade = Color(0xFFE9E2CF)
+private val Ink = Color(0xFF1F3A93)
+private val InkDone = Color(0xFF2E7D32)
+private val RuleBlue = Color(0xFFB7CCE8)
+private val MarginRed = Color(0xFFE57373)
+private val Highlight = Color(0x66FFE066)
+
+/** Detik berjalan (dimulai dari nilai server, lalu dihitung lokal tiap detik agar angka selalu bergerak). */
+@Composable
+private fun rememberElapsed(task: AgentTask, key: String): Int {
+    val base = remember(key) { task.live?.elapsed?.toInt() ?: 0 }
+    var extra by remember(key) { mutableIntStateOf(0) }
+    LaunchedEffect(key) { while (true) { delay(1000); extra++ } }
+    return base + extra
+}
+
+@Composable
+private fun SceneHeader(title: String, who: String, sub: String) {
+    Column(Modifier.fillMaxWidth().padding(horizontal = 18.dp, vertical = 12.dp)) {
+        Text(title, color = SceneFg, fontSize = 18.sp, fontWeight = FontWeight.SemiBold)
+        if (who.isNotBlank()) Text("🤖 $who", color = SceneDim, fontSize = 12.sp)
+        if (sub.isNotBlank()) Text(sub, color = SceneDim, fontSize = 11.sp)
+    }
+}
+
+// =====================================================================================
+// 1. Membaca konteks: tumpukan lembar catatan, sorotan menyapu baris demi baris, lalu lembar dibalik.
+// =====================================================================================
+
+@Composable
+fun LiveReading(task: AgentTask, m: LiveMode.Reading) {
+    val secs = rememberElapsed(task, "read")
+    var page by remember { mutableIntStateOf(0) }
+    val pageMs = 2600
+    LaunchedEffect(m.sheets.size) { while (true) { delay(pageMs.toLong()); page++ } }
+    val sheets = m.sheets.ifEmpty { listOf("Tugas") }
+    val cur = page % sheets.size
+
+    Column(Modifier.fillMaxSize()) {
+        SceneHeader("📖 Membaca konteks proyek…", m.who, "$secs dtk · lembar ${cur + 1}/${sheets.size}")
+        BoxWithConstraints(Modifier.weight(1f).fillMaxWidth().padding(horizontal = 22.dp, vertical = 8.dp),
+                           contentAlignment = Alignment.Center) {
+            val w = maxWidth
+            val h = maxHeight
+            // Lembar-lembar di belakang (tumpukan)
+            listOf(-5f to 14.dp, 4f to 7.dp).forEach { (rot, off) ->
+                Box(Modifier.width(w * 0.9f).height(h * 0.92f).offset(x = off, y = off)
+                    .graphicsLayer { rotationZ = rot }.shadow(4.dp, RoundedCornerShape(6.dp))
+                    .clip(RoundedCornerShape(6.dp)).background(PaperShade))
+            }
+            AnimatedContent(
+                targetState = page, label = "sheet",
+                transitionSpec = {
+                    (slideInHorizontally(tween(450)) { it / 3 } + fadeIn(tween(450))) togetherWith
+                        (slideOutHorizontally(tween(420)) { -it } + fadeOut(tween(420)))
+                },
+            ) { p ->
+                val name = sheets[p % sheets.size]
+                Box(Modifier.width(w * 0.9f).height(h * 0.92f).shadow(8.dp, RoundedCornerShape(6.dp))
+                    .clip(RoundedCornerShape(6.dp)).background(Paper)) {
+                    ReadingSheet(name, pageMs)
+                }
+            }
+        }
+        Row(Modifier.fillMaxWidth().padding(horizontal = 18.dp, vertical = 8.dp), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+            sheets.take(5).forEachIndexed { i, s ->
+                Text("📄 $s", color = if (i == cur) SceneFg else SceneDim, fontSize = 11.sp, maxLines = 1,
+                     overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f, fill = false)
+                        .clip(RoundedCornerShape(50)).background(if (i == cur) Color(0xFF2A3350) else Color(0xFF1B202B))
+                        .padding(horizontal = 8.dp, vertical = 3.dp))
+            }
+        }
+    }
+}
+
+@Composable
+private fun ReadingSheet(name: String, pageMs: Int) {
+    val tr = rememberInfiniteTransition(label = "scan")
+    val scan by tr.animateFloat(0f, 1f, infiniteRepeatable(tween(pageMs, easing = LinearEasing)), label = "scan")
+    val seed = name.hashCode()
+    Column(Modifier.fillMaxSize().padding(18.dp)) {
+        Text(name, color = Color(0xFF3B3B3B), fontSize = 16.sp, fontWeight = FontWeight.Bold, maxLines = 1,
+             overflow = TextOverflow.Ellipsis)
+        Spacer(Modifier.height(10.dp))
+        Canvas(Modifier.fillMaxSize()) {
+            val lineH = 22.dp.toPx()
+            val n = (size.height / lineH).toInt().coerceAtLeast(1)
+            val cur = scan * n
+            for (i in 0 until n) {
+                // Panjang baris "acak" tapi tetap per nama file; ada paragraf kosong sesekali.
+                val r = abs(((seed + i * 7919) * 31) % 100) / 100f
+                if (r < 0.08f) continue
+                val indent = if ((seed + i) % 6 == 0) 24.dp.toPx() else 0f
+                val len = (0.45f + r * 0.5f) * (size.width - indent)
+                val y = i * lineH + lineH / 2
+                val read = i < cur
+                if (i == cur.toInt()) {
+                    drawRoundRect(Highlight, Offset(0f, y - lineH / 2 + 2), Size(size.width, lineH - 4), CornerRadius(4f))
+                }
+                drawRoundRect(if (read) Color(0xFF6B6B6B) else Color(0xFFC9C2AE), Offset(indent, y - 3.dp.toPx()),
+                              Size(len, 6.dp.toPx()), CornerRadius(3.dp.toPx()))
+            }
+            // Kaca pembesar mengikuti baris yang sedang dibaca
+            val gy = (cur.toInt() + 0.5f) * lineH
+            val gx = size.width * (0.35f + 0.5f * ((cur % 1f)))
+            val rr = 16.dp.toPx()
+            drawCircle(Color(0x33FFFFFF), rr, Offset(gx, gy))
+            drawCircle(Color(0xFF5D4037), rr, Offset(gx, gy), style = Stroke(4.dp.toPx()))
+            drawLine(Color(0xFF5D4037), Offset(gx + rr * 0.7f, gy + rr * 0.7f), Offset(gx + rr * 1.7f, gy + rr * 1.7f),
+                     strokeWidth = 6.dp.toPx())
+        }
+    }
+}
+
+// =====================================================================================
+// 2. Menulis rencana: selembar kertas bergaris, langkah ditulis tangan satu per satu.
+// =====================================================================================
+
+@Composable
+fun LivePlanning(task: AgentTask, m: LiveMode.Planning) {
+    val secs = rememberElapsed(task, "plan")
+    // Saat tool update_plan sudah jalan, pakai rencana tersimpan (lengkap dengan status) bila ada.
+    val steps = if (!m.writing && task.plan.isNotEmpty()) task.plan.map { PlanLine(it.description, it.status) } else m.steps
+    val lineH = 34.sp
+    val lineHPx = with(LocalDensity.current) { lineH.toPx() }
+    val tr = rememberInfiniteTransition(label = "pen")
+    val bob by tr.animateFloat(-3f, 3f, infiniteRepeatable(tween(220), RepeatMode.Reverse), label = "bob")
+    val list = rememberLazyListState()
+    LaunchedEffect(steps.size, steps.lastOrNull()?.text?.length) { if (steps.isNotEmpty()) list.animateScrollToItem(steps.size) }
+
+    Column(Modifier.fillMaxSize()) {
+        SceneHeader(if (m.writing) "📝 Menulis rencana…" else "📝 Rencana tersimpan", m.who,
+                    "$secs dtk · ${steps.size} langkah")
+        Box(Modifier.weight(1f).fillMaxWidth().padding(horizontal = 16.dp, vertical = 6.dp)
+            .graphicsLayer { rotationZ = -0.8f }.shadow(10.dp, RoundedCornerShape(4.dp))
+            .clip(RoundedCornerShape(4.dp)).background(Paper)
+            .drawBehind {
+                // Garis buku tulis + margin merah
+                var y = 86.dp.toPx()
+                while (y < size.height) { drawLine(RuleBlue, Offset(0f, y), Offset(size.width, y), 1.5f); y += lineHPx }
+                drawLine(MarginRed, Offset(44.dp.toPx(), 0f), Offset(44.dp.toPx(), size.height), 2.5f)
+                // lubang binder
+                for (k in 0 until 6) drawCircle(Color(0xFF0F1117), 7.dp.toPx(), Offset(18.dp.toPx(), size.height * (k + 0.5f) / 6))
+            }) {
+            Column(Modifier.fillMaxSize().padding(start = 56.dp, end = 14.dp, top = 16.dp)) {
+                Text("Rencana: ${task.title}", color = Color(0xFFB23B3B), fontFamily = FontFamily.Cursive, fontSize = 22.sp,
+                     fontWeight = FontWeight.Bold, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                if (m.thought.isNotBlank()) Text(m.thought, color = Color(0xFF7A7461), fontSize = 12.sp, maxLines = 2,
+                                                 overflow = TextOverflow.Ellipsis, modifier = Modifier.padding(top = 2.dp))
+                Spacer(Modifier.height(10.dp))
+                LazyColumn(state = list, modifier = Modifier.fillMaxSize()) {
+                    itemsIndexed(steps) { i, s ->
+                        val last = i == steps.lastIndex
+                        val mark = when (s.status) { "done" -> "✓"; "in_progress" -> "▶"; "failed" -> "✗"; "skipped" -> "–"; else -> "${i + 1}." }
+                        Row(verticalAlignment = Alignment.Top) {
+                            Text(mark, color = if (s.status == "done") InkDone else Ink, fontFamily = FontFamily.Cursive,
+                                 fontSize = 22.sp, lineHeight = lineH, modifier = Modifier.width(30.dp))
+                            Text(s.text + if (last && m.writing) " ✍️" else "", color = Ink, fontFamily = FontFamily.Cursive,
+                                 fontSize = 21.sp, lineHeight = lineH,
+                                 modifier = Modifier.weight(1f).offset(y = if (last && m.writing) bob.dp / 3 else 0.dp))
+                        }
+                    }
+                    if (steps.isEmpty()) item {
+                        Text(if (m.writing) "✍️ …" else "(rencana kosong)", color = Ink, fontFamily = FontFamily.Cursive,
+                             fontSize = 22.sp, lineHeight = lineH, modifier = Modifier.offset(y = bob.dp / 3))
+                    }
+                    item { Spacer(Modifier.height(40.dp)) }
+                }
+            }
+        }
+    }
+}
+
+// =====================================================================================
+// 3. Memuat model ke RAM: berkas model mengalirkan data ke chip-chip modul RAM.
+// =====================================================================================
+
+@Composable
+fun LiveLoading(task: AgentTask, m: LiveMode.Loading) {
+    val secs = rememberElapsed(task, "load:${m.model}")
+    val tr = rememberInfiniteTransition(label = "ram")
+    val t by tr.animateFloat(0f, 1f, infiniteRepeatable(tween(1700, easing = LinearEasing)), label = "t")
+    val glow by tr.animateFloat(0.4f, 1f, infiniteRepeatable(tween(900), RepeatMode.Reverse), label = "glow")
+    // Kemajuan perkiraan (server tidak tahu persen): mendekati 95% seiring waktu.
+    val fill = (0.95f * (1f - exp(-secs / 35f))).coerceIn(0.03f, 0.95f)
+
+    Column(Modifier.fillMaxSize()) {
+        SceneHeader("🧠 Memuat model ke RAM…", m.who, "$secs dtk · ±${(fill * 100).toInt()}%")
+        Box(Modifier.weight(1f).fillMaxWidth().padding(16.dp)) {
+            Canvas(Modifier.fillMaxSize()) {
+                val W = size.width
+                val H = size.height
+                // --- berkas model (atas) ---
+                val fileW = W * 0.42f
+                val fileH = H * 0.16f
+                val fileX = (W - fileW) / 2
+                val fileY = H * 0.04f
+                drawRoundRect(Color(0xFF2A3350), Offset(fileX, fileY), Size(fileW, fileH), CornerRadius(14f))
+                drawRoundRect(Color(0xFF7AA2F7), Offset(fileX, fileY), Size(fileW, fileH), CornerRadius(14f), style = Stroke(3f))
+                for (k in 0 until 4) { // garis "isi berkas"
+                    val ly = fileY + fileH * (0.25f + k * 0.17f)
+                    drawLine(Color(0xFF7AA2F7).copy(alpha = 0.5f), Offset(fileX + 18, ly), Offset(fileX + fileW * (0.5f + 0.1f * k), ly), 5f)
+                }
+                // --- modul RAM (bawah) ---
+                val ramW = W * 0.94f
+                val ramH = H * 0.30f
+                val ramX = (W - ramW) / 2
+                val ramY = H * 0.60f
+                drawRoundRect(Color(0xFF1B5E20), Offset(ramX, ramY), Size(ramW, ramH), CornerRadius(10f))
+                drawRoundRect(Color(0xFF2E7D32), Offset(ramX + 6, ramY + 6), Size(ramW - 12, ramH * 0.18f), CornerRadius(6f))
+                // takik di tengah kaki
+                val pinsY = ramY + ramH * 0.80f
+                val pinH = ramH * 0.20f
+                val pins = 34
+                val pinW = ramW / (pins * 1.6f)
+                for (k in 0 until pins) {
+                    val px = ramX + 10 + k * (ramW - 20) / pins
+                    if (abs(k - pins * 0.42f) < 1f) continue
+                    drawRect(Color(0xFFFFC107), Offset(px, pinsY), Size(pinW, pinH))
+                }
+                // chip: menyala bergiliran + terisi sesuai kemajuan
+                val chips = 8
+                val chipW = ramW / (chips + 2.2f)
+                val chipH = ramH * 0.46f
+                val gap = (ramW - chips * chipW) / (chips + 1)
+                val chipY = ramY + ramH * 0.26f
+                val filledChips = fill * chips
+                for (k in 0 until chips) {
+                    val cx = ramX + gap + k * (chipW + gap)
+                    drawRoundRect(Color(0xFF111111), Offset(cx, chipY), Size(chipW, chipH), CornerRadius(5f))
+                    val f = (filledChips - k).coerceIn(0f, 1f)
+                    if (f > 0f) drawRoundRect(Brush.verticalGradient(listOf(Color(0xFF00E5FF), Color(0xFF2979FF))),
+                                              Offset(cx + 4, chipY + chipH - 4 - (chipH - 8) * f), Size(chipW - 8, (chipH - 8) * f),
+                                              CornerRadius(3f), alpha = 0.35f + 0.45f * glow)
+                    // titik aktif bergiliran
+                    val hot = abs(((t * chips) % chips) - k) < 0.6f
+                    drawCircle(if (hot) Color(0xFF69F0AE) else Color(0xFF33691E), 5f, Offset(cx + chipW / 2, chipY - 9))
+                }
+                // --- aliran data: blok-blok kecil jatuh dari berkas ke chip ---
+                val particles = 26
+                for (i in 0 until particles) {
+                    val ph = (t + i.toFloat() / particles) % 1f
+                    val target = i % chips
+                    val sx = fileX + fileW * (0.2f + 0.6f * ((i * 37) % 100) / 100f)
+                    val tx = ramX + gap + target * (chipW + gap) + chipW / 2
+                    val sy = fileY + fileH
+                    val ty = chipY
+                    val x = sx + (tx - sx) * ph + sin((ph + i) * 6.28f) * 6f
+                    val y = sy + (ty - sy) * ph
+                    val a = (1f - abs(ph - 0.5f) * 2f).coerceIn(0f, 1f) * 0.9f + 0.1f
+                    val sz = 7f + (i % 3) * 3f
+                    drawRoundRect(if (i % 2 == 0) Color(0xFF00E5FF) else Color(0xFFB388FF), Offset(x - sz / 2, y - sz / 2),
+                                  Size(sz, sz), CornerRadius(2f), alpha = a)
+                }
+                // --- bar kemajuan di bawah RAM ---
+                val barY = ramY + ramH + 22f
+                drawRoundRect(Color(0xFF1B202B), Offset(ramX, barY), Size(ramW, 14f), CornerRadius(7f))
+                drawRoundRect(Brush.horizontalGradient(listOf(Color(0xFF00E5FF), Color(0xFF69F0AE))), Offset(ramX, barY),
+                              Size(ramW * fill, 14f), CornerRadius(7f))
+            }
+            Text("📦 ${m.model.ifBlank { "model" }}", color = SceneFg, fontSize = 12.sp, maxLines = 1,
+                 overflow = TextOverflow.Ellipsis, modifier = Modifier.align(Alignment.TopCenter).padding(top = 4.dp))
+            Text("RAM", color = Color(0xFFC8E6C9), fontSize = 13.sp, fontWeight = FontWeight.Bold,
+                 modifier = Modifier.align(Alignment.BottomStart).padding(start = 14.dp, bottom = 4.dp))
+        }
+    }
+}
+
+@Composable
+private fun Text(text: String, color: Color, fontSize: androidx.compose.ui.unit.TextUnit, modifier: Modifier = Modifier,
+                 fontWeight: FontWeight? = null, fontFamily: FontFamily? = null, maxLines: Int = Int.MAX_VALUE,
+                 overflow: TextOverflow = TextOverflow.Clip, lineHeight: androidx.compose.ui.unit.TextUnit = androidx.compose.ui.unit.TextUnit.Unspecified) =
+    androidx.compose.material3.Text(text, modifier, color = color, fontSize = fontSize, fontWeight = fontWeight,
+                                    fontFamily = fontFamily, maxLines = maxLines, overflow = overflow, lineHeight = lineHeight)

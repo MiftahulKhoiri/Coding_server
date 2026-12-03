@@ -95,7 +95,9 @@ private val CodeStyle = TextStyle(fontFamily = FontFamily.Monospace, fontSize = 
 fun AgentLiveScreen(c: ApiClient, task: AgentTask, events: List<AgentEvent>, statusText: String, onClose: () -> Unit) {
     Dialog(onDismissRequest = onClose,
            properties = DialogProperties(usePlatformDefaultWidth = false, decorFitsSystemWindows = false)) {
-        val mode = liveMode(task.activity, statusText, task.current_op)
+        val readFiles = events.filter { it.kind == "tool_call" && (it.data["tool"] as? JsonPrimitive)?.contentOrNull == "read_file" }
+            .mapNotNull { ((it.data["args"] as? kotlinx.serialization.json.JsonObject)?.get("path") as? JsonPrimitive)?.contentOrNull }
+        val mode = liveMode(task.activity, statusText, task.current_op, readFiles)
         Column(Modifier.fillMaxSize().background(Bg).statusBarsPadding().navigationBarsPadding()) {
             LiveTopBar(task, mode, onClose)
             Box(Modifier.weight(1f).fillMaxWidth()) {
@@ -111,6 +113,9 @@ fun AgentLiveScreen(c: ApiClient, task: AgentTask, events: List<AgentEvent>, sta
                         is LiveMode.Terminal -> LiveTerminal(c, m)
                         is LiveMode.Thinking -> LiveThinking(task, m)
                         is LiveMode.Waiting -> LiveWaiting(task, m)
+                        is LiveMode.Reading -> LiveReading(task, m)
+                        is LiveMode.Planning -> LivePlanning(task, m)
+                        is LiveMode.Loading -> LiveLoading(task, m)
                     }
                 }
             }
@@ -144,6 +149,9 @@ private fun LiveTopBar(task: AgentTask, mode: LiveMode, onClose: () -> Unit) {
             is LiveMode.Terminal -> "🖥" to "Terminal"
             is LiveMode.Thinking -> "🧠" to "Berpikir"
             is LiveMode.Waiting -> "⏳" to "Status"
+            is LiveMode.Reading -> "📖" to "Membaca"
+            is LiveMode.Planning -> "📝" to "Rencana"
+            is LiveMode.Loading -> "🧠" to "Memuat RAM"
         }
         Text("$icon $label", color = Fg, fontSize = 13.sp, modifier = Modifier
             .clip(RoundedCornerShape(50)).background(Color(0xFF232838)).padding(horizontal = 10.dp, vertical = 3.dp))
@@ -354,10 +362,6 @@ private fun LiveThinking(task: AgentTask, m: LiveMode.Thinking) {
                     Text(bits.joinToString(" · "), color = Dim, fontSize = 11.sp)
                 }
             }
-        }
-        if (m.loading) {
-            LinearProgressIndicator(Modifier.fillMaxWidth(), color = Accent, trackColor = Panel)
-            return@Column
         }
         Box(Modifier.weight(1f).fillMaxWidth().clip(RoundedCornerShape(10.dp)).background(Panel).padding(10.dp)) {
             val lines = remember(m.text) { m.text.trimEnd().split('\n').takeLast(400) }
