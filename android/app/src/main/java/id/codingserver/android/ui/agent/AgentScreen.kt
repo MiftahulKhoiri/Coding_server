@@ -38,7 +38,6 @@ import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Tab
-import androidx.compose.material3.TabRow
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
@@ -273,6 +272,7 @@ private fun TaskDetail(vm: AppViewModel, c: ApiClient, projectId: String, taskId
     var tab by remember(taskId) { mutableIntStateOf(0) }
     var confirmCancel by remember { mutableStateOf(false) }
     var confirmDelete by remember { mutableStateOf(false) }
+    var showLive by remember(taskId) { mutableStateOf(false) }
     var tick by remember(taskId) { mutableIntStateOf(0) }
     val scope = rememberCoroutineScope()
     val ctx = LocalContext.current
@@ -373,6 +373,7 @@ private fun TaskDetail(vm: AppViewModel, c: ApiClient, projectId: String, taskId
                 if (t.status in ACTIVE) {
                     OutlinedButton(enabled = !busy, onClick = { act { apiCall { c.api.agentPause(taskId) }.onFailure { vm.toast(it.message ?: "") } } }) { Text("Jeda") }
                     OutlinedButton(enabled = !busy, onClick = { confirmCancel = true }) { Text("Batalkan") }
+                    Button(onClick = { showLive = true }) { Text("🔴 Live") }
                 }
                 if (t.status == "PAUSED" || (t.status == "WAITING_APPROVAL" && t.pending_proposals == 0))
                     Button(enabled = !busy, onClick = { act { apiCall { c.api.agentResume(taskId) }.onFailure { vm.toast(it.message ?: "") } } }) { Text("Lanjutkan") }
@@ -386,9 +387,13 @@ private fun TaskDetail(vm: AppViewModel, c: ApiClient, projectId: String, taskId
         stickyHeader(key = "tabs") {
             Column(Modifier.fillMaxWidth().background(MaterialTheme.colorScheme.surface)) {
                 HorizontalDivider(Modifier.padding(top = 6.dp))
-                val tabs = listOf("Perubahan (${proposals.size})", "Rencana", "Log", "Laporan")
-                TabRow(selectedTabIndex = tab) {
-                    tabs.forEachIndexed { i, s -> Tab(selected = tab == i, onClick = { tab = i }, text = { Text(s, maxLines = 1) }) }
+                val tabs = listOf("Perubahan (${proposals.size})", "Rencana", "Log", "Laporan", "🔴 Live")
+                // Tab Live langsung membuka layar penuh (editor/terminal langsung); tab lain tetap di daftar ini.
+                androidx.compose.material3.ScrollableTabRow(selectedTabIndex = tab, edgePadding = 0.dp) {
+                    tabs.forEachIndexed { i, s ->
+                        Tab(selected = tab == i, onClick = { if (i == tabs.lastIndex) showLive = true else tab = i },
+                            text = { Text(s, maxLines = 1) })
+                    }
                 }
             }
         }
@@ -441,6 +446,9 @@ private fun TaskDetail(vm: AppViewModel, c: ApiClient, projectId: String, taskId
         }
     }
 
+    task?.let { lt ->
+        if (showLive) AgentLiveScreen(c, lt, events, statusLabel(lt.status).first) { showLive = false }
+    }
     if (confirmCancel) ConfirmDialog("Batalkan task?", "Proses yang sedang berjalan dihentikan. Perubahan yang sudah " +
         "diterapkan tetap ada (bisa dibatalkan per file).", "Batalkan task",
         onConfirm = { act { apiCall { c.api.agentCancel(taskId) }.onFailure { vm.toast(it.message ?: "") } } },

@@ -522,3 +522,49 @@ def test_agent_reviews_its_own_diff_before_finish(client, auth, project, model, 
     prompts = [m["messages"][-1]["content"] for m in SEEN if m.get("messages")]
     review = [p for p in prompts if p.startswith("[cek diff]")]
     assert len(review) == 2 and "hitung.py" in review[0] and "-    return a - b" in review[1], review
+
+
+def test_live_activity_model_and_tool(client, auth, project, model, tmp_path):
+    """Layar Live aplikasi: 'activity' menunjukkan teks model yang sedang ditulis (dengan file target),
+    lalu tool yang sedang/terakhir dijalankan (args, kode, id job, isi file). Hilang setelah task selesai."""
+    SLOW_FROM["n"], SLOW_FROM["s"] = 2, 2.0  # jawaban ke-2 lambat → sempat terlihat saat model menulis
+    SCRIPT.extend([J("write_file", path="hello.py") + "\n```python\nprint('hai')\n```",
+                   J("finish", summary="ok")])
+    tid = client.post("/api/v1/agent/tasks", json={"project_id": project, "description": "tulis hello",
+                                                   "auto_apply": True}, headers=auth).json()["id"]
+    proot = client.app.state.services.projects.project_dir(project)
+    act = None
+    end = time.time() + 15
+    while time.time() < end:
+        act = client.get(f"/api/v1/agent/tasks/{tid}", headers=auth).json().get("activity")
+        if act and act["kind"] == "model" and (proot / "hello.py").exists():  # langkah ke-2: model sedang menjawab
+            break
+        time.sleep(0.05)
+    assert act and act["kind"] == "model" and act["model"] == "coder" and act["phase"] in ("loading", "prompt", "writing")
+    assert "text" in act and "target_path" in act
+    t = wait_status(client, auth, tid, {"COMPLETED", "FAILED"})
+    assert t["status"] == "COMPLETED" and t["activity"] is None
+    # daftar task (tanpa detail) tidak membawa teks penuh model
+    lst = client.get("/api/v1/agent/tasks", params={"project_id": project}, headers=auth).json()["tasks"]
+    assert all("activity" not in x for x in lst)
+
+    agent = client.app.state.services.agent
+    root = tmp_path / "proj"
+    root.mkdir()
+    (root / "a.py").write_text("x = 1\n")
+    (tmp_path / "rahasia.txt").write_text("jangan")
+    assert agent._read_for_live(root, "a.py") == "x = 1\n"
+    assert agent._read_for_live(root, "../rahasia.txt") is None      # tidak boleh keluar folder proyek
+    assert agent._read_for_live(root, "tidak_ada.py") is None
+
+    fake_task = {"_last_job": "job-123"}
+    agent._activity["T1"] = {"id": 7, "kind": "tool", "tool": "run_tests", "args": {}, "done": False, "_task": fake_task}
+    a = agent.activity("T1")
+    assert a["kind"] == "tool" and a["process_id"] == "job-123" and "_task" not in a
+    agent._live["T1"] = {"phase": "writing", "role": "executor", "model": "m", "started": time.time(), "text": "abc",
+                         "_parts": ["```json\n{}\n```\n```python\n", "print(1)\n"], "_target_path": "b.py", "_act_id": 9}
+    a = agent.activity("T1")
+    assert a["kind"] == "model" and a["text"].endswith("print(1)\n") and a["target_path"] == "b.py"
+    pub_live = agent.public(agent._row(tid))["live"]  # task selesai → None; pastikan _parts tidak bocor di tempat lain
+    assert pub_live is None
+    agent._live.pop("T1"); agent._activity.pop("T1")

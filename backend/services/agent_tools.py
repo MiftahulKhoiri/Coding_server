@@ -215,6 +215,7 @@ async def _check_file(ctx: ToolContext, rel: str) -> tuple[bool, str] | None:
     try:
         job = await svc.execution.submit(user=ctx.user, project_id=ctx.project_id, project_dir=ctx.root,
                                          file_rel=rel, action="build")
+        ctx.task["_last_job"] = job.id
         await svc.execution.wait(job, timeout=svc.settings.build_timeout + 30)
     except (AppError, asyncio.TimeoutError) as e:  # antrean penuh / engine tidak ada: jangan gagalkan langkah
         return None if isinstance(e, asyncio.TimeoutError) else (True, f"(cek dilewati: {e.message})")

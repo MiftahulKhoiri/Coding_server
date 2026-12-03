@@ -43,6 +43,9 @@ ESC_STEPS = 3             # langkah yang dikerjakan model eskalasi sebelum kemba
 MAX_REVIEWS = 2           # peninjauan sebelum finish (mencegah loop tinjau tanpa akhir)
 MAX_DIFF_REVIEWS = 2      # tinjau-diff-sendiri sebelum finish (diulang bila ada perubahan baru setelahnya)
 DIFF_REVIEW_CHARS = 12_000
+ACT_TEXT = 40_000          # karakter maks. teks model/kode/output yang dikirim ke layar Live aplikasi
+ACT_FILE = 120_000         # ukuran maks. isi file yang ditampilkan di editor Live
+FILE_TOOLS = {"write_file", "edit_file", "read_file"}
 ROLE_LABEL = {"planner": "Perencana", "executor": "Pelaksana", "reviewer": "Peninjau", "online": "Online"}
 ESC_LEVEL = {"planner": 1, "online": 2}
 
@@ -263,6 +266,9 @@ class AgentService:
         self._pause_now: set[str] = set()  # jeda segera: panggilan model yang sedang berjalan dihentikan
         # Proses model yang sedang berjalan per task (di memori, tidak disimpan): tahap, token, teks terakhir.
         self._live: dict[str, dict] = {}
+        # Aktivitas terakhir per task untuk layar "Live" aplikasi (tool yang sedang/terakhir dijalankan, di memori).
+        self._activity: dict[str, dict] = {}
+        self._act_seq = 0
         # Pemantau WebSocket per task: dibangunkan setiap ada event/perubahan status (tanpa polling klien).
         self._watchers: dict[str, set[asyncio.Event]] = {}
 
@@ -341,12 +347,61 @@ class AgentService:
         pend = self.db.one("SELECT COUNT(*) AS n FROM ai_proposals WHERE task_id=? AND status='pending'", (row["id"],))
         out["pending_proposals"] = pend["n"] if pend else 0
         live = self._live.get(row["id"])
-        out["live"] = (dict(live, elapsed=round(time.time() - live["started"], 1))
+        out["live"] = ({k: v for k, v in live.items() if not k.startswith("_")} | {
+                           "elapsed": round(time.time() - live["started"], 1)}
                        if live and row.get("status") not in TERMINAL else None)
         if detail:
             out["plan"] = json.loads(row.get("plan") or "[]")
             out["report"] = json.loads(row["report"]) if row.get("report") else None
+            out["activity"] = self.activity(row["id"]) if row.get("status") not in TERMINAL else None
         return out
+
+    def activity(self, task_id: str) -> dict | None:
+        """Apa yang sedang dikerjakan agen SAAT INI, untuk layar Live (editor/terminal) di aplikasi.
+
+        kind="model": model sedang menjawab (text = jawaban sejauh ini, reasoning = isi pikiran terakhir,
+        target_path = file yang isinya sedang ditulis). kind="tool": tool sedang/terakhir dijalankan
+        (args, code = blok kode dari model, process_id = job eksekusi untuk stream terminal, output, file = isi file)."""
+        live = self._live.get(task_id)
+        if live:
+            parts = live.get("_parts") or []
+            text = "".join(parts)
+            return {"id": live.get("_act_id", 0), "kind": "model", "phase": live.get("phase"), "role": live.get("role"),
+                    "model": live.get("model"), "started": live.get("started"), "tokens": live.get("tokens"),
+                    "tps": live.get("tps"), "text": text[-ACT_TEXT:], "text_chars": len(text),
+                    "reasoning": live.get("text", "") if live.get("phase") == "thinking" else "",
+                    "target_path": live.get("_target_path")}
+        act = self._activity.get(task_id)
+        if not act:
+            return None
+        out = {k: v for k, v in act.items() if not k.startswith("_")}
+        if out.get("process_id") is None and act.get("_task") is not None:
+            out["process_id"] = act["_task"].get("_last_job")
+        return out
+
+    def _next_act_id(self) -> int:
+        self._act_seq += 1
+        return self._act_seq
+
+    @staticmethod
+    def _clip_args(args) -> dict:
+        if not isinstance(args, dict):
+            return {"value": str(args)[:2000]}
+        return {k: (v[:4000] if isinstance(v, str) else v) for k, v in args.items()}
+
+    @staticmethod
+    def _read_for_live(root: Path, rel) -> str | None:
+        """Isi file proyek untuk editor Live (hanya di dalam folder proyek, ukuran dibatasi)."""
+        if not isinstance(rel, str) or not rel:
+            return None
+        try:
+            base = root.resolve()
+            p = (base / rel).resolve()
+            if base not in p.parents or not p.is_file() or p.stat().st_size > ACT_FILE:
+                return None
+            return p.read_text(encoding="utf-8", errors="replace")
+        except OSError:
+            return None
 
     # ---------- API ----------
     def tools_for(self, user: dict) -> list[dict]:
@@ -691,12 +746,13 @@ class AgentService:
         return False
 
     async def _ask_model(self, task_id: str, messages: list[dict], target: tuple[str, str],
-                         role: str = "executor") -> tuple[str, str, dict]:
+                         role: str = "executor", target_path: str | None = None) -> tuple[str, str, dict]:
         ai = self.svc.ai
         cid, model = target
         live = {"phase": "loading", "role": role, "model": model, "started": time.time(), "tokens": 0,
                 "reasoning_tokens": 0, "first_token_s": None, "tps": None, "text": "",
-                "approx_prompt_tokens": sum(len(str(m.get("content") or "")) for m in messages) // 4}
+                "approx_prompt_tokens": sum(len(str(m.get("content") or "")) for m in messages) // 4,
+                "_act_id": self._next_act_id(), "_target_path": target_path}
         self._live[task_id] = live
         try:
             return await self._ask_model_live(task_id, messages, target, role, live)
@@ -712,6 +768,7 @@ class AgentService:
                                                                                  last_activity=_now()))
         conf = ai.settings()
         parts: list[str] = []
+        live["_parts"] = parts  # jawaban penuh sejauh ini (untuk editor Live)
         thinking = {"tokens": 0}
         started = time.time()
         messages = self._with_role_prompt(messages, role)
@@ -797,7 +854,7 @@ class AgentService:
         messages.append({"role": "user", "content": ask})
         self._update(task_id, current_op=f"Meminta isi {path} dari model", last_activity=_now())
         try:
-            text, model, stats = await self._ask_model(task_id, self._compact(messages), target, role)
+            text, model, stats = await self._ask_model(task_id, self._compact(messages), target, role, target_path=path)
         except (AppError, asyncio.TimeoutError):
             messages.pop()
             return None
@@ -818,27 +875,34 @@ class AgentService:
     async def _run(self, task_id: str, user: dict) -> None:
         async with self._sem:
             try:
-                await asyncio.wait_for(self._loop(task_id, user), self.s.agent_task_timeout)
-            except asyncio.TimeoutError:
-                self._fail(task_id, f"Melebihi batas waktu task ({self.s.agent_task_timeout} detik)")
-            except asyncio.CancelledError:
-                if task_id in self._pause_now:  # jeda segera (bukan batal)
-                    self._pause_now.discard(task_id)
-                    self._pause.discard(task_id)
-                    self._live.pop(task_id, None)
-                    self._set_stage(task_id, "PAUSED", "Dijeda pengguna — langkah yang belum selesai diulang saat dilanjutkan")
-                    return
-                row = self.db.one("SELECT status FROM agent_tasks WHERE id=?", (task_id,))
-                if row and row["status"] not in TERMINAL:
-                    self._update(task_id, status="CANCELLED", current_op="Dibatalkan", finished_at=_now())
-                    self._event(task_id, "status", {"status": "CANCELLED", "message": "Dibatalkan"})
-                raise
-            except AppError as e:
-                log.warning("Task agen %s gagal: %s", task_id, e.message)
-                self._fail(task_id, e.message)
-            except Exception as e:  # jangan biarkan task menggantung tanpa status
-                log.exception("Task agen %s error", task_id)
-                self._fail(task_id, f"Kesalahan internal: {e}")
+                await self._run_inner(task_id, user)
+            finally:
+                self._activity.pop(task_id, None)
+
+    async def _run_inner(self, task_id: str, user: dict) -> None:
+        """Isi _run: jalankan loop dengan batas waktu dan ubah semua error menjadi status task."""
+        try:
+            await asyncio.wait_for(self._loop(task_id, user), self.s.agent_task_timeout)
+        except asyncio.TimeoutError:
+            self._fail(task_id, f"Melebihi batas waktu task ({self.s.agent_task_timeout} detik)")
+        except asyncio.CancelledError:
+            if task_id in self._pause_now:  # jeda segera (bukan batal)
+                self._pause_now.discard(task_id)
+                self._pause.discard(task_id)
+                self._live.pop(task_id, None)
+                self._set_stage(task_id, "PAUSED", "Dijeda pengguna — langkah yang belum selesai diulang saat dilanjutkan")
+                return
+            row = self.db.one("SELECT status FROM agent_tasks WHERE id=?", (task_id,))
+            if row and row["status"] not in TERMINAL:
+                self._update(task_id, status="CANCELLED", current_op="Dibatalkan", finished_at=_now())
+                self._event(task_id, "status", {"status": "CANCELLED", "message": "Dibatalkan"})
+            raise
+        except AppError as e:
+            log.warning("Task agen %s gagal: %s", task_id, e.message)
+            self._fail(task_id, e.message)
+        except Exception as e:  # jangan biarkan task menggantung tanpa status
+            log.exception("Task agen %s error", task_id)
+            self._fail(task_id, f"Kesalahan internal: {e}")
 
     def _fail(self, task_id: str, msg: str) -> None:
         self._update(task_id, status="FAILED", error=msg[:2000], current_op="", finished_at=_now())
@@ -988,10 +1052,22 @@ class AgentService:
             ctx = ToolContext(svc=svc, user=user, task=task, root=root, ai_perms=ai_perms,
                               code_block=pending_call.get("code"))
             runs_before = len(task["_runs"])
+            task["_last_job"] = None
+            targs = pending_call["args"] if isinstance(pending_call["args"], dict) else {}
+            act = {"id": self._next_act_id(), "kind": "tool", "tool": name,
+                   "args": self._clip_args(pending_call["args"]), "path": targs.get("path"),
+                   "code": (pending_call.get("code") or "")[:ACT_TEXT], "thought": pending_call.get("thought", ""),
+                   "started": _now(), "done": False, "ok": None, "output": "", "file": None, "_task": task}
+            if name == "read_file":
+                act["file"] = self._read_for_live(root, targs.get("path"))
+            self._activity[task_id] = act
+            self._notify(task_id)
             try:
                 obs = await agent_tools.call(ctx, name, pending_call["args"])
                 ok = True
             except NeedsApproval:
+                act.update(done=True, ok=True, output="Menunggu persetujuan perubahan sebelum menjalankan kode",
+                           finished=_now(), process_id=task.get("_last_job"))
                 self._save_checkpoint(task_id, messages, extra(pending_call))
                 self._set_stage(task_id, "WAITING_APPROVAL",
                                 "Menunggu persetujuan proposal sebelum menjalankan/menguji kode")
@@ -999,6 +1075,10 @@ class AgentService:
                 return
             except ToolError as e:
                 obs, ok = f"ERROR: {e}", False
+            act.update(done=True, ok=ok, output=obs[-ACT_TEXT:], finished=_now(), process_id=task.get("_last_job"))
+            if name in FILE_TOOLS:
+                act["file"] = self._read_for_live(root, targs.get("path")) or act.get("file")
+            self._notify(task_id)
             pending_call = None
             sig = f"{name}|{obs[:200]}" if not ok else None
             same_err["n"] = (same_err["n"] + 1 if sig == same_err["sig"] else 1) if sig else 0

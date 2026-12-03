@@ -536,6 +536,22 @@ import kotlinx.serialization.json.JsonElement
     val pending_proposals: Int = 0, val plan: List<AgentPlanStep> = emptyList(), val report: AgentReport? = null,
     /** Proses model yang sedang berjalan (tahap, token, teks langsung); null bila model tidak sedang bekerja. */
     val live: BenchLive? = null,
+    /** Apa yang sedang dikerjakan agen saat ini (untuk layar Live: editor/terminal); hanya di detail task. */
+    val activity: AgentActivity? = null,
+)
+
+/**
+ * Aktivitas agen saat ini. kind="model": model sedang menjawab (text = jawaban sejauh ini, reasoning = isi
+ * pikiran, target_path = file yang isinya sedang ditulis). kind="tool": tool sedang/terakhir jalan (args, code,
+ * process_id = job eksekusi untuk stream terminal, output = hasil, file = isi file setelah ditulis/dibaca).
+ */
+@Serializable data class AgentActivity(
+    val id: Int = 0, val kind: String = "", val phase: String? = null, val role: String? = null, val model: String? = null,
+    val started: Double? = null, val tokens: Int? = null, val tps: Double? = null, val text: String = "",
+    val text_chars: Int = 0, val reasoning: String = "", val target_path: String? = null,
+    val tool: String? = null, val args: kotlinx.serialization.json.JsonElement? = null, val path: String? = null,
+    val code: String = "", val thought: String = "", val done: Boolean = false, val ok: Boolean? = null,
+    val output: String = "", val file: String? = null, val process_id: String? = null, val finished: Double? = null,
 )
 @Serializable data class AgentTaskList(val tasks: List<AgentTask> = emptyList())
 @Serializable data class AgentTaskCreate(

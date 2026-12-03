@@ -1,0 +1,464 @@
+package id.codingserver.android.ui.agent
+
+import androidx.compose.animation.AnimatedContent
+import androidx.compose.animation.core.RepeatMode
+import androidx.compose.animation.core.animateFloat
+import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.infiniteRepeatable
+import androidx.compose.animation.core.rememberInfiniteTransition
+import androidx.compose.animation.core.tween
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.slideInHorizontally
+import androidx.compose.animation.slideOutHorizontally
+import androidx.compose.animation.togetherWith
+import androidx.compose.foundation.background
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.statusBarsPadding
+import androidx.compose.foundation.layout.navigationBarsPadding
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.widthIn
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.LazyListState
+import androidx.compose.foundation.lazy.itemsIndexed
+import androidx.compose.foundation.lazy.rememberLazyListState
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.Close
+import androidx.compose.material.icons.filled.KeyboardDoubleArrowDown
+import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
+import androidx.compose.material3.LinearProgressIndicator
+import androidx.compose.material3.SmallFloatingActionButton
+import androidx.compose.material3.Text
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
+import androidx.compose.runtime.snapshotFlow
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.alpha
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.text.AnnotatedString
+import androidx.compose.ui.text.SpanStyle
+import androidx.compose.ui.text.TextStyle
+import androidx.compose.ui.text.buildAnnotatedString
+import androidx.compose.ui.text.font.FontFamily
+import androidx.compose.ui.text.font.FontStyle
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
+import androidx.compose.ui.window.Dialog
+import androidx.compose.ui.window.DialogProperties
+import id.codingserver.android.data.api.AgentEvent
+import id.codingserver.android.data.api.AgentTask
+import id.codingserver.android.data.api.ApiClient
+import id.codingserver.android.data.api.JobEvent
+import id.codingserver.android.data.api.JobStream
+import kotlinx.serialization.json.JsonPrimitive
+import kotlinx.serialization.json.contentOrNull
+
+// Palet gelap ala IDE (tetap gelap walau tema aplikasi terang: layar ini meniru editor & terminal).
+private val Bg = Color(0xFF0F1117)
+private val Panel = Color(0xFF161A22)
+private val Gutter = Color(0xFF4B5263)
+private val Fg = Color(0xFFD4D4D4)
+private val Dim = Color(0xFF8B93A7)
+private val Accent = Color(0xFF7AA2F7)
+private val LiveRed = Color(0xFFFF5370)
+private val TermGreen = Color(0xFF9ECE6A)
+private val TermErr = Color(0xFFF7768E)
+private val CodeStyle = TextStyle(fontFamily = FontFamily.Monospace, fontSize = 12.5.sp, lineHeight = 17.sp, color = Fg)
+
+/**
+ * Layar penuh "Live": menampilkan langsung apa yang sedang dikerjakan agen —
+ * editor kode saat menulis file, terminal saat menjalankan/menguji, isi pikiran saat merencanakan.
+ * Berpindah otomatis mengikuti aktivitas agen.
+ */
+@Composable
+fun AgentLiveScreen(c: ApiClient, task: AgentTask, events: List<AgentEvent>, statusText: String, onClose: () -> Unit) {
+    Dialog(onDismissRequest = onClose,
+           properties = DialogProperties(usePlatformDefaultWidth = false, decorFitsSystemWindows = false)) {
+        val mode = liveMode(task.activity, statusText, task.current_op)
+        Column(Modifier.fillMaxSize().background(Bg).statusBarsPadding().navigationBarsPadding()) {
+            LiveTopBar(task, mode, onClose)
+            Box(Modifier.weight(1f).fillMaxWidth()) {
+                AnimatedContent(
+                    targetState = mode, contentKey = { it.key }, label = "liveMode",
+                    transitionSpec = {
+                        (slideInHorizontally(tween(320)) { it / 5 } + fadeIn(tween(320))) togetherWith
+                            (slideOutHorizontally(tween(220)) { -it / 5 } + fadeOut(tween(220)))
+                    },
+                ) { m ->
+                    when (m) {
+                        is LiveMode.Editor -> LiveEditor(m)
+                        is LiveMode.Terminal -> LiveTerminal(c, m)
+                        is LiveMode.Thinking -> LiveThinking(task, m)
+                        is LiveMode.Waiting -> LiveWaiting(task, m)
+                    }
+                }
+            }
+            LiveBottomBar(task, events)
+        }
+    }
+}
+
+@Composable
+private fun Blink(content: @Composable (Float) -> Unit) {
+    val tr = rememberInfiniteTransition(label = "blink")
+    val a by tr.animateFloat(0.25f, 1f, infiniteRepeatable(tween(650), RepeatMode.Reverse), label = "a")
+    content(a)
+}
+
+@Composable
+private fun LiveTopBar(task: AgentTask, mode: LiveMode, onClose: () -> Unit) {
+    Row(Modifier.fillMaxWidth().background(Panel).padding(start = 12.dp, end = 4.dp, top = 6.dp, bottom = 6.dp),
+        verticalAlignment = Alignment.CenterVertically) {
+        val running = task.status !in setOf("COMPLETED", "FAILED", "CANCELLED", "PAUSED")
+        Blink { a ->
+            Box(Modifier.size(10.dp).alpha(if (running) a else 0.4f).clip(CircleShape)
+                .background(if (running) LiveRed else Dim))
+        }
+        Spacer(Modifier.width(6.dp))
+        Text(if (running) "LIVE" else "OFF", color = if (running) LiveRed else Dim, fontWeight = FontWeight.Bold,
+             fontSize = 13.sp, letterSpacing = 1.5.sp)
+        Spacer(Modifier.width(10.dp))
+        val (icon, label) = when (mode) {
+            is LiveMode.Editor -> (if (mode.readOnly) "📖" else "✍️") to "Editor"
+            is LiveMode.Terminal -> "🖥" to "Terminal"
+            is LiveMode.Thinking -> "🧠" to "Berpikir"
+            is LiveMode.Waiting -> "⏳" to "Status"
+        }
+        Text("$icon $label", color = Fg, fontSize = 13.sp, modifier = Modifier
+            .clip(RoundedCornerShape(50)).background(Color(0xFF232838)).padding(horizontal = 10.dp, vertical = 3.dp))
+        Spacer(Modifier.width(8.dp))
+        Text(task.title, color = Dim, fontSize = 12.sp, maxLines = 1, overflow = TextOverflow.Ellipsis,
+             modifier = Modifier.weight(1f))
+        IconButton(onClick = onClose) { Icon(Icons.Default.Close, "Tutup", tint = Fg) }
+    }
+    val prog by animateFloatAsState(task.progress.toFloat().coerceIn(0f, 1f), tween(800), label = "prog")
+    LinearProgressIndicator(progress = { prog }, modifier = Modifier.fillMaxWidth().height(2.dp), color = Accent,
+                            trackColor = Panel)
+}
+
+@Composable
+private fun LiveBottomBar(task: AgentTask, events: List<AgentEvent>) {
+    // Jejak singkat 4 aksi terakhir: memberi rasa "alur kerja" agen.
+    val trail = events.asReversed().asSequence().filter { it.kind == "tool_call" }.take(4).toList().asReversed()
+        .map { (it.data["tool"] as? JsonPrimitive)?.contentOrNull.orEmpty() }
+    Column(Modifier.fillMaxWidth().background(Panel).padding(horizontal = 12.dp, vertical = 6.dp)) {
+        if (trail.isNotEmpty()) Text(trail.joinToString("  ›  ") { toolEmoji(it) + " " + it }, color = Dim,
+                                     fontSize = 11.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            Text(task.current_op.ifBlank { "—" }, color = Fg, fontSize = 12.sp, maxLines = 1,
+                 overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f))
+            Text("  langkah ${task.steps_used}/${task.max_steps}", color = Dim, fontSize = 11.sp)
+        }
+    }
+}
+
+private fun toolEmoji(tool: String): String = when (tool) {
+    "write_file", "edit_file" -> "✍️"
+    "read_file" -> "📖"
+    "run_file" -> "▶️"
+    "build_file" -> "🔨"
+    "run_tests" -> "🧪"
+    "install_deps" -> "📦"
+    "list_dir", "search", "project_info" -> "🔎"
+    "update_plan" -> "🗺"
+    "finish" -> "🏁"
+    else -> "🔧"
+}
+
+// ------------------------------------------------------------------ editor
+
+@Composable
+private fun LiveEditor(m: LiveMode.Editor) {
+    val lang = languageOf(m.path)
+    val lines = remember(m.code) { m.code.trimEnd('\n').split('\n') }
+    Column(Modifier.fillMaxSize()) {
+        // "Tab" file seperti di editor
+        Row(Modifier.fillMaxWidth().background(Panel), verticalAlignment = Alignment.CenterVertically) {
+            Row(Modifier.background(Bg).padding(horizontal = 12.dp, vertical = 7.dp), verticalAlignment = Alignment.CenterVertically) {
+                Text(m.path.substringAfterLast('/'), color = Fg, fontSize = 13.sp, fontWeight = FontWeight.Medium)
+                if (m.writing) {
+                    Spacer(Modifier.width(6.dp))
+                    Blink { a -> Box(Modifier.size(7.dp).alpha(a).clip(CircleShape).background(Accent)) }
+                }
+            }
+            Text(m.path.substringBeforeLast('/', "").let { if (it.isBlank()) "" else "$it/" }, color = Dim,
+                 fontSize = 11.sp, maxLines = 1, overflow = TextOverflow.Ellipsis,
+                 modifier = Modifier.weight(1f).padding(horizontal = 8.dp))
+            val statusColor = when (m.ok) { true -> TermGreen; false -> TermErr; else -> Accent }
+            Text(m.status, color = statusColor, fontSize = 11.sp, modifier = Modifier.padding(end = 10.dp))
+        }
+        Box(Modifier.weight(1f)) {
+            val state = rememberLazyListState()
+            val follow = rememberFollow(state, lines.size, m.code.length)
+            if (m.code.isEmpty()) {
+                Text(if (m.writing) "Menunggu baris pertama…" else "(file kosong)", color = Dim, style = CodeStyle,
+                     modifier = Modifier.padding(16.dp))
+            }
+            LazyColumn(state = state, modifier = Modifier.fillMaxSize().padding(vertical = 4.dp)) {
+                itemsIndexed(lines) { i, line ->
+                    val last = i == lines.lastIndex
+                    Row {
+                        Text("${i + 1}", style = CodeStyle.copy(color = Gutter), maxLines = 1,
+                             modifier = Modifier.widthIn(min = 40.dp).padding(end = 10.dp, start = 6.dp))
+                        val hl = remember(line, lang) { highlight(line, lang) }
+                        if (last && m.writing) Blink { a ->
+                            Text(buildAnnotatedString {
+                                append(hl)
+                                pushStyle(SpanStyle(color = Accent.copy(alpha = a))); append("▌"); pop()
+                            }, style = CodeStyle)
+                        } else Text(hl, style = CodeStyle)
+                    }
+                }
+            }
+            FollowButton(follow, lines.size, state)
+        }
+    }
+}
+
+/** Ikuti baris terbaru selama ditulis; berhenti bila pengguna menggulir ke atas, lanjut saat kembali ke bawah. */
+@Composable
+private fun rememberFollow(state: LazyListState, count: Int, version: Int): androidx.compose.runtime.MutableState<Boolean> {
+    val follow = remember { mutableStateOf(true) }
+    LaunchedEffect(state) {
+        snapshotFlow { state.isScrollInProgress to state.canScrollForward }.collect { (scrolling, canFwd) ->
+            if (scrolling && canFwd) follow.value = false
+            if (!canFwd) follow.value = true
+        }
+    }
+    LaunchedEffect(count, version, follow.value) {
+        if (follow.value && count > 0) state.scrollToItem(count - 1)
+    }
+    return follow
+}
+
+@Composable
+private fun FollowButton(follow: androidx.compose.runtime.MutableState<Boolean>, count: Int, state: LazyListState) {
+    if (follow.value || count == 0) return
+    Box(Modifier.fillMaxSize().padding(14.dp), contentAlignment = Alignment.BottomEnd) {
+        SmallFloatingActionButton(onClick = { follow.value = true }, containerColor = Accent) {
+            Icon(Icons.Default.KeyboardDoubleArrowDown, "Ikuti baris terbaru", tint = Bg)
+        }
+    }
+}
+
+// ------------------------------------------------------------------ terminal
+
+@Composable
+private fun LiveTerminal(c: ApiClient, m: LiveMode.Terminal) {
+    var streamed by remember(m.processId) { mutableStateOf("") }
+    var version by remember(m.processId) { mutableIntStateOf(0) }
+    var exit by remember(m.processId) { mutableStateOf<String?>(null) }
+    LaunchedEffect(m.processId) {
+        val pid = m.processId ?: return@LaunchedEffect
+        val sb = StringBuilder()
+        runCatching {
+            c.ensureFreshToken()
+            JobStream(c).events(pid).collect { ev ->
+                when (ev) {
+                    is JobEvent.Output -> {
+                        val txt = stripAnsi(ev.text)
+                        sb.append(if (ev.stream == "stderr") txt.lines().joinToString("\n") { if (it.isEmpty()) it else "\u0001$it" } else txt)
+                        if (sb.length > 80_000) sb.delete(0, sb.length - 60_000)
+                        streamed = sb.toString(); version++
+                    }
+                    is JobEvent.Phase -> { sb.append("\u0002▸ ${ev.phase}\n"); streamed = sb.toString(); version++ }
+                    is JobEvent.End -> exit = "${ev.job.status} · exit ${ev.job.exit_code ?: "-"}"
+                    else -> {}
+                }
+            }
+        }
+    }
+    // Tool tanpa proses (ls/grep/git…) atau stream gagal: pakai output hasil tool.
+    val text = streamed.ifEmpty { if (m.running) "" else m.output }
+    val lines = remember(text) { if (text.isEmpty()) emptyList() else text.trimEnd('\n').split('\n') }
+    Column(Modifier.fillMaxSize().background(Color(0xFF0A0C10))) {
+        Row(Modifier.fillMaxWidth().background(Panel).padding(horizontal = 12.dp, vertical = 7.dp),
+            verticalAlignment = Alignment.CenterVertically) {
+            listOf(Color(0xFFFF5F56), Color(0xFFFFBD2E), Color(0xFF27C93F)).forEach {
+                Box(Modifier.padding(end = 5.dp).size(9.dp).clip(CircleShape).background(it))
+            }
+            Text("  sandbox — agent", color = Dim, fontSize = 12.sp, modifier = Modifier.weight(1f))
+            val st = exit ?: when (m.ok) { null -> if (m.running) "berjalan…" else ""; true -> "selesai ✓"; false -> "gagal ✗" }
+            val e = exit
+            val col = when {
+                e != null -> if (e.contains("exit 0") && e.startsWith("COMPLETED")) TermGreen else TermErr
+                m.ok == true -> TermGreen
+                m.ok == false -> TermErr
+                else -> Accent
+            }
+            Text(st, color = col, fontSize = 11.sp)
+        }
+        Box(Modifier.weight(1f)) {
+            val state = rememberLazyListState()
+            val follow = rememberFollow(state, lines.size + 2, version + text.length)
+            LazyColumn(state = state, modifier = Modifier.fillMaxSize().padding(horizontal = 10.dp, vertical = 6.dp)) {
+                item {
+                    Text(buildAnnotatedString {
+                        pushStyle(SpanStyle(color = TermGreen, fontWeight = FontWeight.Bold)); append("agent@pi"); pop()
+                        pushStyle(SpanStyle(color = Dim)); append(":~/proyek$ "); pop()
+                        append(m.command)
+                    }, style = CodeStyle)
+                }
+                itemsIndexed(lines) { _, l ->
+                    when {
+                        l.startsWith("\u0001") -> Text(l.drop(1), style = CodeStyle.copy(color = TermErr))
+                        l.startsWith("\u0002") -> Text(l.drop(1), style = CodeStyle.copy(color = Accent))
+                        else -> Text(l, style = CodeStyle)
+                    }
+                }
+                item {
+                    if (m.running) Blink { a -> Text("▌", style = CodeStyle.copy(color = TermGreen.copy(alpha = a))) }
+                    else if (lines.isEmpty()) Text("(tanpa output)", style = CodeStyle.copy(color = Dim))
+                }
+            }
+            FollowButton(follow, lines.size + 2, state)
+        }
+    }
+}
+
+// ------------------------------------------------------------------ berpikir / menunggu
+
+@Composable
+private fun LiveThinking(task: AgentTask, m: LiveMode.Thinking) {
+    Column(Modifier.fillMaxSize().padding(16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            AgentAnimation(AgentPhase.THINKING, 56.dp)
+            Spacer(Modifier.width(12.dp))
+            Column(Modifier.weight(1f)) {
+                Text(m.note, color = Fg, fontSize = 16.sp, fontWeight = FontWeight.SemiBold)
+                if (m.who.isNotBlank()) Text("🤖 ${m.who}", color = Dim, fontSize = 12.sp)
+                task.live?.let { l ->
+                    val bits = listOfNotNull("${l.elapsed.toInt()} dtk", l.tps?.let { "$it tok/dtk" },
+                                             (l.tokens + l.reasoning_tokens).takeIf { it > 0 }?.let { "$it token" })
+                    Text(bits.joinToString(" · "), color = Dim, fontSize = 11.sp)
+                }
+            }
+        }
+        if (m.loading) {
+            LinearProgressIndicator(Modifier.fillMaxWidth(), color = Accent, trackColor = Panel)
+            return@Column
+        }
+        Box(Modifier.weight(1f).fillMaxWidth().clip(RoundedCornerShape(10.dp)).background(Panel).padding(10.dp)) {
+            val lines = remember(m.text) { m.text.trimEnd().split('\n').takeLast(400) }
+            val state = rememberLazyListState()
+            val follow = rememberFollow(state, lines.size, m.text.length)
+            LazyColumn(state = state, modifier = Modifier.fillMaxSize()) {
+                itemsIndexed(lines) { i, l ->
+                    if (i == lines.lastIndex) Blink { a ->
+                        Text(buildAnnotatedString {
+                            append(l); pushStyle(SpanStyle(color = Accent.copy(alpha = a))); append("▌"); pop()
+                        }, style = CodeStyle.copy(color = Color(0xFFB8C0D6), fontStyle = FontStyle.Italic))
+                    } else Text(l, style = CodeStyle.copy(color = Color(0xFFB8C0D6), fontStyle = FontStyle.Italic))
+                }
+            }
+            FollowButton(follow, lines.size, state)
+        }
+    }
+}
+
+@Composable
+private fun LiveWaiting(task: AgentTask, m: LiveMode.Waiting) {
+    Column(Modifier.fillMaxSize().padding(24.dp), verticalArrangement = Arrangement.Center,
+           horizontalAlignment = Alignment.CenterHorizontally) {
+        AgentAnimation(agentPhase(task.status), 96.dp)
+        Spacer(Modifier.height(16.dp))
+        Text(m.title, color = Fg, fontSize = 18.sp, fontWeight = FontWeight.SemiBold)
+        if (m.detail.isNotBlank()) Text(m.detail, color = Dim, fontSize = 13.sp, modifier = Modifier.padding(top = 6.dp))
+        Text("Layar ini otomatis berpindah ke editor saat agen menulis kode, dan ke terminal saat menjalankan/menguji.",
+             color = Dim, fontSize = 11.sp, modifier = Modifier.padding(top = 18.dp))
+    }
+}
+
+// ------------------------------------------------------------------ pewarnaan sintaks sederhana
+
+private val KW = mapOf(
+    "python" to "def class return if elif else for while in not and or import from as with try except finally raise pass break continue lambda yield None True False self async await global",
+    "kotlin" to "fun val var class object interface return if else when for while in is as import package private public internal override data sealed enum null true false suspend try catch finally throw this",
+    "java" to "class public private protected static final void return if else for while new import package try catch finally throw throws this null true false int long double boolean String",
+    "javascript" to "function const let var return if else for while new import export from class this null undefined true false async await try catch throw of in typeof",
+    "typescript" to "function const let var return if else for while new import export from class this null undefined true false async await try catch throw interface type implements of in",
+    "c" to "int char void return if else for while struct typedef static const unsigned long short double float include define sizeof switch case break NULL",
+    "cpp" to "int char void return if else for while struct class public private protected static const auto namespace using std template typename new delete include define nullptr true false switch case break",
+    "go" to "func package import return if else for range var const type struct interface map chan go defer nil true false switch case break",
+    "rust" to "fn let mut pub struct enum impl trait use mod return if else for while loop match in self Self true false None Some Ok Err",
+    "shell" to "if then else fi for do done while case esac function return echo export local in",
+    "php" to "function return if else foreach for while echo class public private new use namespace null true false",
+    "ruby" to "def end class module return if elsif else unless while do yield nil true false require self",
+    "lua" to "function local return if then else elseif end for while do in nil true false and or not",
+    "dart" to "void class return if else for while var final const import new this null true false async await",
+    "zig" to "fn pub const var return if else for while struct try comptime defer null true false",
+    "perl" to "sub my our use return if elsif else foreach for while print",
+    "sql" to "select from where insert into update delete create table values and or not null join on group by order",
+).mapValues { it.value.split(' ').toHashSet() }
+
+private val KwColor = Color(0xFFBB9AF7)
+private val StrColor = Color(0xFF9ECE6A)
+private val NumColor = Color(0xFFFF9E64)
+private val ComColor = Color(0xFF565F89)
+private val FnColor = Color(0xFF7AA2F7)
+private val TOKEN = Regex("\"(?:[^\"\\\\]|\\\\.)*\"?|'(?:[^'\\\\]|\\\\.)*'?|\\b\\d+(?:\\.\\d+)?\\b|[A-Za-z_][A-Za-z0-9_]*")
+
+fun highlight(line: String, lang: String): AnnotatedString {
+    if (lang == "text" || lang == "markdown") return AnnotatedString(line)
+    val kws = KW[lang].orEmpty()
+    val comment = when (lang) {
+        "python", "shell", "ruby", "perl" -> "#"
+        "lua", "sql" -> "--"
+        "html", "css", "json" -> null
+        "php" -> "//"
+        else -> "//"
+    }
+    // Komentar sederhana: mulai penanda komentar di luar string.
+    var cut = -1
+    if (comment != null) {
+        var inS: Char? = null
+        var i = 0
+        while (i < line.length) {
+            val ch = line[i]
+            if (inS != null) { if (ch == '\\') i++ else if (ch == inS) inS = null }
+            else if (ch == '"' || ch == '\'') inS = ch
+            else if (line.startsWith(comment, i)) { cut = i; break }
+            i++
+        }
+    }
+    val code = if (cut >= 0) line.substring(0, cut) else line
+    return buildAnnotatedString {
+        var pos = 0
+        for (m in TOKEN.findAll(code)) {
+            append(code.substring(pos, m.range.first))
+            val t = m.value
+            val color = when {
+                t.startsWith("\"") || t.startsWith("'") -> StrColor
+                t[0].isDigit() -> NumColor
+                t in kws || t.lowercase() in kws && lang == "sql" -> KwColor
+                code.getOrNull(m.range.last + 1) == '(' -> FnColor
+                else -> null
+            }
+            if (color != null) { pushStyle(SpanStyle(color = color)); append(t); pop() } else append(t)
+            pos = m.range.last + 1
+        }
+        append(code.substring(pos))
+        if (cut >= 0) { pushStyle(SpanStyle(color = ComColor, fontStyle = FontStyle.Italic)); append(line.substring(cut)); pop() }
+    }
+}
