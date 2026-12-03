@@ -587,6 +587,8 @@ class ModelBench:
         res = {"id": case.id, "title": case.title, "category": case.category, "format_ok": False, "score": 0.0,
                "note": "", "tool": None, "seconds": 0.0, "tokens": 0, "tps": None, "prompt_tokens": None, "output": "",
                "thinking_tokens": 0, "empty": False}
+        from backend.services import ai_providers
+        note_tok = ai_providers.rate_limit_note.set(lambda m: self._log(run_id, m, "wait"))
         try:
             await asyncio.wait_for(collect(), self.s.agent_model_timeout)
         except asyncio.TimeoutError:
@@ -597,6 +599,8 @@ class ModelBench:
             res.update(seconds=round(time.time() - started, 1), note=f"error penyedia: {e.message}")
             self._log(run_id, f"⚠ {res['note']}", "error")
             return res
+        finally:
+            ai_providers.rate_limit_note.reset(note_tok)
         secs = time.time() - started
         text = "".join(parts)
         st = dict(prov.last_stats)

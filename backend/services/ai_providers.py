@@ -9,12 +9,17 @@ Semua penyedia punya antarmuka sama:
 from __future__ import annotations
 
 import asyncio
+import contextvars
 import json
-from typing import AsyncIterator
+import re
+from typing import AsyncIterator, Callable
 
 import httpx
 
 from backend.core.exceptions import AppError
+from backend.core.logging import get_logger
+
+log = get_logger("ai_providers")
 
 KINDS = ("llama_router", "openai", "anthropic", "gemini")
 
@@ -83,6 +88,43 @@ def http_client(timeout: float = 30.0) -> httpx.AsyncClient:
     return httpx.AsyncClient(timeout=httpx.Timeout(timeout, read=300.0), trust_env=False)
 
 
+# ---------- batas pemakaian penyedia online (HTTP 429) ----------
+RATE_RETRIES = 4          # coba ulang maksimal setelah 429 (lalu gagal dengan pesan jelas)
+RATE_MAX_WAIT = 60.0      # detik maksimal per tunggu
+RATE_MIN_WAIT = 1.0       # detik minimal per tunggu
+RATE_PAD = 0.5            # cadangan agar jendela per menit penyedia benar-benar lewat
+# Pemberitahuan status saat menunggu (diatur pemanggil: agent → current_op, Uji Model → log). Per-task (contextvar).
+rate_limit_note: contextvars.ContextVar[Callable[[str], None] | None] = contextvars.ContextVar("rate_limit_note", default=None)
+_RETRY_IN = re.compile(r"(?:try again|retry)\s+in\s+([\d.]+)\s*(ms|s|sec|seconds?)?", re.I)
+_RETRY_DELAY = re.compile(r'"retryDelay"\s*:\s*"([\d.]+)s"')
+_LIMIT_USED = re.compile(r"Limit\s+(\d+),\s*Used\s+(\d+),\s*Requested\s+(\d+)", re.I)
+
+
+class RateLimited(AppError):
+    """Penyedia menjawab 429 (kuota per menit). retry_after: detik yang diminta penyedia (None = tidak disebut);
+    too_large: satu permintaan saja sudah melebihi batas per menit → menunggu tidak akan menolong."""
+
+    def __init__(self, message: str, retry_after: float | None, too_large: bool = False):
+        super().__init__(message, code="ai_rate_limit", status_code=502)
+        self.retry_after = retry_after
+        self.too_large = too_large
+
+
+def _retry_after(resp: httpx.Response, body: str) -> float | None:
+    h = resp.headers.get("retry-after")
+    if h:
+        try:
+            return float(h)
+        except ValueError:
+            pass
+    m = _RETRY_IN.search(body)
+    if m:
+        v = float(m.group(1))
+        return v / 1000 if (m.group(2) or "").lower() == "ms" else v
+    m = _RETRY_DELAY.search(body)
+    return float(m.group(1)) if m else None
+
+
 def _err(resp: httpx.Response, body: str) -> AppError:
     msg = body[:400]
     try:
@@ -91,6 +133,10 @@ def _err(resp: httpx.Response, body: str) -> AppError:
         msg = e.get("message", msg) if isinstance(e, dict) else str(e)
     except Exception:
         pass
+    if resp.status_code == 429:
+        lu = _LIMIT_USED.search(msg)
+        too_large = bool(lu and int(lu.group(3)) > int(lu.group(1)))
+        return RateLimited(f"Penyedia AI menjawab 429: {msg}", _retry_after(resp, body), too_large)
     code = "ai_auth" if resp.status_code in (401, 403) else "ai_error"
     return AppError(f"Penyedia AI menjawab {resp.status_code}: {msg}", code=code, status_code=502)
 
@@ -119,10 +165,44 @@ class Provider:
     async def list_models(self) -> list[dict]:
         raise NotImplementedError
 
-    def stream_chat(self, model: str, messages: list[dict], temperature: float | None,
-                    max_tokens: int | None, extra: dict | None = None) -> AsyncIterator[tuple[str, str]]:
+    async def stream_chat(self, model: str, messages: list[dict], temperature: float | None,
+                          max_tokens: int | None, extra: dict | None = None) -> AsyncIterator[tuple[str, str]]:
         """extra: parameter tambahan dari profil model (top_p, top_k, min_p, presence_penalty, repeat_penalty,
-        chat_template_kwargs). Penyedia memetakan yang ia dukung saja."""
+        chat_template_kwargs). Penyedia memetakan yang ia dukung saja.
+
+        Bila penyedia online menjawab 429 (batas token/permintaan per menit) SEBELUM jawaban mulai mengalir,
+        tunggu sesuai permintaan penyedia lalu coba lagi (maks. RATE_RETRIES kali). llama-server lokal tidak
+        pernah mengirim 429, jadi jalur lokal tidak berubah."""
+        attempt = 0
+        while True:
+            started = False
+            try:
+                async for item in self._stream_once(model, messages, temperature, max_tokens, extra):
+                    started = True
+                    yield item
+                return
+            except RateLimited as e:
+                if started or e.too_large or attempt >= RATE_RETRIES:
+                    if e.too_large:
+                        e.message += (" — satu permintaan sudah melebihi batas per menit penyedia; menunggu tidak "
+                                      "menolong (perkecil konteks atau naikkan tier penyedia).")
+                    raise
+                attempt += 1
+                wait = min(RATE_MAX_WAIT, max(RATE_MIN_WAIT, e.retry_after if e.retry_after is not None else 2.0 ** (attempt + 1)))
+                wait = round(wait + RATE_PAD, 2)
+                log.info("Batas penyedia AI (429) untuk %s: tunggu %.1f dtk lalu coba lagi (%d/%d)",
+                         model, wait, attempt, RATE_RETRIES)
+                note = rate_limit_note.get()
+                if note:
+                    try:
+                        note(f"⏳ Batas pemakaian penyedia AI tercapai — menunggu {wait:.0f} dtk lalu mencoba lagi "
+                             f"({attempt}/{RATE_RETRIES})")
+                    except Exception:
+                        pass
+                await asyncio.sleep(wait)
+
+    def _stream_once(self, model: str, messages: list[dict], temperature: float | None,
+                     max_tokens: int | None, extra: dict | None = None) -> AsyncIterator[tuple[str, str]]:
         raise NotImplementedError
 
     async def load(self, model: str) -> None:
@@ -166,7 +246,7 @@ class OpenAIProvider(Provider):
                         "context_length": m.get("context_length")})
         return sorted(out, key=lambda x: x["id"].lower())
 
-    async def stream_chat(self, model, messages, temperature, max_tokens, extra=None):
+    async def _stream_once(self, model, messages, temperature, max_tokens, extra=None):
         self.last_stats = {}
         body = {"model": model, "messages": messages, "stream": True}
         if temperature is not None:
@@ -262,7 +342,7 @@ class AnthropicProvider(Provider):
             raise _err(r, r.text)
         return [{"id": m["id"], "status": None, "context_length": None} for m in r.json().get("data", [])]
 
-    async def stream_chat(self, model, messages, temperature, max_tokens, extra=None):
+    async def _stream_once(self, model, messages, temperature, max_tokens, extra=None):
         system = "\n\n".join(m["content"] for m in messages if m["role"] == "system")
         msgs = [{"role": m["role"], "content": m["content"]} for m in messages if m["role"] in ("user", "assistant")]
         body = {"model": model, "messages": msgs, "max_tokens": max_tokens or 4096, "stream": True}
@@ -320,7 +400,7 @@ class GeminiProvider(Provider):
                             "context_length": m.get("inputTokenLimit")})
         return out
 
-    async def stream_chat(self, model, messages, temperature, max_tokens, extra=None):
+    async def _stream_once(self, model, messages, temperature, max_tokens, extra=None):
         system = "\n\n".join(m["content"] for m in messages if m["role"] == "system")
         contents = [{"role": "model" if m["role"] == "assistant" else "user", "parts": [{"text": m["content"]}]}
                     for m in messages if m["role"] in ("user", "assistant")]

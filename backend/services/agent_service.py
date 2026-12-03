@@ -23,7 +23,7 @@ from backend.core.exceptions import AppError, Conflict, Forbidden, NotFound
 from backend.core.logging import get_logger
 from backend.core.permissions import intersect_for_ai
 from backend.database.db import Database
-from backend.services import agent_tools
+from backend.services import agent_tools, ai_providers
 from backend.services.agent_tools import NeedsApproval, ToolContext, ToolError
 
 log = get_logger("agent")
@@ -811,6 +811,9 @@ class AgentService:
                 ai.touch(cid, model)
 
         ai.hold(cid, model)  # cegah model dibongkar selama dipakai
+        # Penyedia online kena batas per menit (429): status "menunggu" terlihat di task & layar Live.
+        note_tok = ai_providers.rate_limit_note.set(
+            lambda m: self._update(task_id, current_op=m, last_activity=_now()))
         try:
             try:
                 await asyncio.wait_for(collect(), self.s.agent_model_timeout)
@@ -833,6 +836,7 @@ class AgentService:
                          task_id, model, self._ctx_tokens[model], sent, budget)
                 await asyncio.wait_for(collect(), self.s.agent_model_timeout)
         finally:
+            ai_providers.rate_limit_note.reset(note_tok)
             ai.release(cid, model)
         secs = time.time() - started
         text = "".join(parts)
