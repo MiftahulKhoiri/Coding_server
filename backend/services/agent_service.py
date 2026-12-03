@@ -838,10 +838,15 @@ class AgentService:
         live.update(phase="prompt", started=time.time())
 
         pushed = [0.0]
+        waited = [False]  # sempat menunggu batas penyedia → kembalikan status saat jawaban mulai mengalir
 
         async def collect() -> None:
             async for kind, text in prov.stream_chat(model, messages, temp, max_tok, extra):
                 now = time.time()
+                if waited[0]:
+                    waited[0] = False
+                    self._update(task_id, current_op=f"{ROLE_LABEL.get(role, role)} ({model}) sedang menjawab…",
+                                 last_activity=_now())
                 if now - pushed[0] >= 1.0:  # dorong progres token ke pemantau WebSocket, maks. 1x/detik
                     pushed[0] = now
                     self._notify(task_id)
@@ -866,8 +871,11 @@ class AgentService:
 
         ai.hold(cid, model)  # cegah model dibongkar selama dipakai
         # Penyedia online kena batas per menit (429): status "menunggu" terlihat di task & layar Live.
-        note_tok = ai_providers.rate_limit_note.set(
-            lambda m: self._update(task_id, current_op=m, last_activity=_now()))
+        def note(m: str) -> None:
+            waited[0] = True
+            self._update(task_id, current_op=m, last_activity=_now())
+
+        note_tok = ai_providers.rate_limit_note.set(note)
         try:
             try:
                 await asyncio.wait_for(collect(), self.s.agent_model_timeout)

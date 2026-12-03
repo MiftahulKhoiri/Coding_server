@@ -13,6 +13,7 @@ SCRIPT: list[str] = []
 SEEN: list[dict] = []
 DELAY = {"s": 0.0}
 CTX_FAIL = {"n": 0}
+RATE_429 = {"n": 0}  # jumlah permintaan berikutnya yang dijawab 429 (batas per menit penyedia online)
 SLOW_FROM = {"n": None, "s": 30.0}  # permintaan chat ke-n dst. dibuat lambat (model "berpikir" lama)  # jumlah permintaan berikutnya yang ditolak "konteks terlampaui" (seperti llama-server)
 
 
@@ -24,6 +25,9 @@ async def _handler(request: httpx.Request) -> httpx.Response:
         await asyncio.sleep(SLOW_FROM["s"])
     if request.url.path == "/v1/models":
         return httpx.Response(200, json={"data": [{"id": "coder"}]})
+    if RATE_429["n"] > 0:
+        RATE_429["n"] -= 1
+        return httpx.Response(429, json={"error": {"message": "Rate limit reached ... Please try again in 0.01s."}})
     if CTX_FAIL["n"] > 0:
         CTX_FAIL["n"] -= 1
         SEEN.append({"rejected": True, **json.loads(request.content)})
@@ -43,6 +47,7 @@ def fake(monkeypatch):
     SEEN.clear()
     DELAY["s"] = 0.0
     CTX_FAIL["n"] = 0
+    RATE_429["n"] = 0
     SLOW_FROM["n"] = None
     AgentService._ctx_tokens.clear()
     # Skrip tes lama tidak menyertakan putaran tinjau-diff; tes khusus menyalakannya lagi.
@@ -606,3 +611,16 @@ def test_tool_json_taken_from_reasoning_when_answer_empty():
     assert answer_or_reasoning("", "hanya berpikir") == ""
     # JSON rusak di reasoning tidak dipakai
     assert answer_or_reasoning("", 'coba {"tool": "x", "args": {') == ""
+
+
+def test_agent_waits_on_provider_rate_limit_and_continues(client, auth, project, model, monkeypatch):
+    """Penyedia online menjawab 429: agen menunggu lalu melanjutkan (tidak gagal); status 'menunggu' tidak tertinggal."""
+    from backend.services import ai_providers
+    monkeypatch.setattr(ai_providers, "RATE_MIN_WAIT", 0.0)
+    monkeypatch.setattr(ai_providers, "RATE_PAD", 0.0)
+    RATE_429["n"] = 2
+    SCRIPT.extend([J("list_dir"), J("finish", summary="ok")])
+    tid = client.post("/api/v1/agent/tasks", json={"project_id": project, "description": "x"}, headers=auth).json()["id"]
+    t = wait_status(client, auth, tid, {"COMPLETED", "FAILED"})
+    assert t["status"] == "COMPLETED", t
+    assert "Batas pemakaian" not in t["current_op"]
