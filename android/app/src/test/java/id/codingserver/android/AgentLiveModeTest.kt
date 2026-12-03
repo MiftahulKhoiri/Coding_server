@@ -108,9 +108,11 @@ class AgentLiveModeTest {
                                        ok = true, output = "Proposal #1 DITERAPKAN otomatis", file = "final\n"), "", "")
         m as LiveMode.Editor
         assertEquals("final\n", m.code); assertEquals("✓ Tersimpan", m.status)
-        val pending = liveMode(AgentActivity(kind = "tool", tool = "edit_file", path = "a.py", code = "<<<<<<< SEARCH",
+        val pending = liveMode(AgentActivity(kind = "tool", tool = "edit_file", path = "a.py",
+                                             code = "<<<<<<< SEARCH\nold\n=======\nnew\n>>>>>>> REPLACE\n",
                                              done = true, ok = true, output = "MENUNGGU persetujuan", file = "lama"), "", "")
-        assertEquals("<<<<<<< SEARCH", (pending as LiveMode.Editor).code)
+        pending as LiveMode.Editor
+        assertEquals("old", pending.search); assertEquals("new", pending.replace); assertEquals("⏸ Menunggu persetujuan", pending.status)
     }
 
     @Test fun readFileIsReadOnlyEditor() {
