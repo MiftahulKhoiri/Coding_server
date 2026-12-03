@@ -345,11 +345,19 @@ import kotlinx.serialization.json.JsonElement
     val max_steps: Int = 30, val max_steps_limit: Int = 100,
     /** Izin agent menerapkan editan file: manual | otomatis | penuh (bawaan task baru). */
     val approval_mode: String = "manual",
-    /** Prompt kustom per peran (planner/executor/reviewer); null = memakai prompt bawaan. */
+    /** Id prompt terpilih per peran (planner/executor/reviewer), mis. "prompt_planner_asli". */
     val prompts: Map<String, String?> = emptyMap(),
-    /** Prompt bawaan server per peran (ditampilkan & dipakai bila prompt kustom kosong). */
-    val default_prompts: Map<String, String> = emptyMap(),
+    /** Nama prompt terpilih per peran (untuk ditampilkan). */
+    val prompt_names: Map<String, String> = emptyMap(),
 )
+/** Satu prompt peran agent (file agent_prompts/<id>.md). builtin = prompt asli: tidak bisa diubah/dihapus. */
+@Serializable data class AgentPrompt(
+    val id: String, val role: String, val name: String, val builtin: Boolean = false, val text: String = "",
+    val file: String = "", val updated_at: Double? = null,
+)
+@Serializable data class AgentPromptList(val prompts: List<AgentPrompt> = emptyList(), val dir: String = "")
+@Serializable data class AgentPromptIn(val role: String, val name: String, val text: String)
+@Serializable data class AgentPromptUpdate(val name: String, val text: String)
 /** Hasil "Lepas semua model": model yang dibongkar, dilewati (sedang dipakai), dan error per koneksi. */
 @Serializable data class UnloadAllResult(
     val unloaded: List<String> = emptyList(), val skipped: List<String> = emptyList(), val errors: List<String> = emptyList(),

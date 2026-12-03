@@ -431,8 +431,21 @@ class AgentModelsIn(BaseModel):
     max_loaded_models: int | None = Field(default=None, ge=1, le=4)
     max_steps: int | None = Field(default=None, ge=3, le=500)  # dibatasi lagi oleh CS_AGENT_MAX_STEPS
     approval_mode: Literal["manual", "otomatis", "penuh"] | None = None
-    # Prompt per peran; hanya peran yang dikirim yang diubah. null / "" = kembali ke prompt bawaan.
+    # Prompt terpilih per peran (id dari /ai/agent-prompts); hanya peran yang dikirim yang diubah.
+    # null = prompt asli (prompt_<peran>_asli).
     prompts: dict[Literal["planner", "executor", "reviewer"], str | None] | None = None
+
+
+class AgentPromptIn(BaseModel):
+    """Prompt baru (atau salinan) untuk satu peran agent."""
+    role: Literal["planner", "executor", "reviewer"]
+    name: str = Field(min_length=1, max_length=60)
+    text: str = Field(min_length=1, max_length=8000)
+
+
+class AgentPromptUpdate(BaseModel):
+    name: str | None = Field(default=None, min_length=1, max_length=60)
+    text: str | None = Field(default=None, min_length=1, max_length=8000)
 
 
 class ContextIn(BaseModel):

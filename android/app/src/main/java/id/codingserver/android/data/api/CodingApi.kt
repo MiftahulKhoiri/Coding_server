@@ -156,6 +156,10 @@ interface CodingApi {
     @PUT("api/v1/ai/settings") suspend fun aiSettings(@Body body: AISettings): AIStatus
     @GET("api/v1/ai/agent-models") suspend fun agentModels(): AgentModels
     /** Body JSON mentah: kunci peran yang dikirim null = kosongkan peran (kembali ke model aktif). */
+    @GET("api/v1/ai/agent-prompts") suspend fun agentPrompts(@Query("role") role: String): AgentPromptList
+    @POST("api/v1/ai/agent-prompts") suspend fun agentPromptCreate(@Body body: AgentPromptIn): AgentPrompt
+    @PUT("api/v1/ai/agent-prompts/{id}") suspend fun agentPromptUpdate(@Path("id") id: String, @Body body: AgentPromptUpdate): AgentPrompt
+    @DELETE("api/v1/ai/agent-prompts/{id}") suspend fun agentPromptDelete(@Path("id") id: String): AgentPrompt
     @PUT("api/v1/ai/agent-models") suspend fun agentModelsUpdate(@Body body: kotlinx.serialization.json.JsonObject): AgentModels
     @GET("api/v1/ai/bench") suspend fun benchOverview(): BenchOverview
     @POST("api/v1/ai/bench") suspend fun benchStart(@Body body: BenchStart): BenchRuns

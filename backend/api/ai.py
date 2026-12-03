@@ -6,7 +6,7 @@ from backend.core.exceptions import AppError, Forbidden
 from backend.core.permissions import intersect_for_ai
 from backend.dependencies import Services, current_user, project_dir, require, services, ws_user
 from backend.schemas.models import ContextIn
-from backend.schemas.models import (AgentModelsIn, AIApply, AIChat, AIConnectionIn, AIConversationIn, AIDecision,
+from backend.schemas.models import (AgentModelsIn, AgentPromptIn, AgentPromptUpdate, AIApply, AIChat, AIConnectionIn, AIConversationIn, AIDecision,
                                     AIProposal, AISettingsIn, ModelBenchIn, ModelProfileImport, ModelProfileIn,
                                     OkResponse)
 from backend.services.model_profiles import PURPOSES
@@ -99,7 +99,7 @@ def agent_models(_: dict = Depends(current_user), svc: Services = Depends(servic
 @router.put("/agent-models", summary="Atur peran model agent; null = kosongkan (pakai model aktif)")
 def update_agent_models(body: AgentModelsIn, user: dict = Depends(require("ai_manage")), svc: Services = Depends(services)):
     out = svc.ai.save_agent_models(body.model_dump(exclude_unset=True))
-    svc.db.audit("ai_agent_models", user=user, detail={k: v for k, v in out.items() if k not in ("default", "default_prompts")})
+    svc.db.audit("ai_agent_models", user=user, detail={k: v for k, v in out.items() if k not in ("default", "prompt_names")})
     return out
 
 
@@ -138,6 +138,37 @@ def bench_get(run_id: str, _: dict = Depends(require("read")), svc: Services = D
 @router.post("/bench/{run_id}/save-profile", summary="Simpan draf profil hasil kalibrasi walau belum memenuhi syarat")
 def bench_save_profile(run_id: str, _: dict = Depends(require("ai_manage")), svc: Services = Depends(services)):
     return svc.bench.save_draft(run_id)
+
+
+# ---------- pustaka prompt peran agent ----------
+@router.get("/agent-prompts", summary="Daftar prompt peran agent (asli + buatan pengguna), opsional per peran")
+def agent_prompts(role: str | None = None, _: dict = Depends(current_user), svc: Services = Depends(services)):
+    return {"prompts": svc.ai.prompts.list(role), "dir": str(svc.settings.agent_prompts_dir),
+            "git": svc.settings.model_profiles_git, "sync": svc.ai.prompts.sync_status()}
+
+
+@router.post("/agent-prompts", status_code=201, summary="Buat prompt baru / salinan (file .md di agent_prompts/)")
+def agent_prompt_create(body: AgentPromptIn, user: dict = Depends(require("ai_manage")),
+                        svc: Services = Depends(services)):
+    out = svc.ai.prompts.create(body.role, body.name, body.text)
+    svc.db.audit("agent_prompt_create", user=user, target=out["id"])
+    return out
+
+
+@router.put("/agent-prompts/{pid}", summary="Ubah prompt buatan pengguna (prompt asli tidak bisa diubah)")
+def agent_prompt_update(pid: str, body: AgentPromptUpdate, user: dict = Depends(require("ai_manage")),
+                        svc: Services = Depends(services)):
+    out = svc.ai.prompts.update(pid, body.name, body.text)
+    svc.db.audit("agent_prompt_update", user=user, target=pid)
+    return out
+
+
+@router.delete("/agent-prompts/{pid}", summary="Hapus prompt buatan pengguna (peran yang memakainya kembali ke asli)")
+def agent_prompt_delete(pid: str, user: dict = Depends(require("ai_manage")), svc: Services = Depends(services)):
+    out = svc.ai.prompts.delete(pid)
+    svc.ai.forget_prompt(pid)
+    svc.db.audit("agent_prompt_delete", user=user, target=pid)
+    return out
 
 
 # ---------- profil model ----------

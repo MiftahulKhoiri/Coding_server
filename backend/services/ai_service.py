@@ -16,6 +16,7 @@ from __future__ import annotations
 import asyncio
 import hashlib
 import json
+import re
 import secrets
 import time
 from pathlib import Path
@@ -29,6 +30,7 @@ from backend.database.db import Database
 from backend.services.ai_edits import EDIT_PROTOCOL, Edit, EditError, apply_replace, looks_truncated, parse_edits, unified_diff
 from backend.services.ai_risk import HIGH, classify_change
 from backend.services.ai_providers import PRESETS, Provider, env_connection_kind, make_provider, normalize_base
+from backend.services.agent_prompts import AgentPrompts
 from backend.services.model_profiles import ModelProfiles
 from backend.services.file_service import FileService
 from backend.services.secret_store import SecretStore
@@ -61,33 +63,13 @@ DEFAULT_AGENT_MODELS = {
     #   otomatis = risiko rendah/sedang langsung diterapkan; risiko TINGGI menunggu
     #   penuh    = semua editan (termasuk risiko TINGGI) langsung diterapkan; tetap tercatat & bisa dibatalkan
     "approval_mode": "manual",
-    # Prompt khusus per peran (planner/executor/reviewer). Kosong/None = pakai DEFAULT_ROLE_PROMPTS.
+    # Prompt terpilih per peran: {peran: id prompt}. Tidak ada = prompt asli (prompt_<peran>_asli).
     "prompts": {},
 }
 APPROVAL_MODES = ("manual", "otomatis", "penuh")
 
-# Instruksi peran yang ditambahkan ke system prompt agent saat peran itu menjawab.
-# Bisa diganti per peran dari APK (AI Pengaturan → AI Agent → Peran model → Prompt).
+# Prompt per peran agent: pustaka file .md di agent_prompts/ (lihat services/agent_prompts.py).
 PROMPT_ROLES = ("planner", "executor", "reviewer")
-MAX_ROLE_PROMPT_CHARS = 8000
-DEFAULT_ROLE_PROMPTS = {
-    "planner": (
-        "Pahami tugas dan proyek sebelum bertindak: inspeksi file yang relevan (project_info, list_dir, search, "
-        "read_file), lalu susun rencana langkah yang konkret, kecil, dan bisa diverifikasi lewat update_plan. "
-        "Bila kamu dipanggil karena eskalasi (model lain gagal berulang), baca error terakhir dengan teliti, "
-        "cari akar masalahnya, lalu perbaiki langsung."
-    ),
-    "executor": (
-        "Kerjakan rencana langkah demi langkah. Baca file sebelum mengedit, buat perubahan sekecil mungkin, "
-        "lalu verifikasi dengan build_file/run_tests dan perbaiki error sebelum lanjut. Perbarui status rencana "
-        "(update_plan) setiap langkah selesai."
-    ),
-    "reviewer": (
-        "Bersikap kritis dan teliti. Jangan langsung percaya klaim di riwayat: pastikan perubahan benar-benar "
-        "diterapkan, sudah diverifikasi, dan memenuhi tugas. Bila ada masalah, periksa atau perbaiki dengan tool "
-        "sebelum memanggil finish."
-    ),
-}
 MIN_TASK_STEPS = 10
 
 
@@ -99,6 +81,7 @@ class AIService:
         self.secrets = SecretStore(settings.secret_key)
         self._lock = asyncio.Lock()
         self.profiles = ModelProfiles(settings, db)
+        self.prompts = AgentPrompts(settings, db, self.profiles)
         from backend.services.chat_jobs import ChatJobs
 
         self.jobs = ChatJobs()  # jawaban chat yang berjalan di server (lepas dari koneksi aplikasi)
@@ -119,6 +102,26 @@ class AIService:
                                                       "http://127.0.0.1:8080", "", now))
         if self.s.ai_base_url:  # koneksi dari konfigurasi server (install.sh / coding_server.env)
             self._sync_env_connection(now)
+        self._migrate_role_prompts()
+
+    def _migrate_role_prompts(self) -> None:
+        """1.16.0 menyimpan TEKS prompt di pengaturan; sejak 1.17.0 yang disimpan id file di agent_prompts/."""
+        conf = self.settings().get("agent_models") or {}
+        raw = conf.get("prompts")
+        if not isinstance(raw, dict):
+            return
+        changed = False
+        for role, val in list(raw.items()):
+            if role not in PROMPT_ROLES or not isinstance(val, str) or re.fullmatch(r"prompt_[a-z]+_[a-z0-9_]+", val):
+                continue
+            try:
+                raw[role] = self.prompts.create(role, "Kustom", val)["id"]
+            except AppError:
+                raw.pop(role, None)
+            changed = True
+        if changed:
+            conf["prompts"] = raw
+            self.save_settings({"agent_models": conf})
 
     def _sync_env_connection(self, now: float) -> None:
         """Koneksi ``env`` mengikuti CS_AI_* setiap start (konfigurasi = sumber kebenaran untuk koneksi ini)."""
@@ -235,11 +238,24 @@ class AIService:
         out["prompts"] = {r: raw[r] for r in PROMPT_ROLES if isinstance(raw.get(r), str) and raw[r].strip()}
         return out
 
+    def _selected_prompt(self, role: str, conf: dict | None = None) -> dict:
+        """Prompt yang dipakai peran (pilihan pengguna bila masih ada, selain itu prompt asli)."""
+        pid = (conf or self.agent_models())["prompts"].get(role)
+        if pid:
+            try:
+                it = self.prompts.get(pid)
+                if it["role"] == role:
+                    return it
+            except NotFound:
+                pass
+        return self.prompts.get(f"prompt_{role}_asli")
+
     def public_agent_models(self) -> dict:
         conf = self.agent_models()
         out = {k: conf[k] for k in DEFAULT_AGENT_MODELS if k not in AGENT_ROLES and k != "prompts"}
-        out["prompts"] = {r: conf["prompts"].get(r) for r in PROMPT_ROLES}  # None = pakai bawaan
-        out["default_prompts"] = dict(DEFAULT_ROLE_PROMPTS)
+        sel = {r: self._selected_prompt(r, conf) for r in PROMPT_ROLES}
+        out["prompts"] = {r: sel[r]["id"] for r in PROMPT_ROLES}          # id prompt terpilih per peran
+        out["prompt_names"] = {r: sel[r]["name"] for r in PROMPT_ROLES}
         out["max_steps_limit"] = self.s.agent_max_steps  # batas atas server (CS_AGENT_MAX_STEPS)
         for r in AGENT_ROLES:
             t = conf.get(r)
@@ -278,29 +294,35 @@ class AIService:
                 cur[k] = v
             elif k == "prompts" and v is not None:
                 prompts = dict(cur.get("prompts") or {})
-                for role, text in v.items():  # hanya peran yang dikirim yang berubah
+                for role, pid in v.items():  # hanya peran yang dikirim yang berubah; null = prompt asli
                     if role not in PROMPT_ROLES:
                         raise AppError("Peran prompt tidak dikenal", code="bad_prompt_role")
-                    text = (text or "").strip()
-                    if len(text) > MAX_ROLE_PROMPT_CHARS:
-                        raise AppError(f"Prompt terlalu panjang (maks. {MAX_ROLE_PROMPT_CHARS} karakter)",
-                                       code="prompt_too_long")
-                    if not text or text == DEFAULT_ROLE_PROMPTS[role]:
-                        prompts.pop(role, None)  # kosong / sama dengan bawaan = pakai bawaan
-                    else:
-                        prompts[role] = text
+                    if not pid or self.prompts.is_builtin(pid):
+                        prompts.pop(role, None)
+                        continue
+                    if self.prompts.get(pid)["role"] != role:
+                        raise AppError("Prompt itu untuk peran lain", code="prompt_wrong_role")
+                    prompts[role] = pid
                 cur[k] = prompts
         self.save_settings({"agent_models": cur})
         return self.public_agent_models()
 
     def role_prompt(self, role: str) -> str:
-        """Instruksi peran untuk agent: prompt kustom bila diisi, selain itu bawaan.
+        """Teks instruksi peran untuk agent (prompt terpilih atau prompt asli).
 
         Model eskalasi online mengambil alih pekerjaan seperti Perencana, jadi memakai prompt Perencana."""
         key = "planner" if role == "online" else role
         if key not in PROMPT_ROLES:
             return ""
-        return self.agent_models()["prompts"].get(key) or DEFAULT_ROLE_PROMPTS[key]
+        return self._selected_prompt(key)["text"]
+
+    def forget_prompt(self, pid: str) -> None:
+        """Prompt dihapus: peran yang memakainya kembali ke prompt asli."""
+        cur = self.agent_models()
+        prompts = {r: p for r, p in cur["prompts"].items() if p != pid}
+        if prompts != cur["prompts"]:
+            cur["prompts"] = prompts
+            self.save_settings({"agent_models": cur})
 
     def role_target(self, role: str) -> tuple[str, str] | None:
         t = self.agent_models().get(role)

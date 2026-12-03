@@ -1,5 +1,18 @@
 # Changelog
 
+## 1.17.0 — 2026-12-03
+### Diubah
+- **Pustaka prompt per peran AI Agent**: prompt peran kini berupa file Markdown di folder `agent_prompts/`
+  (ikut repo, seperti `model_profiles/`). Tiap peran punya prompt asli (`prompt_planner_asli.md`,
+  `prompt_executor_asli.md`, `prompt_reviewer_asli.md`) yang tidak bisa diubah/dihapus, plus prompt buatan
+  pengguna (`prompt_<peran>_<nama>.md`) yang bisa dibuat, disalin, diubah, dan dihapus. Di APK, tombol **Prompt**
+  membuka daftar prompt peran itu: pilih yang dipakai, **+ Prompt baru**, **Salin**, **Edit** (prompt asli →
+  tersimpan sebagai salinan baru & langsung dipakai), **Hapus** (peran yang memakainya kembali ke asli).
+  File buatan pengguna di-commit & di-push otomatis ke GitHub.
+- API: `GET/POST /ai/agent-prompts`, `PUT/DELETE /ai/agent-prompts/{id}`; `PUT /ai/agent-models
+  {"prompts": {"planner": "<id>" | null}}` memilih prompt. `GET /ai/agent-models` mengembalikan `prompts` (id) dan
+  `prompt_names`. Prompt teks dari 1.16.0 otomatis dipindah menjadi file `prompt_<peran>_kustom.md`.
+
 ## 1.16.0 — 2026-12-03
 ### Ditambah
 - **Prompt per peran AI Agent**: di AI Pengaturan → AI Agent → Peran model, setiap peran (Perencana, Pelaksana,

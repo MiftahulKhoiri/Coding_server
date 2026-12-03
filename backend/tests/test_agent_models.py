@@ -432,27 +432,67 @@ def test_approval_mode_setting(client, auth):
         roles(client, auth, approval_mode="manual")
 
 
-def test_role_prompts_custom_and_default(client, auth, conn, project):
-    from backend.services.ai_service import DEFAULT_ROLE_PROMPTS
+def test_role_prompt_library(client, auth, conn, project):
+    from backend.services.agent_prompts import BUILTIN
     out = roles(client, auth, planner={"connection_id": conn, "model": "besar"},
                 executor={"connection_id": conn, "model": "kecil"})
-    assert out["prompts"] == {"planner": None, "executor": None, "reviewer": None}
-    assert out["default_prompts"]["executor"] == DEFAULT_ROLE_PROMPTS["executor"]
-    out = roles(client, auth, prompts={"planner": "  RENCANA-KUSTOM-XYZ  "})
-    assert out["prompts"]["planner"] == "RENCANA-KUSTOM-XYZ" and out["prompts"]["executor"] is None
-    # Peran yang tidak dikirim tidak berubah; teks sama dengan bawaan disimpan sebagai bawaan.
-    out = roles(client, auth, prompts={"executor": DEFAULT_ROLE_PROMPTS["executor"]})
-    assert out["prompts"]["planner"] == "RENCANA-KUSTOM-XYZ" and out["prompts"]["executor"] is None
-    assert client.put("/api/v1/ai/agent-models", json={"prompts": {"online": "x"}}, headers=auth).status_code == 422
+    assert out["prompts"] == {"planner": "prompt_planner_asli", "executor": "prompt_executor_asli",
+                              "reviewer": "prompt_reviewer_asli"}
+    lst = client.get("/api/v1/ai/agent-prompts?role=planner", headers=auth).json()
+    assert [p["id"] for p in lst["prompts"]] == ["prompt_planner_asli"] and lst["prompts"][0]["builtin"]
+    assert lst["dir"].endswith("agent_prompts")
+
+    # prompt asli terkunci: tidak bisa diubah / dihapus
+    assert client.put("/api/v1/ai/agent-prompts/prompt_planner_asli", json={"text": "x"}, headers=auth).status_code == 400
+    assert client.delete("/api/v1/ai/agent-prompts/prompt_planner_asli", headers=auth).status_code == 400
+
+    # salin = buat prompt baru dari teks asli, lalu ubah
+    r = client.post("/api/v1/ai/agent-prompts", json={"role": "planner", "name": "Perencana Teliti!",
+                                                     "text": BUILTIN["planner"]}, headers=auth)
+    assert r.status_code == 201, r.text
+    pid = r.json()["id"]
+    assert pid == "prompt_planner_perencana_teliti" and not r.json()["builtin"]
+    r = client.post("/api/v1/ai/agent-prompts", json={"role": "planner", "name": "Perencana teliti",
+                                                     "text": "dua"}, headers=auth)
+    assert r.json()["id"] == "prompt_planner_perencana_teliti_2"
+    client.delete("/api/v1/ai/agent-prompts/prompt_planner_perencana_teliti_2", headers=auth)
+    r = client.put(f"/api/v1/ai/agent-prompts/{pid}", json={"text": "RENCANA-KUSTOM-XYZ"}, headers=auth)
+    assert r.status_code == 200 and r.json()["text"] == "RENCANA-KUSTOM-XYZ" and r.json()["name"] == "Perencana Teliti!"
+
+    # file .md dengan header nama/peran
+    from backend.config import get_settings
+    raw = (get_settings().agent_prompts_dir / f"{pid}.md").read_text()
+    assert raw.startswith("---\nnama: Perencana Teliti!\nperan: planner\n---\n") and "RENCANA-KUSTOM-XYZ" in raw
+    assert (get_settings().agent_prompts_dir / "prompt_reviewer_asli.md").exists()
+
+    # pilih untuk peran; tidak boleh dipilih untuk peran lain
+    out = roles(client, auth, prompts={"planner": pid})
+    assert out["prompts"]["planner"] == pid and out["prompt_names"]["planner"] == "Perencana Teliti!"
+    assert client.put("/api/v1/ai/agent-models", json={"prompts": {"executor": pid}}, headers=auth).status_code == 400
 
     REPLIES["besar"] = [PLAN]
     REPLIES["kecil"] = [J("finish", summary="beres")]
     t, _ = run_task(client, auth, project)
     assert t["status"] == "COMPLETED", t
-    (m1, planner_msgs), (m2, exec_msgs) = SEEN[0], SEEN[1]
+    (m1, planner_msgs), (_, exec_msgs) = SEEN[0], SEEN[1]
     assert m1 == "besar" and "RENCANA-KUSTOM-XYZ" in planner_msgs[0]["content"]
-    assert DEFAULT_ROLE_PROMPTS["executor"] in exec_msgs[0]["content"]
+    assert BUILTIN["executor"] in exec_msgs[0]["content"]
     assert "RENCANA-KUSTOM-XYZ" not in exec_msgs[0]["content"]  # instruksi peran tidak menumpuk di riwayat
 
-    out = roles(client, auth, prompts={"planner": None})
-    assert out["prompts"]["planner"] is None
+    # hapus prompt terpilih -> peran kembali ke asli
+    assert client.delete(f"/api/v1/ai/agent-prompts/{pid}", headers=auth).status_code == 200
+    out = client.get("/api/v1/ai/agent-models", headers=auth).json()
+    assert out["prompts"]["planner"] == "prompt_planner_asli"
+
+
+def test_role_prompt_migrates_text_from_1_16(client, auth):
+    ai = client.app.state.services.ai
+    conf = ai.settings().get("agent_models") or {}
+    ai.save_settings({"agent_models": {**conf, "prompts": {"reviewer": "TEKS-LAMA-116"}}})
+    ai._migrate_role_prompts()
+    out = client.get("/api/v1/ai/agent-models", headers=auth).json()
+    pid = out["prompts"]["reviewer"]
+    assert pid.startswith("prompt_reviewer_kustom") and out["prompt_names"]["reviewer"] == "Kustom"
+    assert ai.role_prompt("reviewer") == "TEKS-LAMA-116"
+    client.delete(f"/api/v1/ai/agent-prompts/{pid}", headers=auth)
+    assert client.get("/api/v1/ai/agent-models", headers=auth).json()["prompts"]["reviewer"] == "prompt_reviewer_asli"

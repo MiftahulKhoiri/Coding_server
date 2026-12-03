@@ -12,7 +12,7 @@ from functools import lru_cache
 from pathlib import Path
 
 BASE_DIR = Path(__file__).resolve().parent.parent
-VERSION = "1.16.0"
+VERSION = "1.17.0"
 
 
 def _load_env_file(path: Path) -> dict[str, str]:
@@ -150,6 +150,8 @@ class Settings:
     # File preset llama-server router (ukuran konteks per model), dibaca router via --models-preset.
     llama_presets_file: Path = field(default=Path())
     model_profiles_git: bool = True
+    # Pustaka prompt per peran AI Agent (file .md per prompt, ikut repo; sinkron GitHub ikut model_profiles_git)
+    agent_prompts_dir: Path = field(default=Path())
 
     total_memory_mb: int = 0  # terdeteksi saat start (info profil sumber daya)
 
@@ -219,6 +221,7 @@ def build_settings(env: dict[str, str] | None = None) -> Settings:
     s.logs_dir = Path(g("logs_dir") or base / "logs").resolve()
     s.backups_dir = Path(g("backups_dir") or base / "backups").resolve()
     s.model_profiles_dir = Path(g("model_profiles_dir") or base / "model_profiles").resolve()
+    s.agent_prompts_dir = Path(g("agent_prompts_dir") or base / "agent_prompts").resolve()
     s.llama_presets_file = Path(g("llama_presets_file") or Path.home() / "models" / "coding_server_presets.ini").expanduser()
 
     auto = auto_resources()
