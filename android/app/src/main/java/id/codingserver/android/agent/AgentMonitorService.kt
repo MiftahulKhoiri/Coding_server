@@ -149,7 +149,8 @@ class AgentMonitorService : Service() {
             stopNow(); return
         }
         var expired = false
-        val client = ApiClient(server, app.tokens) { expired = true }
+        // Alamat server rusak tidak boleh membuat service (dan aplikasi) crash.
+        val client = runCatching { ApiClient(server, app.tokens) { expired = true } }.getOrElse { stopNow(); return }
         var failures = 0
         while (scope.isActive) {
             val res = apiCall { client.api.agentTasks() }

@@ -6,6 +6,7 @@ import id.codingserver.android.data.api.AgentTask
 import id.codingserver.android.data.api.ApiJson
 import id.codingserver.android.data.api.Job
 import id.codingserver.android.data.api.normalizeBaseUrl
+import id.codingserver.android.data.api.validateBaseUrl
 import id.codingserver.android.data.update.AppUpdater
 import id.codingserver.android.ui.ai.splitMarkdown
 import id.codingserver.android.ui.editor.DiagnosticParser
@@ -71,6 +72,18 @@ class UnitTests {
         assertEquals("http://192.168.1.5:8800/", normalizeBaseUrl("192.168.1.5"))
         assertEquals("http://192.168.1.5:9000/", normalizeBaseUrl("http://192.168.1.5:9000/"))
         assertEquals("https://pi.example.com/", normalizeBaseUrl("https://pi.example.com"))
+    }
+
+    @Test fun validateUrl() {
+        assertEquals(null, validateBaseUrl("192.168.1.5"))
+        assertEquals(null, validateBaseUrl("192.168.1.5:8800"))
+        assertEquals(null, validateBaseUrl("https://pi.example.com"))
+        assertEquals(null, validateBaseUrl("pi5.tailnet.ts.net:8800"))
+        // Alamat yang dulu membuat aplikasi crash (Retrofit IllegalArgumentException)
+        org.junit.Assert.assertNotNull(validateBaseUrl("192.168.1.5:99999"))
+        org.junit.Assert.assertNotNull(validateBaseUrl("192.168.1.5:88a0"))
+        org.junit.Assert.assertNotNull(validateBaseUrl("192.168 .1.5"))
+        org.junit.Assert.assertNotNull(validateBaseUrl(""))
     }
 
     @Test fun parseBuildNumber() {

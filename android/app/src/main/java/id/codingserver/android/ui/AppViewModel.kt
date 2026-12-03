@@ -16,6 +16,7 @@ import id.codingserver.android.data.api.Project
 import id.codingserver.android.data.api.RunRequest
 import id.codingserver.android.data.api.UserOut
 import id.codingserver.android.data.api.apiCall
+import id.codingserver.android.data.api.toApiException
 import id.codingserver.android.data.settings.EditorPrefs
 import id.codingserver.android.data.settings.ServerProfile
 import kotlinx.coroutines.Job as CoJob
@@ -109,11 +110,13 @@ class AppViewModel(application: Application) : AndroidViewModel(application) {
                 delay(6 * 60 * 60 * 1000L)
             }
         }
-        viewModelScope.launch {
-            val active = serverStore.current()
-            if (active != null) activate(active, restoreProject = true) else _auth.value = AuthState.NO_SERVER
-        }
+        // Tidak menyambung otomatis: saat aplikasi dibuka pengguna selalu memilih server sendiri
+        // (melihat mana yang ONLINE) atau menambah alamat manual. Server terakhir hanya ditandai di daftar.
+        _auth.value = AuthState.NO_SERVER
     }
+
+    /** id server yang terakhir dipakai (untuk penanda "terakhir dipakai" di daftar server). */
+    val lastServerId: StateFlow<String?> = serverStore.activeId.stateIn(viewModelScope, SharingStarted.Eagerly, null)
 
     fun toast(msg: String) { _messages.tryEmit(msg) }
 
@@ -189,14 +192,21 @@ class AppViewModel(application: Application) : AndroidViewModel(application) {
     }
 
     // ---------- server & auth ----------
-    suspend fun activate(server: ServerProfile, restoreProject: Boolean = false) {
+    /** Sambungkan ke server. false bila alamatnya tidak valid (aplikasi tidak lagi crash karena itu). */
+    suspend fun activate(server: ServerProfile, restoreProject: Boolean = false): Boolean {
         tabsReady = false
-        serverStore.setActive(server.id)
-        val c = ApiClient(server, app.tokens) {
-            _auth.value = AuthState.LOGGED_OUT
-            _user.value = null
-            toast("Sesi berakhir, silakan login lagi")
+        val c = try {
+            ApiClient(server, app.tokens) {
+                _auth.value = AuthState.LOGGED_OUT
+                _user.value = null
+                toast("Sesi berakhir, silakan login lagi")
+            }
+        } catch (e: Throwable) {
+            toast(e.toApiException().message)
+            return false
         }
+        healthLoop?.cancel()
+        serverStore.setActive(server.id)
         _client.value = c
         aiChat.newConversation()
         _tabs.value = emptyList()
@@ -206,7 +216,7 @@ class AppViewModel(application: Application) : AndroidViewModel(application) {
         startHealthLoop(c)
         if (c.accessToken() == null) {
             _auth.value = AuthState.LOGGED_OUT
-            return
+            return true
         }
         _auth.value = AuthState.LOGGED_IN
         apiCall { c.api.me() }
@@ -220,6 +230,7 @@ class AppViewModel(application: Application) : AndroidViewModel(application) {
             serverStore.lastProject.first()?.let { pid -> apiCall { c.api.project(pid) }.onSuccess { p -> _project.value = p } }
         }
         if (_auth.value == AuthState.LOGGED_IN) restoreTabs(server.id)
+        return true
     }
 
     /** Pulihkan tab editor terakhir server ini (isi dimuat ulang dari server saat tab dibuka). */

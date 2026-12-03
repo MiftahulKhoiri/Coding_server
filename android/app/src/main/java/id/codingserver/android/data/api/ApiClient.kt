@@ -5,6 +5,7 @@ import id.codingserver.android.data.settings.TokenStore
 import id.codingserver.android.data.settings.Tokens
 import kotlinx.serialization.json.Json
 import okhttp3.Authenticator
+import okhttp3.HttpUrl.Companion.toHttpUrlOrNull
 import okhttp3.Interceptor
 import okhttp3.MediaType.Companion.toMediaType
 import okhttp3.OkHttpClient
@@ -34,6 +35,20 @@ fun normalizeBaseUrl(input: String): String {
     val hostPart = u.substringAfter("://").substringBefore('/')
     if (!hostPart.contains(':') && u.startsWith("http://")) u = u.replaceFirst(hostPart, "$hostPart:8800")
     return "$u/"
+}
+
+/**
+ * Periksa alamat server. null = valid; selain itu pesan kesalahan untuk ditampilkan.
+ * Alamat tidak valid (spasi, port kosong/di luar 1-65535, karakter aneh) membuat Retrofit melempar
+ * IllegalArgumentException — dulu tidak tertangkap sehingga aplikasi tertutup sendiri.
+ */
+fun validateBaseUrl(input: String): String? {
+    val raw = input.trim()
+    if (raw.isEmpty()) return "Alamat kosong"
+    if (raw.any { it.isWhitespace() }) return "Alamat tidak boleh mengandung spasi"
+    val url = normalizeBaseUrl(raw).toHttpUrlOrNull() ?: return "Format alamat tidak valid (contoh: 192.168.1.10:8800)"
+    if (url.host.isBlank()) return "Host kosong"
+    return null
 }
 
 /** Ubah exception apa pun menjadi pesan yang bisa ditampilkan ke pengguna. */
@@ -69,7 +84,10 @@ class ApiClient(
     private val tokens: TokenStore,
     private val onSessionExpired: () -> Unit,
 ) {
-    val baseUrl: String = normalizeBaseUrl(server.baseUrl)
+    val baseUrl: String = run {
+        validateBaseUrl(server.baseUrl)?.let { throw ApiException("bad_url", "Alamat server \"${server.baseUrl}\" tidak valid: $it") }
+        normalizeBaseUrl(server.baseUrl)
+    }
 
     private val plain: OkHttpClient = OkHttpClient.Builder()
         .connectTimeout(8, TimeUnit.SECONDS)
