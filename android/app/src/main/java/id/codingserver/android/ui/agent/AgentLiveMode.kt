@@ -192,22 +192,30 @@ private val TOOL_RE = Regex("\"tool\"\\s*:\\s*\"([A-Za-z_]+)\"")
 private val PATH_RE = Regex("\"path\"\\s*:\\s*\"((?:[^\"\\\\]|\\\\.)*)\"")
 private val CONTENT_RE = Regex("\"content\"\\s*:\\s*\"")
 
-/** Blok kode berpagar (```) dalam teks; blok terakhir boleh belum ditutup (masih di-stream). */
-fun fencedBlocks(text: String): List<String> {
-    val out = mutableListOf<String>()
+/** Blok kode berpagar: info (teks setelah ```), isi, dan apakah sudah ditutup. */
+data class Fence(val info: String, val body: String, val closed: Boolean)
+
+/** Semua blok kode berpagar (```) dalam teks; blok terakhir boleh belum ditutup (masih di-stream). */
+fun fences(text: String): List<Fence> {
+    val out = mutableListOf<Fence>()
     var cur: StringBuilder? = null
+    var info = ""
     val lines = text.split('\n')
     lines.forEachIndexed { i, line ->
-        if (line.trimStart().startsWith("```")) {
-            if (cur == null) cur = StringBuilder() else { out += cur.toString(); cur = null }
+        val t = line.trimStart()
+        if (t.startsWith("```")) {
+            if (cur == null) { cur = StringBuilder(); info = t.removePrefix("```").trim() }
+            else { out += Fence(info, cur.toString(), true); cur = null }
         } else {
             cur?.append(line)
             if (i < lines.lastIndex) cur?.append('\n') // potongan terakhir: belum ada baris baru
         }
     }
-    cur?.let { out += it.toString() }
+    cur?.let { out += Fence(info, it.toString(), false) }
     return out
 }
+
+fun fencedBlocks(text: String): List<String> = fences(text).map { it.body }
 
 private fun isToolJson(block: String): Boolean = block.trimStart().startsWith("{") && block.contains("\"tool\"")
 
@@ -448,4 +456,59 @@ fun editLines(base: String?, search: String?, replace: String?): Pair<List<EdLin
     val add = numbered(added.split('\n'), EdKind.ADD, before.size + 1)
     val out = numbered(before, EdKind.NORMAL, 1) + del + add
     return (out + numbered(after, EdKind.NORMAL, before.size + add.size + 1)) to (out.size - 1)
+}
+
+
+// ------------------------------------------------------------------ AI Chat & AI Lab
+
+private val FILE_ATTR = Regex("(?:^|\\s)(?:file|path|filename)\\s*[=:]\\s*[\"']?([^\\s\"']+)", RegexOption.IGNORE_CASE)
+private val LANG_EXT = mapOf("python" to "py", "py" to "py", "kotlin" to "kt", "java" to "java", "javascript" to "js",
+    "js" to "js", "typescript" to "ts", "ts" to "ts", "c" to "c", "cpp" to "cpp", "c++" to "cpp", "go" to "go", "rust" to "rs",
+    "rs" to "rs", "bash" to "sh", "sh" to "sh", "shell" to "sh", "php" to "php", "ruby" to "rb", "lua" to "lua", "dart" to "dart",
+    "zig" to "zig", "perl" to "pl", "json" to "json", "html" to "html", "css" to "css", "sql" to "sql", "toml" to "toml")
+
+/**
+ * Layar Live AI Chat dari jawaban yang sedang di-stream: berpikir → otak; blok kode file= → editor yang
+ * sedang diketik (blok `edit` → diff di file asli); teks biasa → catatan pikiran "menulis jawaban".
+ */
+fun chatLiveMode(content: String, reasoning: String, model: String, streaming: Boolean): LiveMode {
+    if (!streaming && content.isBlank()) return LiveMode.Waiting("Belum ada jawaban yang sedang ditulis",
+        "Kirim pertanyaan di AI Chat; layar ini otomatis menampilkan prosesnya.")
+    if (content.isBlank()) {
+        return LiveMode.Thinking(model, reasoning, note = if (reasoning.isBlank()) "Menyiapkan jawaban…" else "Berpikir")
+    }
+    val fs = fences(content)
+    val last = fs.lastOrNull()
+    // Blok file terakhir (sedang ditulis, atau baru selesai dan hanya diikuti sedikit teks).
+    val tail = if (last != null && last.closed) content.substringAfterLast("```") else ""
+    if (last != null && (!last.closed || tail.trim().length < 40)) {
+        val path = FILE_ATTR.find(last.info)?.groupValues?.get(1)
+        val lang = last.info.substringBefore(' ').lowercase()
+        val writing = streaming && !last.closed
+        if (path != null && lang == "edit") {
+            val (search, replace) = parseSearchReplace("{}", last.body)
+            if (search != null) return LiveMode.Editor(path, "", writing,
+                status = if (!writing) "✓ Editan selesai ditulis" else if (replace == null) "🔍 Mencari bagian yang diganti…"
+                         else "✍ Menulis kode baru…", search = search, replace = replace)
+        }
+        val shownPath = path ?: ("potongan-kode." + (LANG_EXT[lang] ?: "txt"))
+        return LiveMode.Editor(shownPath, last.body, writing, status = if (writing) "✍ Menulis…" else "✓ Selesai ditulis")
+    }
+    val prose = (if (last != null) content.substringAfterLast("```") else content).trim()
+    return if (streaming) LiveMode.Thinking(model, prose.ifBlank { content.takeLast(600) }, note = "Menulis jawaban")
+           else LiveMode.Waiting("✓ Jawaban selesai", prose.take(200))
+}
+
+/** Layar Live AI Lab (Uji Model) dari proses model yang sedang menguji satu kasus. */
+fun benchLiveMode(l: id.codingserver.android.data.api.BenchLive?, runStatus: String): LiveMode {
+    if (l == null) return LiveMode.Waiting(if (runStatus == "PENDING") "Menunggu giliran uji" else "Uji model: $runStatus", "")
+    val model = l.model.orEmpty()
+    return when (l.phase) {
+        "loading" -> LiveMode.Loading(model, model)
+        "prompt" -> LiveMode.Reading(model, listOf(LiveSheet(l.case ?: "Kasus uji", l.prompt.ifBlank { l.case.orEmpty() })))
+        "thinking" -> LiveMode.Thinking(model, l.text, note = "Berpikir · ${l.case.orEmpty()}")
+        "writing" -> liveMode(AgentActivity(kind = "model", phase = "writing", text = l.answer.ifBlank { l.text }, model = model), "", "")
+        "checking" -> LiveMode.Waiting("🧪 Memeriksa hasil", "Format & tes sandbox · ${l.case.orEmpty()}")
+        else -> LiveMode.Waiting(l.phase, l.case.orEmpty())
+    }
 }

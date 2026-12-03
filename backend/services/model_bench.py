@@ -308,6 +308,19 @@ class ModelBench:
             raise NotFound("Uji model tidak ditemukan")
         return row
 
+    @staticmethod
+    def _live_public(live: dict) -> dict:
+        """Proses model yang sedang berjalan untuk aplikasi. `answer` = jawaban penuh sejauh ini (layar Live: editor),
+        `prompt` = isi prompt kasus (hanya saat model membacanya)."""
+        out = {k: v for k, v in live.items() if not k.startswith("_")}
+        out["elapsed"] = round(time.time() - live["started"], 1)
+        parts = live.get("_parts")
+        if parts is not None:
+            out["answer"] = "".join(parts)[-40_000:]
+        if live.get("phase") == "prompt" and live.get("_prompt"):
+            out["prompt"] = live["_prompt"][:8000]
+        return out
+
     def public(self, row: dict, detail: bool = False) -> dict:
         out = {k: row[k] for k in ("id", "connection_id", "model", "connection_name", "location", "status",
                                    "current", "error", "created_at", "started_at", "finished_at")}
@@ -322,7 +335,7 @@ class ModelBench:
             out["total_cases"] = len(CASES)
         out["summary"] = json.loads(row["summary"]) if row.get("summary") else None
         live = self._live.get(row["id"])
-        out["live"] = dict(live, elapsed=round(time.time() - live["started"], 1)) if live else None
+        out["live"] = self._live_public(live) if live else None
         prof = json.loads(row["profile"]) if row.get("profile") else None
         out["profile_decision"] = ({k: prof[k] for k in ("saved", "status", "saran", "pilihan") if k in prof}
                                    if prof else None)
@@ -541,7 +554,9 @@ class ModelBench:
         parts: list[str] = []
         started = time.time()
         live = {"phase": "prompt", "case": case.title, "started": started, "tokens": 0, "reasoning_tokens": 0,
-                "first_token_s": None, "tps": None, "text": "", "approx_prompt_tokens": approx_prompt}
+                "first_token_s": None, "tps": None, "text": "", "approx_prompt_tokens": approx_prompt,
+                "model": model, "_parts": parts,
+                "_prompt": "\n\n".join(str(m.get("content") or "") for m in case.messages if m.get("role") == "user")}
         self._live[run_id] = live
         self._log(run_id, f"📨 Mengirim prompt ±{approx_prompt} token — model membaca konteks dulu "
                           f"(di CPU Pi ini bagian paling lama)", "prompt")

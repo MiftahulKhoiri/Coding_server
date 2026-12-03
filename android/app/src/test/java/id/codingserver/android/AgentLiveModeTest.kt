@@ -12,6 +12,9 @@ import id.codingserver.android.ui.agent.parseSearchReplace
 import id.codingserver.android.ui.agent.readingSheets
 import id.codingserver.android.ui.agent.parseArgsDraft
 import id.codingserver.android.ui.agent.thoughtNotes
+import id.codingserver.android.ui.agent.chatLiveMode
+import id.codingserver.android.ui.agent.benchLiveMode
+import id.codingserver.android.data.api.BenchLive
 import id.codingserver.android.data.api.AgentEvent
 import id.codingserver.android.ui.agent.decodePartialJsonString
 import id.codingserver.android.ui.agent.fencedBlocks
@@ -208,5 +211,32 @@ class AgentLiveModeTest {
         assertEquals(listOf("path" to "src/ma"), parseArgsDraft("{\"args\": {\"path\": \"src/ma"))
         assertEquals(emptyList<Pair<String, String>>(), parseArgsDraft("{\"tool\": \"x\""))
         assertEquals(listOf("Error: gagal.", "Perlu pindah", "lalu uji"), thoughtNotes("Error: gagal. Perlu pindah\nlalu uji"))
+    }
+
+    @Test fun chatLive() {
+        // belum ada jawaban
+        assertTrue(chatLiveMode("", "", "m", streaming = false) is LiveMode.Waiting)
+        assertEquals(LiveMode.Thinking("m", "hmm", "Berpikir"), chatLiveMode("", "hmm", "m", true))
+        // menulis file utuh
+        val full = chatLiveMode("Ini perbaikannya:\n```python file=src/app.py\nprint(1)\nx = ", "", "m", true)
+        assertEquals(LiveMode.Editor("src/app.py", "print(1)\nx = ", writing = true, status = "✍ Menulis…"), full)
+        // blok edit → diff di file asli
+        val ed = chatLiveMode("```edit file=a.py\n<<<<<<< SEARCH\nx = 1\n=======\nx = 2", "", "m", true) as LiveMode.Editor
+        assertEquals("a.py", ed.path); assertEquals("x = 1", ed.search); assertEquals("x = 2", ed.replace)
+        // kode tanpa file= tetap tampil di editor
+        assertEquals("potongan-kode.rs", (chatLiveMode("```rust\nfn main", "", "m", true) as LiveMode.Editor).path)
+        // teks biasa setelah blok → catatan pikiran "menulis jawaban"
+        val prose = chatLiveMode("```py file=a.py\nx\n```\nSekarang jalankan program dengan perintah berikut ini ya", "", "m", true)
+        assertEquals("Menulis jawaban", (prose as LiveMode.Thinking).note)
+    }
+
+    @Test fun benchLive() {
+        assertEquals(LiveMode.Loading("q", "q"), benchLiveMode(BenchLive(phase = "loading", model = "q"), "RUNNING"))
+        val r = benchLiveMode(BenchLive(phase = "prompt", case = "Perbaiki bug", prompt = "calc.py salah", model = "q"), "RUNNING")
+        assertEquals(LiveMode.Reading("q", listOf(LiveSheet("Perbaiki bug", "calc.py salah"))), r)
+        val w = benchLiveMode(BenchLive(phase = "writing", model = "q",
+            answer = "```json\n{\"tool\": \"write_file\", \"args\": {\"path\": \"calc.py\"}}\n```\n```python\ndef add"), "RUNNING")
+        assertEquals("def add", (w as LiveMode.Editor).code)
+        assertTrue(benchLiveMode(null, "PENDING") is LiveMode.Waiting)
     }
 }

@@ -456,6 +456,8 @@ import kotlinx.serialization.json.JsonElement
     val approx_prompt_tokens: Int? = null,
     /** Hanya untuk AI Agent: peran & model yang sedang bekerja. */
     val role: String? = null, val model: String? = null,
+    /** Uji Model: jawaban penuh sejauh ini & isi prompt kasus (saat dibaca) untuk layar Live. */
+    val answer: String = "", val prompt: String = "",
 )
 @Serializable data class BenchLogEntry(val ts: Double = 0.0, val kind: String = "", val text: String = "")
 @Serializable data class BenchCase(val id: String, val title: String = "", val category: String = "", val description: String = "")

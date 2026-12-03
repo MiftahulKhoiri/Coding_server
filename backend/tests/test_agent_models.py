@@ -496,3 +496,18 @@ def test_role_prompt_migrates_text_from_1_16(client, auth):
     assert ai.role_prompt("reviewer") == "TEKS-LAMA-116"
     client.delete(f"/api/v1/ai/agent-prompts/{pid}", headers=auth)
     assert client.get("/api/v1/ai/agent-models", headers=auth).json()["prompts"]["reviewer"] == "prompt_reviewer_asli"
+
+
+def test_bench_live_public_has_full_answer_and_prompt():
+    """Layar Live Uji Model: jawaban penuh (bukan 700 karakter terakhir) dan isi prompt saat dibaca."""
+    import time as _t
+
+    from backend.services.model_bench import ModelBench
+
+    parts = ["```json\n{\"tool\": \"write_file\"}\n```\n", "x" * 1000]
+    live = {"phase": "prompt", "started": _t.time(), "text": "abc", "_parts": parts, "_prompt": "Perbaiki calc.py"}
+    out = ModelBench._live_public(live)
+    assert out["prompt"] == "Perbaiki calc.py" and out["answer"].endswith("x" * 1000) and "_parts" not in out
+    live["phase"] = "writing"
+    out = ModelBench._live_public(live)
+    assert "prompt" not in out and len(out["answer"]) > 700 and out["elapsed"] >= 0

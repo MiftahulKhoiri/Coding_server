@@ -99,6 +99,7 @@ fun AiChatScreen(vm: AppViewModel, editor: EditorController, onOpenModels: () ->
     var status by remember { mutableStateOf<AIStatus?>(null) }
     var attach by remember { mutableStateOf(false) }
     var showHistory by remember { mutableStateOf(false) }
+    var showLive by remember { mutableStateOf(false) }
     val listState = rememberLazyListState()
     val scope = rememberCoroutineScope()
     val clipboard = LocalClipboardManager.current
@@ -153,8 +154,22 @@ fun AiChatScreen(vm: AppViewModel, editor: EditorController, onOpenModels: () ->
                 else -> "○ Belum ada model — ketuk untuk memilih" to Color.Gray
             }
             AssistChip(onClick = onOpenModels, label = { Text(label, color = color, maxLines = 1) }, modifier = Modifier.weight(1f))
+            // Layar penuh Live: lihat AI berpikir, menulis jawaban, dan mengetik kode/file secara langsung.
+            if (ui.busy || ui.messages.any { it.role == "assistant" })
+                androidx.compose.material3.TextButton(onClick = { showLive = true }) {
+                    Text(if (ui.busy) "🔴 Live" else "Live", maxLines = 1)
+                }
             IconButton(onClick = { chat.refreshConversations(); showHistory = true }) { Icon(Icons.Default.History, "Riwayat") }
             IconButton(enabled = !ui.busy, onClick = { chat.newConversation() }) { Icon(Icons.Default.Add, "Percakapan baru") }
+        }
+        val liveClient = client
+        if (showLive && liveClient != null) {
+            val msg = ui.messages.lastOrNull { it.role == "assistant" }
+            val loadingModel = status?.takeIf { it.status == "loading" }?.let { it.target ?: it.model ?: "model" }
+            id.codingserver.android.ui.agent.ChatLiveScreen(
+                liveClient, ui.projectId ?: project?.id, ui.title, msg?.content.orEmpty(), msg?.reasoning.orEmpty(),
+                msg?.model?.ifBlank { null } ?: status?.model.orEmpty(), streaming = ui.busy && msg?.streaming != false,
+                loadingModel = loadingModel, onClose = { showLive = false })
         }
         Text(ui.title, style = MaterialTheme.typography.labelMedium, modifier = Modifier.padding(horizontal = 12.dp), maxLines = 1)
         HorizontalDivider()

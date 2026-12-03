@@ -100,10 +100,19 @@ private val CodeStyle = TextStyle(fontFamily = FontFamily.Monospace, fontSize = 
  */
 @Composable
 fun AgentLiveScreen(c: ApiClient, task: AgentTask, events: List<AgentEvent>, statusText: String, onClose: () -> Unit) {
+    val sheets = remember(task.description, events.size) { readingSheets(task.description, events) }
+    val mode = liveMode(task.activity, statusText, task.current_op, sheets)
+    LiveScreen(c, task, mode, onClose) { LiveBottomBar(task, events) }
+}
+
+/**
+ * Layar penuh Live bersama (AI Agent, AI Chat, AI Lab). [task] dipakai untuk judul, status, waktu & kemajuan;
+ * [mode] menentukan adegan (editor, terminal, otak, kertas, RAM, …).
+ */
+@Composable
+fun LiveScreen(c: ApiClient, task: AgentTask, mode: LiveMode, onClose: () -> Unit, bottom: @Composable () -> Unit) {
     Dialog(onDismissRequest = onClose,
            properties = DialogProperties(usePlatformDefaultWidth = false, decorFitsSystemWindows = false)) {
-        val sheets = remember(task.description, events.size) { readingSheets(task.description, events) }
-        val mode = liveMode(task.activity, statusText, task.current_op, sheets)
         // Editor/terminal tetap tampil minimal beberapa detik: langkah tool sering selesai dalam sekejap dan
         // langsung tertimpa layar "memuat model", sehingga kode yang ditulis tidak sempat terlihat.
         var shown by remember { mutableStateOf(mode) }
@@ -141,8 +150,49 @@ fun AgentLiveScreen(c: ApiClient, task: AgentTask, events: List<AgentEvent>, sta
                     }
                 }
             }
-            LiveBottomBar(task, events)
+            bottom()
         }
+    }
+}
+
+/** Live AI Chat: jawaban yang sedang ditulis — berpikir, menulis teks, atau menulis/mengedit file. */
+@Composable
+fun ChatLiveScreen(c: ApiClient, projectId: String?, title: String, content: String, reasoning: String, model: String,
+                   streaming: Boolean, loadingModel: String? = null, onClose: () -> Unit) {
+    val task = AgentTask(id = "chat", project_id = projectId.orEmpty(), title = title,
+                         status = if (streaming) "EXECUTING" else "COMPLETED")
+    val mode = if (streaming && content.isBlank() && reasoning.isBlank() && loadingModel != null)
+        LiveMode.Loading(loadingModel, loadingModel) else chatLiveMode(content, reasoning, model, streaming)
+    LiveScreen(c, task, mode, onClose) {
+        Row(Modifier.fillMaxWidth().background(Panel).padding(horizontal = 12.dp, vertical = 8.dp),
+            verticalAlignment = Alignment.CenterVertically) {
+            Text("💬 AI Chat" + if (model.isNotBlank()) " · $model" else "", color = Fg, fontSize = 12.sp, maxLines = 1,
+                 overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f))
+            Text(if (streaming) "±${(content.length + reasoning.length) / 4} token" else "selesai", color = Dim, fontSize = 11.sp)
+        }
+    }
+}
+
+/** Live AI Lab (Uji Model): model yang sedang mengerjakan kasus uji. Data diperbarui tiap detik. */
+@Composable
+fun BenchLiveScreen(c: ApiClient, runId: String, onClose: () -> Unit) {
+    var run by remember(runId) { mutableStateOf<id.codingserver.android.data.api.BenchRun?>(null) }
+    LaunchedEffect(runId) {
+        while (true) {
+            apiCall { c.api.benchRun(runId) }.onSuccess { run = it }
+            if (run?.status !in setOf(null, "PENDING", "RUNNING")) break
+            delay(1000)
+        }
+    }
+    val r = run
+    val task = AgentTask(
+        id = runId, title = "Uji ${r?.model.orEmpty()}" + (r?.live?.case?.let { " · $it" } ?: ""),
+        status = if (r == null || r.status in setOf("PENDING", "RUNNING")) "EXECUTING" else "COMPLETED",
+        progress = if (r != null && r.total_cases > 0) r.done_cases.toDouble() / r.total_cases else 0.0,
+        current_op = r?.current.orEmpty(), steps_used = r?.done_cases ?: 0, max_steps = r?.total_cases ?: 0, live = r?.live,
+    )
+    LiveScreen(c, task, benchLiveMode(r?.live, r?.status ?: "PENDING"), onClose) {
+        LiveBottomBar(task, emptyList(), unit = "kasus")
     }
 }
 
@@ -189,7 +239,7 @@ private fun LiveTopBar(task: AgentTask, mode: LiveMode, onClose: () -> Unit) {
 }
 
 @Composable
-private fun LiveBottomBar(task: AgentTask, events: List<AgentEvent>) {
+private fun LiveBottomBar(task: AgentTask, events: List<AgentEvent>, unit: String = "langkah") {
     // Jejak singkat 4 aksi terakhir: memberi rasa "alur kerja" agen.
     val trail = events.asReversed().asSequence().filter { it.kind == "tool_call" }.take(4).toList().asReversed()
         .map { (it.data["tool"] as? JsonPrimitive)?.contentOrNull.orEmpty() }
@@ -199,7 +249,7 @@ private fun LiveBottomBar(task: AgentTask, events: List<AgentEvent>) {
         Row(verticalAlignment = Alignment.CenterVertically) {
             Text(task.current_op.ifBlank { "—" }, color = Fg, fontSize = 12.sp, maxLines = 1,
                  overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f))
-            Text("  langkah ${task.steps_used}/${task.max_steps}", color = Dim, fontSize = 11.sp)
+            Text("  $unit ${task.steps_used}/${task.max_steps}", color = Dim, fontSize = 11.sp)
         }
     }
 }

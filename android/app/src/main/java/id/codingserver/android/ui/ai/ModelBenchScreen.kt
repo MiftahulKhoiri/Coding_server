@@ -315,6 +315,9 @@ private fun RunRow(c: ApiClient, r: BenchRun, expanded: Boolean, onToggle: () ->
             // Log langsung: selalu tampil selama uji berjalan, tanda program sedang bekerja.
             if (active) {
                 HorizontalDivider(Modifier.padding(vertical = 4.dp))
+                var showLive by remember(r.id) { mutableStateOf(false) }
+                Button(onClick = { showLive = true }) { Text("🔴 Live — lihat model bekerja") }
+                if (showLive) id.codingserver.android.ui.agent.BenchLiveScreen(c, r.id) { showLive = false }
                 BenchLiveLog(c, r.id)
             } else if (expanded) {
                 TextButton(onClick = onDetail) { Text("Lihat detail & log") }
