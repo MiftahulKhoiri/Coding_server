@@ -31,7 +31,7 @@ from backend.services import agent_tools
 from backend.services import ai_providers
 from backend.services.agent_service import (answer_or_reasoning, continuation_prompt, extract_call,
                                             parse_continuation, system_prompt)
-from backend.services.ai_edits import EditError, apply_replace, parse_edits
+from backend.services.ai_edits import EditError, apply_replace, normalize_search_replace, parse_edits
 from backend.services.model_profiles import describe
 
 log = get_logger("bench")
@@ -110,7 +110,7 @@ def _file_after(call: dict, code: str | None, path: str, original: str) -> tuple
         if "search" in a:
             blocks.append((str(a["search"]), str(a.get("replace", ""))))
         elif code:
-            for e in parse_edits(f"```edit file={path}\n{code}```"):
+            for e in parse_edits(f"```edit file={path}\n{normalize_search_replace(code)}```"):
                 blocks.extend(e.blocks)
         if not blocks:
             return None, "edit_file tanpa SEARCH/REPLACE"

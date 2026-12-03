@@ -69,6 +69,17 @@ def _path_from_heading(text_before: str) -> str | None:
     return next(g for g in m.groups() if g)
 
 
+_SR_SEP = re.compile(r"^={5,9}[ \t]*$", re.M)
+
+
+def normalize_search_replace(code: str) -> str:
+    """Lengkapi blok SEARCH/REPLACE yang baris pembukanya hilang — mis. model menulis ```SEARCH sebagai label
+    pagar lalu langsung isi lama, =======, isi baru, >>>>>>> REPLACE (gaya gpt-oss)."""
+    if "<<<<<<<" in code or ">>>>>>>" not in code or not _SR_SEP.search(code):
+        return code
+    return "<<<<<<< SEARCH\n" + code.lstrip("\n")
+
+
 def parse_edits(answer: str) -> list[Edit]:
     """Temukan blok kode yang ditujukan ke file tertentu. Editan ke file yang sama digabung berurutan."""
     out: list[Edit] = []

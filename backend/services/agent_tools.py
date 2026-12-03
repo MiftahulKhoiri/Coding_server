@@ -264,9 +264,9 @@ async def _edit_file(ctx: ToolContext, a: dict) -> str:
     if "search" in a:
         blocks.append((a["search"], a.get("replace", "")))
     elif ctx.code_block:
-        from backend.services.ai_edits import parse_edits
+        from backend.services.ai_edits import normalize_search_replace, parse_edits
 
-        parsed = parse_edits(f"```edit file={a['path']}\n{ctx.code_block}```")
+        parsed = parse_edits(f"```edit file={a['path']}\n{normalize_search_replace(ctx.code_block)}```")
         for e in parsed:
             blocks.extend(e.blocks)
     if not blocks:

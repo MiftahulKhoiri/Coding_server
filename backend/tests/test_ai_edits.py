@@ -184,3 +184,14 @@ def test_chat_edits_apply_revert_and_auto(client, auth, token, project):
 
     client.post("/api/v1/ai/unload", headers=auth)
     client.delete(f"/api/v1/ai/connections/{cid}", headers=auth)
+
+
+def test_normalize_search_replace_missing_opening_marker():
+    from backend.services.ai_edits import normalize_search_replace, parse_edits
+    code = "def add(a, b):\n    return a - b\n=======\ndef add(a, b):\n    return a + b\n>>>>>>> REPLACE\n"
+    fixed = normalize_search_replace(code)
+    blocks = [b for e in parse_edits(f"```edit file=calc.py\n{fixed}```") for b in e.blocks]
+    assert blocks == [("def add(a, b):\n    return a - b\n", "def add(a, b):\n    return a + b\n")]
+    ok = "<<<<<<< SEARCH\nx\n=======\ny\n>>>>>>> REPLACE\n"
+    assert normalize_search_replace(ok) == ok          # sudah lengkap: tidak diubah
+    assert normalize_search_replace("print(1)\n") == "print(1)\n"  # bukan editan: tidak diubah
