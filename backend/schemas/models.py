@@ -455,6 +455,13 @@ class ContextIn(BaseModel):
     models: dict[str, int | None] | None = None
 
 
+class ContextRemoteIn(BaseModel):
+    """Kontrol jarak jauh Llama_server_lokal untuk koneksi llama-server di mesin lain (llama-lokal token)."""
+    connection_id: str
+    url: str = Field(min_length=3, max_length=300)
+    token: str = Field(min_length=8, max_length=200)
+
+
 class ModelBenchIn(BaseModel):
     targets: list[AgentModelTarget] = Field(min_length=1, max_length=10)
     mode: Literal["cepat", "kalibrasi"] = "cepat"

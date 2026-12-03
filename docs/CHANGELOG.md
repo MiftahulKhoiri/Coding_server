@@ -1,5 +1,19 @@
 # Changelog
 
+## 1.18.0 — 2026-12-03
+### Ditambah
+- **Konteks model untuk llama-server di mesin lain**: bila llama-server berjalan di mesin terpisah (mis. Pi 5
+  khusus llama-server, CODING_SERVER di Pi 3), Konteks model kini terhubung ke **kontrol jarak jauh
+  Llama_server_lokal** (`llama-control`, port llama-server + 1, mis. 8081). Di mesin llama-server jalankan
+  `llama-lokal token`, lalu di APK: *AI Agent → Konteks model → 🔗 Hubungkan* (alamat + token, diuji sebelum
+  disimpan; token terenkripsi). Simpan ukuran konteks → mesin llama-server menulis file presetnya sendiri dan
+  router membacanya ulang tanpa restart. Diagnosis (`-c` mengalahkan preset, router belum memakai preset) datang
+  dari mesin itu. Anggaran riwayat AI Agent memakai salinan konteks terakhir dari mesin jauh.
+- Bila llama-server tidak berjalan di mesin CODING_SERVER, APK tidak lagi menampilkan perintah `sudo sed …` yang
+  tidak berlaku, melainkan petunjuk `llama-lokal token` + tombol **Hubungkan**.
+- API: `PUT /ai/context/remote {connection_id, url, token}`, `DELETE /ai/context/remote?connection_id=`;
+  `GET /ai/context` menambah `mode` (local/remote), `remote`, `needs_remote`, `control_url_guess`.
+
 ## 1.17.0 — 2026-12-03
 ### Diubah
 - **Pustaka prompt per peran AI Agent**: prompt peran kini berupa file Markdown di folder `agent_prompts/`

@@ -64,7 +64,7 @@ def test_context_status_and_save_reloads_router(client, auth, router):
     st = client.get(f"/api/v1/ai/context?connection_id={router}", headers=auth).json()
     assert {m["id"]: m["ctx"] for m in st["models"]} == {"coder": 8192, "kecil": 8192}
     assert st["default_ctx"] is None and not st["ready"] and st["problems"]  # router lokal tidak ditemukan
-    assert "--models-preset" in st["fix_command"]
+    assert st["fix_command"] == "llama-lokal token" and st["needs_remote"]
     r = client.put("/api/v1/ai/context", json={"connection_id": router, "default_ctx": 16384,
                                                "models": {"kecil": 4096}}, headers=auth)
     assert r.status_code == 200, r.text
@@ -109,3 +109,48 @@ def test_fix_command_edits_service(tmp_path):
     line = [x for x in unit.read_text().splitlines() if x.startswith("ExecStart=")][0]
     assert " -c 8192" not in line and line.count("--models-preset") == 1
     assert f"llama-server --models-preset {tmp_path / 'p.ini'} --models-dir" in line and line.endswith("--port 8080")
+
+
+REMOTE = {"content": "version = 1\n\n[*]\nc = 8192\n", "puts": []}
+
+
+async def _remote(request: httpx.Request) -> httpx.Response:
+    """llama-server (port 59999) + kontrol jarak jauh Llama_server_lokal (port 60000) di mesin lain."""
+    if request.url.port == 60000:
+        if request.headers.get("authorization") != "Bearer rahasia-123":
+            return httpx.Response(401, json={"error": "token salah"})
+        if request.method == "PUT":
+            REMOTE["content"] = json.loads(request.content)["content"]
+            REMOTE["puts"].append(REMOTE["content"])
+        return httpx.Response(200, json={"path": "/home/pi5/models/coding_server_presets.ini",
+                                         "content": REMOTE["content"], "problems": [], "hostname": "pi5",
+                                         "preset_active": True, "reloaded": True})
+    return await _router(request)
+
+
+def test_remote_control(client, auth, router, monkeypatch):
+    monkeypatch.setattr(llama_context, "http_client",
+                        lambda timeout=30.0: httpx.AsyncClient(transport=httpx.MockTransport(_remote), timeout=timeout))
+    monkeypatch.setattr(llama_context, "router_process", lambda port=None: None)  # router TIDAK di mesin ini
+    st = client.get(f"/api/v1/ai/context?connection_id={router}", headers=auth).json()
+    assert st["mode"] == "local" and st["needs_remote"] and st["control_url_guess"] == "http://router.test:60000"
+    assert st["fix_command"] == "llama-lokal token"
+
+    bad = client.put("/api/v1/ai/context/remote", json={"connection_id": router, "url": "router.test:60000",
+                                                       "token": "salah-sekali"}, headers=auth)
+    assert bad.status_code == 400 and "Token" in bad.json()["error"]["message"]
+    st = client.put("/api/v1/ai/context/remote", json={"connection_id": router, "url": "router.test:60000/",
+                                                      "token": "rahasia-123"}, headers=auth).json()
+    assert st["mode"] == "remote" and st["remote"]["url"] == "http://router.test:60000" and st["ready"]
+    assert st["default_ctx"] == 8192 and st["preset_file"].startswith("pi5:")
+
+    st = client.put("/api/v1/ai/context", json={"connection_id": router, "default_ctx": 16384,
+                                               "models": {"coder": 12288}}, headers=auth).json()
+    assert "[*]\nc = 16384" in REMOTE["puts"][-1] and "[coder]\nc = 12288" in REMOTE["puts"][-1]
+    assert st["default_ctx"] == 16384 and {m["id"]: m["override"] for m in st["models"]}["coder"] == 12288
+    ctx = client.app.state.services.llama_ctx
+    assert ctx.ctx_for("coder") == 12288 and ctx.ctx_for("kecil") == 16384  # dari salinan terakhir mesin lain
+    assert ctx.remote(router)["token"] == "rahasia-123"
+
+    st = client.delete(f"/api/v1/ai/context/remote?connection_id={router}", headers=auth).json()
+    assert st["mode"] == "local" and ctx.remote(router) is None

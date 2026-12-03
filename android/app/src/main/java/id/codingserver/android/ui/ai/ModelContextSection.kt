@@ -12,6 +12,7 @@ import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
@@ -32,6 +33,7 @@ import id.codingserver.android.data.api.AIConnection
 import id.codingserver.android.data.api.ApiClient
 import id.codingserver.android.data.api.ContextIn
 import id.codingserver.android.data.api.ContextModel
+import id.codingserver.android.data.api.ContextRemoteIn
 import id.codingserver.android.data.api.ContextStatus
 import id.codingserver.android.data.api.apiCall
 import id.codingserver.android.ui.AppViewModel
@@ -61,6 +63,7 @@ fun ModelContextSection(vm: AppViewModel, c: ApiClient, conns: List<AIConnection
     var error by remember { mutableStateOf<String?>(null) }
     var saving by remember { mutableStateOf(false) }
     var editing by remember { mutableStateOf<ContextModel?>(null) }
+    var connecting by remember { mutableStateOf(false) }
     val scope = rememberCoroutineScope()
     val clipboard = LocalClipboardManager.current
 
@@ -97,19 +100,52 @@ fun ModelContextSection(vm: AppViewModel, c: ApiClient, conns: List<AIConnection
         error?.let { Text(it, color = MaterialTheme.colorScheme.error, style = MaterialTheme.typography.bodySmall) }
         val s = st ?: run { if (error == null) Text("Memuat…", style = MaterialTheme.typography.bodySmall); return@AiSection }
 
-        if (s.problems.isNotEmpty()) {
+        if (s.mode == "remote") {
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Text("🔗 llama-server jarak jauh: ${s.remote?.url}", style = MaterialTheme.typography.labelMedium,
+                     modifier = Modifier.weight(1f))
+                if (isAdmin) TextButton(onClick = { connecting = true }) { Text("Ubah") }
+                if (isAdmin) TextButton(enabled = !saving, onClick = {
+                    scope.launch {
+                        apiCall { c.api.aiContextRemoteDelete(s.connection_id) }.onSuccess { st = it; vm.toast("Kontrol jarak jauh dilepas") }
+                            .onFailure { vm.toast(it.message ?: "Gagal") }
+                    }
+                }) { Text("Lepas") }
+            }
+        }
+        if (s.needs_remote) {
+            Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                Text("⚠ llama-server tidak berjalan di mesin ini", color = WarnAmber, fontWeight = FontWeight.Bold,
+                     style = MaterialTheme.typography.bodySmall)
+                Text("Bila llama-server ada di mesin lain (mis. Pi 5 dengan Llama_server_lokal), hubungkan kontrol " +
+                         "jarak jauhnya supaya ukuran konteks di sini dipakai llama-server di sana. Di mesin itu jalankan:",
+                     style = MaterialTheme.typography.bodySmall)
+                SelectionContainer {
+                    Text("llama-lokal token", fontFamily = FontFamily.Monospace, style = MaterialTheme.typography.labelMedium)
+                }
+                Text("lalu isi alamat & token yang ditampilkan.", style = MaterialTheme.typography.bodySmall)
+                Row {
+                    if (isAdmin) TextButton(onClick = { connecting = true }) { Text("🔗 Hubungkan") }
+                    TextButton(onClick = { scope.launch { load() } }) { Text("Periksa lagi") }
+                }
+            }
+            HorizontalDivider()
+        } else if (s.problems.isNotEmpty()) {
             Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
                 Text("⚠ Belum aktif di llama-server:", color = WarnAmber, fontWeight = FontWeight.Bold,
                      style = MaterialTheme.typography.bodySmall)
                 s.problems.forEach { Text("• $it", color = WarnAmber, style = MaterialTheme.typography.bodySmall) }
-                Text("Jalankan sekali di Raspberry Pi (butuh sandi sudo):", style = MaterialTheme.typography.labelMedium)
-                SelectionContainer {
-                    Text(s.fix_command, fontFamily = FontFamily.Monospace, style = MaterialTheme.typography.labelSmall)
+                if (s.fix_command.isNotBlank()) {
+                    Text(if (s.mode == "remote") "Jalankan di mesin llama-server:" else "Jalankan sekali di Raspberry Pi (butuh sandi sudo):",
+                         style = MaterialTheme.typography.labelMedium)
+                    SelectionContainer {
+                        Text(s.fix_command, fontFamily = FontFamily.Monospace, style = MaterialTheme.typography.labelSmall)
+                    }
                 }
                 Row {
-                    TextButton(onClick = { clipboard.setText(AnnotatedString(s.fix_command)); vm.toast("Perintah disalin") }) {
-                        Text("Salin perintah")
-                    }
+                    if (s.fix_command.isNotBlank()) TextButton(onClick = {
+                        clipboard.setText(AnnotatedString(s.fix_command)); vm.toast("Perintah disalin")
+                    }) { Text("Salin perintah") }
                     TextButton(onClick = { scope.launch { load() } }) { Text("Periksa lagi") }
                 }
             }
@@ -146,6 +182,41 @@ fun ModelContextSection(vm: AppViewModel, c: ApiClient, conns: List<AIConnection
             }
         }
         Text("File: ${s.preset_file}", style = MaterialTheme.typography.labelSmall)
+    }
+
+    if (connecting) st?.let { s ->
+        var url by remember { mutableStateOf(s.remote?.url ?: s.control_url_guess) }
+        var token by remember { mutableStateOf("") }
+        var busy by remember { mutableStateOf(false) }
+        var err by remember { mutableStateOf<String?>(null) }
+        AlertDialog(
+            onDismissRequest = { connecting = false },
+            title = { Text("🔗 Kontrol jarak jauh llama-server") },
+            text = {
+                Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                    Text("Di mesin llama-server (Llama_server_lokal) jalankan `llama-lokal token`, lalu salin alamat " +
+                             "dan token-nya ke sini. Token hanya bisa mengubah ukuran konteks.",
+                         style = MaterialTheme.typography.bodySmall)
+                    OutlinedTextField(url, { url = it }, singleLine = true, label = { Text("Alamat (mis. http://192.168.1.10:8081)") },
+                                      modifier = Modifier.fillMaxWidth())
+                    OutlinedTextField(token, { token = it.trim() }, singleLine = true, label = { Text("Token") },
+                                      modifier = Modifier.fillMaxWidth())
+                    err?.let { Text(it, color = MaterialTheme.colorScheme.error, style = MaterialTheme.typography.bodySmall) }
+                }
+            },
+            confirmButton = {
+                TextButton(enabled = !busy && url.isNotBlank() && token.length >= 8, onClick = {
+                    busy = true; err = null
+                    scope.launch {
+                        apiCall { c.api.aiContextRemote(ContextRemoteIn(s.connection_id, url.trim(), token)) }
+                            .onSuccess { st = it; connecting = false; vm.toast("Terhubung ke llama-server jarak jauh") }
+                            .onFailure { err = it.message }
+                        busy = false
+                    }
+                }) { Text(if (busy) "Menguji…" else "Hubungkan") }
+            },
+            dismissButton = { TextButton(onClick = { connecting = false }) { Text("Batal") } },
+        )
     }
 
     editing?.let { m ->

@@ -323,7 +323,13 @@ import kotlinx.serialization.json.JsonElement
     val connection_id: String, val preset_file: String = "", val default_ctx: Int? = null,
     val models: List<ContextModel> = emptyList(), val problems: List<String> = emptyList(), val ready: Boolean = false,
     val fix_command: String = "",
+    /** local = file preset di mesin ini; remote = lewat kontrol jarak jauh Llama_server_lokal di mesin lain. */
+    val mode: String = "local", val remote: ContextRemote? = null,
+    /** true: llama-server tidak berjalan di mesin ini -> tawarkan hubungkan kontrol jarak jauh. */
+    val needs_remote: Boolean = false, val control_url_guess: String = "",
 )
+@Serializable data class ContextRemote(val url: String)
+@Serializable data class ContextRemoteIn(val connection_id: String, val url: String, val token: String)
 /** models: nama -> token; 0 = kembali ikut bawaan. */
 @Serializable data class ContextIn(val connection_id: String, val default_ctx: Int? = null,
                                    val models: Map<String, Int>? = null)

@@ -6,6 +6,10 @@ tanpa restart: model yang pengaturannya berubah dibongkar, lalu dimuat lagi deng
 PENTING: argumen baris perintah router (mis. `-c 8192` di service) SELALU mengalahkan preset. Karena itu
 status() memeriksa proses router lokal dan memberi peringatan beserta perintah perbaikannya.
 
+llama-server di MESIN LAIN (mis. CODING_SERVER di Pi 3, llama-server di Pi 5): file preset ada di mesin
+llama-server, jadi dikelola lewat "kontrol jarak jauh" Llama_server_lokal (scripts/control-api.py, port 8081,
+token dari `llama-lokal token`). Alamat & token disimpan per koneksi (token terenkripsi).
+
 File ini dikelola penuh oleh CODING_SERVER (ditulis ulang utuh setiap simpan):
     version = 1
     [*]
@@ -16,9 +20,10 @@ File ini dikelola penuh oleh CODING_SERVER (ditulis ulang utuh setiap simpan):
 from __future__ import annotations
 
 import configparser
+import json
 import os
-import time
 from pathlib import Path
+from urllib.parse import urlsplit
 
 import httpx
 import psutil
@@ -40,15 +45,13 @@ def check_ctx(v: int | None) -> int | None:
     return v
 
 
-def read_presets(path: Path) -> dict:
-    """{'default': int|None, 'models': {nama: int}} dari file preset (kosong bila belum ada)."""
+def parse_presets(text: str) -> dict:
+    """{'default': int|None, 'models': {nama: int}} dari isi file preset."""
     out: dict = {"default": None, "models": {}}
-    if not path.is_file():
-        return out
     cp = configparser.ConfigParser(inline_comment_prefixes=(";", "#"), strict=False, interpolation=None)
     try:
-        cp.read_string("[__top__]\n" + path.read_text(encoding="utf-8"))
-    except (configparser.Error, OSError):
+        cp.read_string("[__top__]\n" + text)
+    except configparser.Error:
         return out
 
     def ctx_of(sec) -> int | None:
@@ -71,18 +74,50 @@ def read_presets(path: Path) -> dict:
     return out
 
 
-def write_presets(path: Path, default: int | None, models: dict[str, int]) -> None:
-    lines = [HEADER.format(path=path), "version = 1", ""]
+def read_presets(path: Path) -> dict:
+    """Isi file preset lokal (kosong bila belum ada)."""
+    if not path.is_file():
+        return {"default": None, "models": {}}
+    try:
+        return parse_presets(path.read_text(encoding="utf-8"))
+    except OSError:
+        return {"default": None, "models": {}}
+
+
+def render_presets(path_label: str, default: int | None, models: dict[str, int]) -> str:
+    lines = [HEADER.format(path=path_label), "version = 1", ""]
     if default:
         lines += ["[*]", f"c = {default}", ""]
     for name in sorted(models):
         if "]" in name or "\n" in name:
             raise AppError(f"Nama model tidak valid: {name!r}", code="bad_model")
         lines += [f"[{name}]", f"c = {models[name]}", ""]
+    return "\n".join(lines)
+
+
+def write_presets(path: Path, default: int | None, models: dict[str, int]) -> None:
+    content = render_presets(str(path), default, models)
     path.parent.mkdir(parents=True, exist_ok=True)
     tmp = path.with_suffix(".tmp")
-    tmp.write_text("\n".join(lines), encoding="utf-8")
+    tmp.write_text(content, encoding="utf-8")
     os.replace(tmp, path)
+
+
+def control_url_guess(base_url: str) -> str:
+    """Alamat kontrol jarak jauh Llama_server_lokal: host llama-server, port llama-server + 1."""
+    u = urlsplit(base_url)
+    port = (u.port or (443 if u.scheme == "https" else 80)) + 1
+    return f"http://{u.hostname}:{port}" if u.hostname else ""
+
+
+def normalize_control_url(url: str) -> str:
+    url = (url or "").strip().rstrip("/")
+    if "://" not in url:
+        url = "http://" + url
+    u = urlsplit(url)
+    if u.scheme not in ("http", "https") or not u.hostname:
+        raise AppError("Alamat kontrol tidak valid (contoh: http://192.168.1.10:8081)", code="bad_control_url")
+    return f"{u.scheme}://{u.netloc}"
 
 
 def router_process(port: int | None = None) -> dict | None:
@@ -143,33 +178,107 @@ class LlamaContextService:
             raise AppError("Pengaturan konteks hanya untuk koneksi llama-server (mode router)", code="not_router")
         return row, row["base_url"]
 
+    # ---------- kontrol jarak jauh (llama-server di mesin lain) ----------
+    @staticmethod
+    def _key(cid: str) -> str:
+        return f"llama_control:{cid}"
+
+    def remote(self, cid: str) -> dict | None:
+        row = self.ai.db.one("SELECT value FROM meta WHERE key=?", (self._key(cid),))
+        if not row:
+            return None
+        try:
+            data = json.loads(row["value"])
+            return {"url": data["url"], "token": self.ai.secrets.decrypt(data["token"]) or ""}
+        except (ValueError, KeyError):
+            return None
+
+    async def _remote_call(self, r: dict, method: str, content: str | None = None) -> dict:
+        headers = {"Authorization": f"Bearer {r['token']}"}
+        async with http_client(30) as c:
+            try:
+                if method == "GET":
+                    resp = await c.get(f"{r['url']}/preset", headers=headers)
+                else:
+                    resp = await c.put(f"{r['url']}/preset", headers=headers, json={"content": content})
+            except httpx.HTTPError as e:
+                raise AppError(f"Kontrol jarak jauh llama-server tidak bisa dihubungi ({r['url']}): {e}. Pastikan "
+                               "service llama-control jalan di mesin llama-server (llama-lokal status).",
+                               code="control_unreachable", status_code=502)
+        if resp.status_code == 401:
+            raise AppError("Token kontrol jarak jauh salah. Lihat token di mesin llama-server: llama-lokal token",
+                           code="control_token", status_code=400)
+        try:
+            data = resp.json()
+        except ValueError:
+            data = {}
+        if not resp.is_success:
+            raise AppError(f"Kontrol jarak jauh menolak: {data.get('error') or resp.status_code}", code="control_error",
+                           status_code=502)
+        return data
+
+    async def connect_remote(self, cid: str, url: str, token: str) -> dict:
+        self._router(cid)
+        r = {"url": normalize_control_url(url), "token": (token or "").strip()}
+        if not r["token"]:
+            raise AppError("Token wajib diisi (lihat di mesin llama-server: llama-lokal token)", code="control_token")
+        await self._remote_call(r, "GET")  # uji dulu: alamat & token benar
+        self.ai.db.execute("INSERT OR REPLACE INTO meta(key, value) VALUES(?, ?)", (self._key(cid), json.dumps(
+            {"url": r["url"], "token": self.ai.secrets.encrypt(r["token"])})))
+        return await self.status(cid)
+
+    async def disconnect_remote(self, cid: str) -> dict:
+        self.ai.db.execute("DELETE FROM meta WHERE key IN (?, ?)", (self._key(cid), f"llama_ctx_cache:{cid}"))
+        return await self.status(cid)
+
+    def _cache(self, cid: str, presets: dict) -> None:
+        self.ai.db.execute("INSERT OR REPLACE INTO meta(key, value) VALUES(?, ?)",
+                           (f"llama_ctx_cache:{cid}", json.dumps(presets)))
+
+    # ---------- status & simpan ----------
     async def status(self, cid: str) -> dict:
         row, base = self._router(cid)
-        presets = read_presets(self.path)
+        r = self.remote(cid)
         models = await router_models(base)
-        port = None
-        try:
-            port = int(base.rsplit(":", 1)[1].split("/")[0])
-        except (IndexError, ValueError):
-            pass
-        proc = router_process(port)
-        problems = []
-        if proc is None:
-            problems.append("Proses llama-server router tidak ditemukan di mesin ini; file preset hanya berlaku bila "
-                            "router berjalan di Pi yang sama.")
+        limits = {"min": CTX_MIN, "max": CTX_MAX, "step": CTX_STEP}
+        guess = control_url_guess(base)
+        if r:
+            st = await self._remote_call(r, "GET")
+            presets = parse_presets(st.get("content") or "")
+            self._cache(cid, presets)
+            problems = list(st.get("problems") or [])
+            out = {"connection_id": cid, "mode": "remote", "preset_file": f"{st.get('hostname') or r['url']}:"
+                                                                         f"{st.get('path') or '-'}",
+                   "remote": {"url": r["url"]}, "control_url_guess": guess, "router": None,
+                   "fix_command": "llama-lokal restart" if problems else ""}
         else:
-            if proc["preset"] != str(self.path):
-                problems.append(f"Router belum memakai file preset ini. Tambahkan: --models-preset {self.path}")
-            if proc["cli_ctx"]:
-                problems.append(f"Router dijalankan dengan -c {proc['cli_ctx']}; argumen ini MENGALAHKAN preset. "
-                                "Hapus -c dari perintah/service llama-server.")
+            presets = read_presets(self.path)
+            port = None
+            try:
+                port = int(base.rsplit(":", 1)[1].split("/")[0])
+            except (IndexError, ValueError):
+                pass
+            proc = router_process(port)
+            problems = []
+            if proc is None:
+                problems.append("llama-server tidak berjalan di mesin ini. Bila llama-server ada di mesin lain "
+                                "(mis. Pi 5 dengan Llama_server_lokal), hubungkan kontrol jarak jauhnya: jalankan "
+                                "`llama-lokal token` di mesin itu lalu isi alamat & token di sini.")
+            else:
+                if proc["preset"] != str(self.path):
+                    problems.append(f"Router belum memakai file preset ini. Tambahkan: --models-preset {self.path}")
+                if proc["cli_ctx"]:
+                    problems.append(f"Router dijalankan dengan -c {proc['cli_ctx']}; argumen ini MENGALAHKAN preset. "
+                                    "Hapus -c dari perintah/service llama-server.")
+            out = {"connection_id": cid, "mode": "local", "preset_file": str(self.path), "remote": None,
+                   "control_url_guess": guess, "router": proc,
+                   "fix_command": "llama-lokal token" if proc is None else self.fix_command(proc)}
         for m in models:
             m["configured"] = presets["models"].get(m["id"]) or presets["default"]
             m["override"] = presets["models"].get(m["id"])
-        return {"connection_id": cid, "preset_file": str(self.path), "default_ctx": presets["default"],
-                "models": models, "router": proc, "problems": problems, "ready": not problems,
-                "limits": {"min": CTX_MIN, "max": CTX_MAX, "step": CTX_STEP},
-                "fix_command": self.fix_command(proc)}
+        out.update(default_ctx=presets["default"], models=models, problems=problems, ready=not problems,
+                   needs_remote=out["mode"] == "local" and out["router"] is None, limits=limits)
+        return out
 
     def fix_command(self, proc: dict | None) -> str:
         """Perintah sekali-jalan (butuh sudo) untuk service systemd llama-server."""
@@ -184,7 +293,12 @@ class LlamaContextService:
         if busy:
             raise AppError("Ada task AI Agent yang sedang berjalan. Jeda/tunggu selesai dulu: model yang konteksnya "
                            "berubah akan dimuat ulang.", code="agent_busy", status_code=409)
-        cur = read_presets(self.path)
+        r = self.remote(cid)
+        if r:
+            st = await self._remote_call(r, "GET")
+            cur, label = parse_presets(st.get("content") or ""), st.get("path") or "preset"
+        else:
+            cur, label = read_presets(self.path), str(self.path)
         default = check_ctx(default_ctx) if default_ctx is not None else cur["default"]
         merged = dict(cur["models"])
         for name, v in (models or {}).items():
@@ -192,11 +306,29 @@ class LlamaContextService:
                 merged.pop(name, None)  # ikut bawaan
             else:
                 merged[name] = check_ctx(v)
-        write_presets(self.path, default, merged)
-        await router_models(base, reload=True)  # router membaca ulang preset; model yang berubah dibongkar
+        if r:
+            # mesin llama-server menulis file & menyuruh router membacanya ulang
+            await self._remote_call(r, "PUT", render_presets(label, default, merged))
+        else:
+            write_presets(self.path, default, merged)
+            await router_models(base, reload=True)  # router membaca ulang preset; model yang berubah dibongkar
         return await self.status(cid)
 
     def ctx_for(self, model: str) -> int | None:
-        """Konteks yang dikonfigurasi untuk model (dipakai agen untuk anggaran riwayat)."""
-        p = read_presets(self.path)
-        return p["models"].get(model) or p["default"]
+        """Konteks yang dikonfigurasi untuk model (dipakai agen untuk anggaran riwayat).
+
+        Untuk llama-server jarak jauh dipakai salinan terakhir (diperbarui setiap status/simpan)."""
+        sources = []
+        for row in self.ai.db.all("SELECT value FROM meta WHERE key LIKE 'llama_ctx_cache:%'"):
+            try:
+                sources.append(json.loads(row["value"]))
+            except ValueError:
+                pass
+        sources.append(read_presets(self.path))
+        for p in sources:
+            if p.get("models", {}).get(model):
+                return p["models"][model]
+        for p in sources:
+            if p.get("default"):
+                return p["default"]
+        return None

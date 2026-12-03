@@ -5,7 +5,7 @@ from fastapi import APIRouter, Depends, WebSocket, WebSocketDisconnect
 from backend.core.exceptions import AppError, Forbidden
 from backend.core.permissions import intersect_for_ai
 from backend.dependencies import Services, current_user, project_dir, require, services, ws_user
-from backend.schemas.models import ContextIn
+from backend.schemas.models import ContextIn, ContextRemoteIn
 from backend.schemas.models import (AgentModelsIn, AgentPromptIn, AgentPromptUpdate, AIApply, AIChat, AIConnectionIn, AIConversationIn, AIDecision,
                                     AIProposal, AISettingsIn, ModelBenchIn, ModelProfileImport, ModelProfileIn,
                                     OkResponse)
@@ -107,6 +107,22 @@ def update_agent_models(body: AgentModelsIn, user: dict = Depends(require("ai_ma
 @router.get("/context", summary="Ukuran konteks per model llama-server (dikonfigurasi & yang sedang dipakai) + diagnosis")
 async def context_status(connection_id: str, _: dict = Depends(current_user), svc: Services = Depends(services)):
     return await svc.llama_ctx.status(connection_id)
+
+
+@router.put("/context/remote", summary="Hubungkan kontrol jarak jauh llama-server di mesin lain (alamat + token)")
+async def context_remote(body: ContextRemoteIn, user: dict = Depends(require("ai_manage")),
+                         svc: Services = Depends(services)):
+    out = await svc.llama_ctx.connect_remote(body.connection_id, body.url, body.token)
+    svc.db.audit("ai_context_remote", user=user, detail={"connection_id": body.connection_id, "url": out["remote"]["url"]})
+    return out
+
+
+@router.delete("/context/remote", summary="Lepas kontrol jarak jauh (kembali ke file preset lokal)")
+async def context_remote_delete(connection_id: str, user: dict = Depends(require("ai_manage")),
+                                svc: Services = Depends(services)):
+    out = await svc.llama_ctx.disconnect_remote(connection_id)
+    svc.db.audit("ai_context_remote_delete", user=user, detail={"connection_id": connection_id})
+    return out
 
 
 @router.put("/context", summary="Atur ukuran konteks (bawaan & per model); router memuat ulang preset tanpa restart")
