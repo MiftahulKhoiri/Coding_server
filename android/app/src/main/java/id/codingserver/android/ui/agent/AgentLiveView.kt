@@ -221,20 +221,39 @@ private fun toolEmoji(tool: String): String = when (tool) {
 private fun LiveEditor(c: ApiClient, projectId: String, m: LiveMode.Editor) {
     val lang = languageOf(m.path)
     // edit_file: muat isi file asli agar editan tampil di tempatnya (bagian lama merah, kode baru hijau).
-    var base by remember(m.path) { mutableStateOf<String?>(null) }
-    if (m.search != null) LaunchedEffect(m.path, projectId) {
-        if (projectId.isNotBlank()) apiCall { c.api.read(projectId, m.path) }.onSuccess { base = it.content }
+    var fetched by remember(m.path) { mutableStateOf<String?>(null) }
+    if (m.search != null && m.base == null) LaunchedEffect(m.path, projectId) {
+        if (projectId.isNotBlank()) apiCall { c.api.read(projectId, m.path) }.onSuccess { fetched = it.content }
     }
-    val (lines, focus) = remember(m.code, m.search, m.replace, base) {
-        if (m.search != null) editLines(base, m.search, m.replace)
-        else editLines(m.code, null, m.replace)
+    val base = m.base ?: fetched
+    // Efek mesin ketik: teks yang tampil mengejar teks dari server huruf demi huruf (server mengirim
+    // potongan ±1x/detik; tanpa ini kode muncul melompat). Edit yang sudah selesai ikut "diketik ulang".
+    val target = if (m.search != null) m.replace.orEmpty() else m.code
+    val typing = !m.readOnly
+    var typed by remember(m.path, m.search) { mutableIntStateOf(if (typing) 0 else Int.MAX_VALUE) }
+    var prev by remember(m.path, m.search) { mutableStateOf("") }
+    LaunchedEffect(target, m.path, m.search) {
+        if (!typing) return@LaunchedEffect
+        if (!target.startsWith(prev.take(typed.coerceAtMost(prev.length)))) typed = target.commonPrefixWith(prev).length
+        prev = target
+        val remaining = target.length - typed.coerceAtMost(target.length)
+        if (remaining <= 0) return@LaunchedEffect
+        val frames = (if (m.writing) 1000 else 3200) / 28
+        val step = maxOf(1, remaining / frames)
+        while (typed < target.length) { typed = minOf(target.length, typed + step); delay(28) }
+    }
+    val shownLen = typed.coerceAtMost(target.length)
+    val stillTyping = typing && shownLen < target.length
+    val (lines, focus) = remember(m.code, m.search, m.replace, base, shownLen) {
+        if (m.search != null) editLines(base, m.search, m.replace?.take(shownLen))
+        else editLines(if (typing) m.code.take(shownLen) else m.code, null, m.replace)
     }
     Column(Modifier.fillMaxSize()) {
         // "Tab" file seperti di editor
         Row(Modifier.fillMaxWidth().background(Panel), verticalAlignment = Alignment.CenterVertically) {
             Row(Modifier.background(Bg).padding(horizontal = 12.dp, vertical = 7.dp), verticalAlignment = Alignment.CenterVertically) {
                 Text(m.path.substringAfterLast('/'), color = Fg, fontSize = 13.sp, fontWeight = FontWeight.Medium)
-                if (m.writing) {
+                if (m.writing || stillTyping) {
                     Spacer(Modifier.width(6.dp))
                     Blink { a -> Box(Modifier.size(7.dp).alpha(a).clip(CircleShape).background(Accent)) }
                 }
@@ -264,7 +283,7 @@ private fun LiveEditor(c: ApiClient, projectId: String, m: LiveMode.Editor) {
                         val txtStyle = if (ln.kind == EdKind.DEL)
                             CodeStyle.copy(textDecoration = androidx.compose.ui.text.style.TextDecoration.LineThrough, color = Dim)
                             else CodeStyle
-                        if (i == focus && m.writing) Blink { a ->
+                        if (i == focus && (m.writing || stillTyping)) Blink { a ->
                             Text(buildAnnotatedString {
                                 append(hl)
                                 pushStyle(SpanStyle(color = Accent.copy(alpha = a))); append("▌"); pop()

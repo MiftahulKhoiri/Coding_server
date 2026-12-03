@@ -185,4 +185,14 @@ class AgentLiveModeTest {
         assertEquals("    1| fn main() {}", sheets[1].text)
         assertEquals("• lihat main", sheets[2].text)
     }
+
+    @Test fun appliedEditReplaysTypingOnOldFile() {
+        val args = kotlinx.serialization.json.Json.parseToJsonElement(
+            "{\"path\": \"Cargo.toml\", \"search\": \"[dependencies]\", \"replace\": \"[dependencies]\\n[[bin]]\"}")
+        val m = liveMode(AgentActivity(kind = "tool", tool = "edit_file", args = args, path = "Cargo.toml", done = true, ok = true,
+                                       output = "Proposal #3 DITERAPKAN otomatis", file = "[package]\n[dependencies]\n[[bin]]\n"), "", "")
+        m as LiveMode.Editor
+        assertEquals("[dependencies]", m.search); assertEquals("[dependencies]\n[[bin]]", m.replace)
+        assertEquals("[package]\n[dependencies]\n", m.base)
+    }
 }

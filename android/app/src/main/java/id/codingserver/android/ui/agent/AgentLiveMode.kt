@@ -45,6 +45,8 @@ sealed interface LiveMode {
         val path: String, val code: String, val writing: Boolean, val status: String,
         val readOnly: Boolean = false, val ok: Boolean? = null,
         val search: String? = null, val replace: String? = null,
+        /** Isi file SEBELUM editan (bila diketahui); bila null, editor memuatnya dari server. */
+        val base: String? = null,
     ) : LiveMode {
         override val key get() = "editor:$path"
     }
@@ -294,9 +296,14 @@ fun liveMode(act: AgentActivity?, statusText: String, currentOp: String, sheets:
                 val (search, replace) = parseSearchReplace(args?.toString().orEmpty(), act.code.takeIf { it.isNotBlank() })
                 if (search != null) {
                     // Sudah diterapkan: file baru, kode pengganti disorot. Belum: file lama + diff merah/hijau.
-                    return if (applied && act.file != null)
-                        LiveMode.Editor(path, act.file, false, status, ok = act.ok.takeIf { act.done }, replace = replace)
-                    else LiveMode.Editor(path, "", !act.done, status, ok = act.ok.takeIf { act.done },
+                    val file = act.file
+                    return if (applied && file != null) {
+                        // File di server sudah berubah: susun ulang versi lama agar proses mengetik bisa diputar ulang.
+                        if (replace != null && replace.isNotEmpty() && file.contains(replace))
+                            LiveMode.Editor(path, "", false, status, ok = act.ok.takeIf { act.done }, search = search,
+                                            replace = replace, base = file.replaceFirst(replace, search))
+                        else LiveMode.Editor(path, file, false, status, ok = act.ok.takeIf { act.done }, replace = replace)
+                    } else LiveMode.Editor(path, "", !act.done, status, ok = act.ok.takeIf { act.done },
                                          search = search, replace = replace ?: "")
                 }
             }
