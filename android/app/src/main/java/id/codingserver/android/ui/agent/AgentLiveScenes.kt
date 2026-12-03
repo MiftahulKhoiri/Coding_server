@@ -97,84 +97,92 @@ private fun SceneHeader(title: String, who: String, sub: String) {
 @Composable
 fun LiveReading(task: AgentTask, m: LiveMode.Reading) {
     val secs = rememberElapsed(task, "read")
-    var page by remember { mutableIntStateOf(0) }
-    val pageMs = 2600
-    LaunchedEffect(m.sheets.size) { while (true) { delay(pageMs.toLong()); page++ } }
-    val sheets = m.sheets.ifEmpty { listOf("Tugas") }
-    val cur = page % sheets.size
+    val sheets = m.sheets.ifEmpty { listOf(LiveSheet("Tugas", task.description)) }
+    val pageMs = 3200
 
     Column(Modifier.fillMaxSize()) {
-        SceneHeader("📖 Membaca konteks proyek…", m.who, "$secs dtk · lembar ${cur + 1}/${sheets.size}")
-        BoxWithConstraints(Modifier.weight(1f).fillMaxWidth().padding(horizontal = 22.dp, vertical = 8.dp),
-                           contentAlignment = Alignment.Center) {
-            val w = maxWidth
-            val h = maxHeight
-            // Lembar-lembar di belakang (tumpukan)
-            listOf(-5f to 14.dp, 4f to 7.dp).forEach { (rot, off) ->
-                Box(Modifier.width(w * 0.9f).height(h * 0.92f).offset(x = off, y = off)
-                    .graphicsLayer { rotationZ = rot }.shadow(4.dp, RoundedCornerShape(6.dp))
-                    .clip(RoundedCornerShape(6.dp)).background(PaperShade))
-            }
-            AnimatedContent(
-                targetState = page, label = "sheet",
-                transitionSpec = {
-                    (slideInHorizontally(tween(450)) { it / 3 } + fadeIn(tween(450))) togetherWith
-                        (slideOutHorizontally(tween(420)) { -it } + fadeOut(tween(420)))
-                },
-            ) { p ->
-                val name = sheets[p % sheets.size]
-                Box(Modifier.width(w * 0.9f).height(h * 0.92f).shadow(8.dp, RoundedCornerShape(6.dp))
-                    .clip(RoundedCornerShape(6.dp)).background(Paper)) {
-                    ReadingSheet(name, pageMs)
+        BoxWithConstraints(Modifier.weight(1f).fillMaxWidth()) {
+            val density = LocalDensity.current
+            val lineH = 16.sp
+            // Berapa baris muat di satu lembar → isi tiap lembar dipotong per halaman dan dibaca halaman demi halaman.
+            val perPage = with(density) { ((maxHeight * 0.92f - 120.dp).toPx() / lineH.toPx()).toInt() }.coerceIn(6, 60)
+            val pages = remember(sheets, perPage) {
+                sheets.flatMap { sh ->
+                    val lines = sh.text.trimEnd().split('\n').map { it.take(160) }
+                    lines.chunked(perPage).take(4).mapIndexed { i, ch -> Triple(sh.title, i, ch) }.ifEmpty { listOf(Triple(sh.title, 0, listOf(""))) }
                 }
             }
-        }
-        Row(Modifier.fillMaxWidth().padding(horizontal = 18.dp, vertical = 8.dp), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-            sheets.take(5).forEachIndexed { i, s ->
-                Text("📄 $s", color = if (i == cur) SceneFg else SceneDim, fontSize = 11.sp, maxLines = 1,
-                     overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f, fill = false)
-                        .clip(RoundedCornerShape(50)).background(if (i == cur) Color(0xFF2A3350) else Color(0xFF1B202B))
-                        .padding(horizontal = 8.dp, vertical = 3.dp))
+            var page by remember(pages) { mutableIntStateOf(0) }
+            LaunchedEffect(pages) { while (true) { delay(pageMs.toLong()); page++ } }
+            val cur = pages[page % pages.size]
+            Column(Modifier.fillMaxSize()) {
+                SceneHeader("📖 Membaca konteks proyek…", m.who,
+                            "$secs dtk · ${cur.first}" + if (cur.second > 0) " (hal. ${cur.second + 1})" else "")
+                Box(Modifier.weight(1f).fillMaxWidth().padding(horizontal = 18.dp, vertical = 6.dp), contentAlignment = Alignment.Center) {
+                    listOf(-3f to 10.dp, 2.5f to 5.dp).forEach { (rot, off) ->
+                        Box(Modifier.fillMaxSize(0.96f).offset(x = off, y = off).graphicsLayer { rotationZ = rot }
+                            .shadow(4.dp, RoundedCornerShape(6.dp)).clip(RoundedCornerShape(6.dp)).background(PaperShade))
+                    }
+                    AnimatedContent(
+                        targetState = page, label = "sheet",
+                        transitionSpec = {
+                            (slideInHorizontally(tween(450)) { it / 3 } + fadeIn(tween(450))) togetherWith
+                                (slideOutHorizontally(tween(420)) { -it } + fadeOut(tween(420)))
+                        },
+                    ) { p ->
+                        val (title, part, lines) = pages[p % pages.size]
+                        Box(Modifier.fillMaxSize(0.96f).shadow(8.dp, RoundedCornerShape(6.dp))
+                            .clip(RoundedCornerShape(6.dp)).background(Paper)) {
+                            ReadingSheet(title + if (part > 0) "  · hal. ${part + 1}" else "", lines, pageMs, lineH)
+                        }
+                    }
+                }
+                Row(Modifier.fillMaxWidth().padding(horizontal = 18.dp, vertical = 8.dp), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                    sheets.take(5).forEach { sh ->
+                        val on = sh.title == cur.first
+                        Text("📄 ${sh.title}", color = if (on) SceneFg else SceneDim, fontSize = 11.sp, maxLines = 1,
+                             overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f, fill = false)
+                                .clip(RoundedCornerShape(50)).background(if (on) Color(0xFF2A3350) else Color(0xFF1B202B))
+                                .padding(horizontal = 8.dp, vertical = 3.dp))
+                    }
+                }
             }
         }
     }
 }
 
 @Composable
-private fun ReadingSheet(name: String, pageMs: Int) {
+private fun ReadingSheet(title: String, lines: List<String>, pageMs: Int, lineH: androidx.compose.ui.unit.TextUnit) {
     val tr = rememberInfiniteTransition(label = "scan")
     val scan by tr.animateFloat(0f, 1f, infiniteRepeatable(tween(pageMs, easing = LinearEasing)), label = "scan")
-    val seed = name.hashCode()
-    Column(Modifier.fillMaxSize().padding(18.dp)) {
-        Text(name, color = Color(0xFF3B3B3B), fontSize = 16.sp, fontWeight = FontWeight.Bold, maxLines = 1,
+    val cur = (scan * lines.size).toInt().coerceIn(0, (lines.size - 1).coerceAtLeast(0))
+    val lineHdp = with(LocalDensity.current) { lineH.toDp() }
+    Column(Modifier.fillMaxSize().padding(horizontal = 14.dp, vertical = 12.dp)) {
+        Text(title, color = Color(0xFF3B3B3B), fontSize = 15.sp, fontWeight = FontWeight.Bold, maxLines = 1,
              overflow = TextOverflow.Ellipsis)
-        Spacer(Modifier.height(10.dp))
-        Canvas(Modifier.fillMaxSize()) {
-            val lineH = 22.dp.toPx()
-            val n = (size.height / lineH).toInt().coerceAtLeast(1)
-            val cur = scan * n
-            for (i in 0 until n) {
-                // Panjang baris "acak" tapi tetap per nama file; ada paragraf kosong sesekali.
-                val r = abs(((seed + i * 7919) * 31) % 100) / 100f
-                if (r < 0.08f) continue
-                val indent = if ((seed + i) % 6 == 0) 24.dp.toPx() else 0f
-                val len = (0.45f + r * 0.5f) * (size.width - indent)
-                val y = i * lineH + lineH / 2
-                val read = i < cur
-                if (i == cur.toInt()) {
-                    drawRoundRect(Highlight, Offset(0f, y - lineH / 2 + 2), Size(size.width, lineH - 4), CornerRadius(4f))
+        Spacer(Modifier.height(8.dp))
+        Box(Modifier.fillMaxSize()) {
+            Column(Modifier.fillMaxWidth()) {
+                lines.forEachIndexed { i, l ->
+                    val read = i < cur
+                    Text(l.ifEmpty { " " }, fontSize = 11.sp, lineHeight = lineH, fontFamily = FontFamily.Monospace, maxLines = 1,
+                         overflow = TextOverflow.Ellipsis,
+                         color = when { i == cur -> Color(0xFF111111); read -> Color(0xFF4A4A4A); else -> Color(0xFF9A927E) },
+                         modifier = Modifier.fillMaxWidth().height(lineHdp)
+                            .background(if (i == cur) Highlight else Color.Transparent, RoundedCornerShape(3.dp)))
                 }
-                drawRoundRect(if (read) Color(0xFF6B6B6B) else Color(0xFFC9C2AE), Offset(indent, y - 3.dp.toPx()),
-                              Size(len, 6.dp.toPx()), CornerRadius(3.dp.toPx()))
             }
             // Kaca pembesar mengikuti baris yang sedang dibaca
-            val gy = (cur.toInt() + 0.5f) * lineH
-            val gx = size.width * (0.35f + 0.5f * ((cur % 1f)))
-            val rr = 16.dp.toPx()
-            drawCircle(Color(0x33FFFFFF), rr, Offset(gx, gy))
-            drawCircle(Color(0xFF5D4037), rr, Offset(gx, gy), style = Stroke(4.dp.toPx()))
-            drawLine(Color(0xFF5D4037), Offset(gx + rr * 0.7f, gy + rr * 0.7f), Offset(gx + rr * 1.7f, gy + rr * 1.7f),
-                     strokeWidth = 6.dp.toPx())
+            Canvas(Modifier.fillMaxSize()) {
+                val lh = lineH.toPx()
+                val gy = (cur + 0.5f) * lh
+                val gx = size.width * (0.55f + 0.35f * ((scan * lines.size) % 1f))
+                val rr = 15.dp.toPx()
+                drawCircle(Color(0x22FFFFFF), rr, Offset(gx, gy))
+                drawCircle(Color(0xFF5D4037), rr, Offset(gx, gy), style = Stroke(3.5f.dp.toPx()))
+                drawLine(Color(0xFF5D4037), Offset(gx + rr * 0.7f, gy + rr * 0.7f), Offset(gx + rr * 1.7f, gy + rr * 1.7f),
+                         strokeWidth = 5.dp.toPx())
+            }
         }
     }
 }

@@ -45,6 +45,9 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.mutableLongStateOf
+import id.codingserver.android.data.api.apiCall
+import kotlinx.coroutines.delay
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
@@ -84,6 +87,10 @@ private val Accent = Color(0xFF7AA2F7)
 private val LiveRed = Color(0xFFFF5370)
 private val TermGreen = Color(0xFF9ECE6A)
 private val TermErr = Color(0xFFF7768E)
+private const val HOLD_MS = 6000L
+private val AddBg = Color(0x3329B66A)
+private val DelBg = Color(0x33F7768E)
+private val MatchBg = Color(0x44E0AF68)
 private val CodeStyle = TextStyle(fontFamily = FontFamily.Monospace, fontSize = 12.5.sp, lineHeight = 17.sp, color = Fg)
 
 /**
@@ -95,21 +102,35 @@ private val CodeStyle = TextStyle(fontFamily = FontFamily.Monospace, fontSize = 
 fun AgentLiveScreen(c: ApiClient, task: AgentTask, events: List<AgentEvent>, statusText: String, onClose: () -> Unit) {
     Dialog(onDismissRequest = onClose,
            properties = DialogProperties(usePlatformDefaultWidth = false, decorFitsSystemWindows = false)) {
-        val readFiles = events.filter { it.kind == "tool_call" && (it.data["tool"] as? JsonPrimitive)?.contentOrNull == "read_file" }
-            .mapNotNull { ((it.data["args"] as? kotlinx.serialization.json.JsonObject)?.get("path") as? JsonPrimitive)?.contentOrNull }
-        val mode = liveMode(task.activity, statusText, task.current_op, readFiles)
+        val sheets = remember(task.description, events.size) { readingSheets(task.description, events) }
+        val mode = liveMode(task.activity, statusText, task.current_op, sheets)
+        // Editor/terminal tetap tampil minimal beberapa detik: langkah tool sering selesai dalam sekejap dan
+        // langsung tertimpa layar "memuat model", sehingga kode yang ditulis tidak sempat terlihat.
+        var shown by remember { mutableStateOf(mode) }
+        var shownAt by remember { mutableLongStateOf(System.currentTimeMillis()) }
+        LaunchedEffect(mode) {
+            if (mode.key == shown.key) { shown = mode; return@LaunchedEffect }
+            val sticky = shown is LiveMode.Editor || shown is LiveMode.Terminal
+            val sticksNew = mode is LiveMode.Editor || mode is LiveMode.Terminal
+            if (sticky && !sticksNew) {
+                val wait = HOLD_MS - (System.currentTimeMillis() - shownAt)
+                if (wait > 0) delay(wait)
+            }
+            shown = mode
+            shownAt = System.currentTimeMillis()
+        }
         Column(Modifier.fillMaxSize().background(Bg).statusBarsPadding().navigationBarsPadding()) {
-            LiveTopBar(task, mode, onClose)
+            LiveTopBar(task, shown, onClose)
             Box(Modifier.weight(1f).fillMaxWidth()) {
                 AnimatedContent(
-                    targetState = mode, contentKey = { it.key }, label = "liveMode",
+                    targetState = shown, contentKey = { it.key }, label = "liveMode",
                     transitionSpec = {
                         (slideInHorizontally(tween(320)) { it / 5 } + fadeIn(tween(320))) togetherWith
                             (slideOutHorizontally(tween(220)) { -it / 5 } + fadeOut(tween(220)))
                     },
                 ) { m ->
                     when (m) {
-                        is LiveMode.Editor -> LiveEditor(m)
+                        is LiveMode.Editor -> LiveEditor(c, task.project_id, m)
                         is LiveMode.Terminal -> LiveTerminal(c, m)
                         is LiveMode.Thinking -> LiveThinking(task, m)
                         is LiveMode.Waiting -> LiveWaiting(task, m)
@@ -197,9 +218,17 @@ private fun toolEmoji(tool: String): String = when (tool) {
 // ------------------------------------------------------------------ editor
 
 @Composable
-private fun LiveEditor(m: LiveMode.Editor) {
+private fun LiveEditor(c: ApiClient, projectId: String, m: LiveMode.Editor) {
     val lang = languageOf(m.path)
-    val lines = remember(m.code) { m.code.trimEnd('\n').split('\n') }
+    // edit_file: muat isi file asli agar editan tampil di tempatnya (bagian lama merah, kode baru hijau).
+    var base by remember(m.path) { mutableStateOf<String?>(null) }
+    if (m.search != null) LaunchedEffect(m.path, projectId) {
+        if (projectId.isNotBlank()) apiCall { c.api.read(projectId, m.path) }.onSuccess { base = it.content }
+    }
+    val (lines, focus) = remember(m.code, m.search, m.replace, base) {
+        if (m.search != null) editLines(base, m.search, m.replace)
+        else editLines(m.code, null, m.replace)
+    }
     Column(Modifier.fillMaxSize()) {
         // "Tab" file seperti di editor
         Row(Modifier.fillMaxWidth().background(Panel), verticalAlignment = Alignment.CenterVertically) {
@@ -218,44 +247,54 @@ private fun LiveEditor(m: LiveMode.Editor) {
         }
         Box(Modifier.weight(1f)) {
             val state = rememberLazyListState()
-            val follow = rememberFollow(state, lines.size, m.code.length)
-            if (m.code.isEmpty()) {
+            val follow = rememberFollow(state, focus + 1, lines.size * 31 + (lines.getOrNull(focus)?.text?.length ?: 0), lead = 10)
+            if (lines.isEmpty()) {
                 Text(if (m.writing) "Menunggu baris pertama…" else "(file kosong)", color = Dim, style = CodeStyle,
                      modifier = Modifier.padding(16.dp))
             }
             LazyColumn(state = state, modifier = Modifier.fillMaxSize().padding(vertical = 4.dp)) {
-                itemsIndexed(lines) { i, line ->
-                    val last = i == lines.lastIndex
-                    Row {
-                        Text("${i + 1}", style = CodeStyle.copy(color = Gutter), maxLines = 1,
-                             modifier = Modifier.widthIn(min = 40.dp).padding(end = 10.dp, start = 6.dp))
-                        val hl = remember(line, lang) { highlight(line, lang) }
-                        if (last && m.writing) Blink { a ->
+                itemsIndexed(lines) { i, ln ->
+                    val bg = when (ln.kind) { EdKind.ADD -> AddBg; EdKind.DEL -> DelBg; EdKind.MATCH -> MatchBg; else -> Color.Transparent }
+                    val sign = when (ln.kind) { EdKind.ADD -> "+"; EdKind.DEL -> "−"; else -> " " }
+                    Row(Modifier.fillMaxWidth().background(bg)) {
+                        Text((ln.num?.toString() ?: "") + sign, style = CodeStyle.copy(color = when (ln.kind) {
+                            EdKind.ADD -> TermGreen; EdKind.DEL -> TermErr; else -> Gutter }), maxLines = 1,
+                             modifier = Modifier.widthIn(min = 46.dp).padding(end = 8.dp, start = 6.dp))
+                        val hl = remember(ln.text, lang) { highlight(ln.text, lang) }
+                        val txtStyle = if (ln.kind == EdKind.DEL)
+                            CodeStyle.copy(textDecoration = androidx.compose.ui.text.style.TextDecoration.LineThrough, color = Dim)
+                            else CodeStyle
+                        if (i == focus && m.writing) Blink { a ->
                             Text(buildAnnotatedString {
                                 append(hl)
                                 pushStyle(SpanStyle(color = Accent.copy(alpha = a))); append("▌"); pop()
-                            }, style = CodeStyle)
-                        } else Text(hl, style = CodeStyle)
+                            }, style = txtStyle)
+                        } else Text(if (ln.kind == EdKind.DEL) AnnotatedString(ln.text) else hl, style = txtStyle)
                     }
                 }
             }
-            FollowButton(follow, lines.size, state)
+            FollowButton(follow, focus + 1, state)
         }
     }
 }
 
 /** Ikuti baris terbaru selama ditulis; berhenti bila pengguna menggulir ke atas, lanjut saat kembali ke bawah. */
 @Composable
-private fun rememberFollow(state: LazyListState, count: Int, version: Int): androidx.compose.runtime.MutableState<Boolean> {
+private fun rememberFollow(state: LazyListState, count: Int, version: Int, lead: Int = 0): androidx.compose.runtime.MutableState<Boolean> {
     val follow = remember { mutableStateOf(true) }
+    val auto = remember { booleanArrayOf(false) } // gulir otomatis sedang berjalan: jangan dianggap gulir pengguna
     LaunchedEffect(state) {
         snapshotFlow { state.isScrollInProgress to state.canScrollForward }.collect { (scrolling, canFwd) ->
+            if (auto[0]) return@collect
             if (scrolling && canFwd) follow.value = false
-            if (!canFwd) follow.value = true
+            if (!canFwd && lead == 0) follow.value = true
         }
     }
     LaunchedEffect(count, version, follow.value) {
-        if (follow.value && count > 0) state.scrollToItem(count - 1)
+        if (follow.value && count > 0) {
+            auto[0] = true
+            try { state.scrollToItem((count - 1 - lead).coerceAtLeast(0)) } finally { auto[0] = false }
+        }
     }
     return follow
 }

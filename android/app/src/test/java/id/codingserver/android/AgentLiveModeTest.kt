@@ -5,6 +5,12 @@ import id.codingserver.android.data.api.AgentTask
 import id.codingserver.android.data.api.ApiJson
 import id.codingserver.android.ui.agent.LiveMode
 import id.codingserver.android.ui.agent.PlanLine
+import id.codingserver.android.ui.agent.LiveSheet
+import id.codingserver.android.ui.agent.EdKind
+import id.codingserver.android.ui.agent.editLines
+import id.codingserver.android.ui.agent.parseSearchReplace
+import id.codingserver.android.ui.agent.readingSheets
+import id.codingserver.android.data.api.AgentEvent
 import id.codingserver.android.ui.agent.decodePartialJsonString
 import id.codingserver.android.ui.agent.fencedBlocks
 import id.codingserver.android.ui.agent.languageOf
@@ -62,8 +68,8 @@ class AgentLiveModeTest {
 
     @Test fun thinkingLoadingAndReading() {
         assertEquals(LiveMode.Loading("q", "q"), liveMode(AgentActivity(kind = "model", phase = "loading", model = "q"), "", ""))
-        val r = liveMode(AgentActivity(kind = "model", phase = "prompt"), "", "", listOf("src/a.rs", "b.rs", "src/a.rs"))
-        assertEquals(LiveMode.Reading("", listOf("Tugas", "a.rs", "b.rs", "Riwayat langkah")), r)
+        val sheets = listOf(LiveSheet("Tugas", "perbaiki"))
+        assertEquals(LiveMode.Reading("", sheets), liveMode(AgentActivity(kind = "model", phase = "prompt"), "", "", sheets))
         val t = liveMode(AgentActivity(kind = "model", phase = "thinking", reasoning = "hmm", role = "planner", model = "q"), "", "")
         assertEquals("hmm", (t as LiveMode.Thinking).text)
         assertTrue(t.who.contains("Perencana") && t.who.contains("q"))
@@ -128,5 +134,53 @@ class AgentLiveModeTest {
             "process_id":"P","started":1.0,"thought":"jalan"}}""")
         val m = liveMode(t.activity, "", "")
         assertEquals(LiveMode.Terminal("run a.py 1", "P", "", running = true, ok = null), m)
+    }
+
+    @Test fun searchReplaceFromJsonArgsAndBlock() {
+        assertEquals("a = 1" to "a = 2", parseSearchReplace("{\"search\": \"a = 1\", \"replace\": \"a = 2\"}", null))
+        assertEquals("a = 1" to null, parseSearchReplace("{\"search\": \"a = 1\", \"rep", null))
+        val block = "<<<<<<< SEARCH\nx = 1\n=======\nx = 2\ny = 3"
+        assertEquals("x = 1" to "x = 2\ny = 3", parseSearchReplace("{}", block))
+        assertEquals("x = 1" to "x = 2", parseSearchReplace("{}", "<<<<<<< SEARCH\nx = 1\n=======\nx = 2\n>>>>>>> REPLACE\n"))
+    }
+
+    @Test fun modelWritingInlineEditShowsEditorDiff() {
+        val txt = "{\"thought\": \"ubah\", \"tool\": \"edit_file\", \"args\": {\"path\": \"m.rs\", " +
+            "\"search\": \"let a = 1;\", \"replace\": \"let a = 2"
+        val m = liveMode(AgentActivity(kind = "model", phase = "writing", text = txt), "", "") as LiveMode.Editor
+        assertEquals("m.rs", m.path); assertEquals("let a = 1;", m.search); assertEquals("let a = 2", m.replace)
+    }
+
+    @Test fun editLinesShowsDiffInPlace() {
+        val base = "fn main() {\n    let a = 1;\n    println!(a);\n}\n"
+        val (lines, focus) = editLines(base, "    let a = 1;", "    let a = 2;\n    let b = 3;")
+        assertEquals(listOf(EdKind.NORMAL, EdKind.DEL, EdKind.ADD, EdKind.ADD, EdKind.NORMAL, EdKind.NORMAL), lines.map { it.kind })
+        assertEquals("    let b = 3;", lines[focus].text)
+        assertEquals(listOf(1, null, 2, 3, 4, 5), lines.map { it.num })
+        // pencarian belum selesai: bagian yang cocok disorot
+        val (l2, _) = editLines(base, "    let a = 1;", null)
+        assertEquals(EdKind.MATCH, l2[1].kind)
+        // file belum dimuat: tampil editan saja
+        val (l3, _) = editLines(null, "x", "y")
+        assertEquals(listOf(EdKind.DEL, EdKind.ADD), l3.map { it.kind })
+        // sudah diterapkan: kode baru disorot di file
+        val (l4, f4) = editLines("a\nb\nc", null, "b")
+        assertEquals(EdKind.ADD, l4[1].kind); assertEquals(1, f4)
+    }
+
+    @Test fun readingSheetsUseRealContent() {
+        fun ev(id: Int, kind: String, vararg kv: Pair<String, kotlinx.serialization.json.JsonElement>) =
+            AgentEvent(id, kind = kind, data = JsonObject(kv.toMap()))
+        val events = listOf(
+            ev(1, "thought", "text" to JsonPrimitive("lihat main")),
+            ev(2, "tool_call", "tool" to JsonPrimitive("read_file"), "args" to JsonObject(mapOf("path" to JsonPrimitive("src/main.rs")))),
+            ev(3, "observation", "tool" to JsonPrimitive("read_file"), "ok" to JsonPrimitive(true),
+               "text" to JsonPrimitive("File src/main.rs (1 baris):\n    1| fn main() {}")),
+        )
+        val sheets = readingSheets("tes kode", events)
+        assertEquals(listOf("Tugas", "main.rs", "Riwayat langkah"), sheets.map { it.title })
+        assertEquals("tes kode", sheets[0].text)
+        assertEquals("    1| fn main() {}", sheets[1].text)
+        assertEquals("• lihat main", sheets[2].text)
     }
 }

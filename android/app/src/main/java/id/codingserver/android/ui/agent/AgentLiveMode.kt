@@ -22,8 +22,8 @@ sealed interface LiveMode {
         override val key get() = "think"
     }
 
-    /** Model membaca konteks (prompt): animasi lembar-lembar catatan yang dibaca. */
-    data class Reading(val who: String, val sheets: List<String>) : LiveMode {
+    /** Model membaca konteks (prompt): lembar-lembar catatan berisi isi sebenarnya yang dibaca. */
+    data class Reading(val who: String, val sheets: List<LiveSheet>) : LiveMode {
         override val key get() = "read"
     }
 
@@ -37,9 +37,14 @@ sealed interface LiveMode {
         override val key get() = "load"
     }
 
+    /**
+     * Editor. Untuk edit_file: [search] = bagian lama yang diganti, [replace] = kode baru (null = belum mulai ditulis);
+     * layar menampilkan file asli dengan bagian lama merah dan kode baru hijau di tempatnya.
+     */
     data class Editor(
         val path: String, val code: String, val writing: Boolean, val status: String,
         val readOnly: Boolean = false, val ok: Boolean? = null,
+        val search: String? = null, val replace: String? = null,
     ) : LiveMode {
         override val key get() = "editor:$path"
     }
@@ -54,6 +59,39 @@ sealed interface LiveMode {
 /** Tool yang menjalankan proses di sandbox (output di-stream lewat /ws/execution). */
 val PROCESS_TOOLS = setOf("run_file", "build_file", "run_tests", "install_deps")
 private val WRITE_TOOLS = setOf("write_file", "edit_file")
+
+/** Satu lembar catatan yang "dibaca" model: judul + isi sebenarnya. */
+data class LiveSheet(val title: String, val text: String)
+
+/**
+ * Lembar bacaan dari log task: deskripsi tugas, isi file yang sudah dibaca agen (terbaru dulu), dan riwayat
+ * pikiran agen — inilah yang memang dibaca model saat "membaca konteks".
+ */
+fun readingSheets(description: String, events: List<id.codingserver.android.data.api.AgentEvent>): List<LiveSheet> {
+    fun str(e: id.codingserver.android.data.api.AgentEvent, k: String) = (e.data[k] as? JsonPrimitive)?.contentOrNull.orEmpty()
+    val files = LinkedHashMap<String, String>()
+    var pending: String? = null
+    for (e in events) {
+        when (e.kind) {
+            "tool_call" -> pending = if (str(e, "tool") == "read_file")
+                ((e.data["args"] as? JsonObject).s("path")) else null
+            "observation" -> {
+                val p = pending
+                if (p != null && str(e, "tool") == "read_file" && str(e, "ok") != "false") {
+                    files.remove(p)
+                    files[p] = str(e, "text").substringAfter('\n') // buang baris judul "File x (n baris…)"
+                }
+                pending = null
+            }
+        }
+    }
+    val thoughts = events.filter { it.kind == "thought" }.map { str(it, "text") }.filter { it.isNotBlank() }.takeLast(8)
+    return buildList {
+        add(LiveSheet("Tugas", description.ifBlank { "(tanpa deskripsi)" }))
+        files.entries.toList().takeLast(4).reversed().forEach { (p, t) -> add(LiveSheet(p.substringAfterLast('/'), t)) }
+        if (thoughts.isNotEmpty()) add(LiveSheet("Riwayat langkah", thoughts.joinToString("\n") { "• $it" }))
+    }
+}
 
 /** Satu baris rencana di kertas catatan (status: pending | in_progress | done | failed | skipped). */
 data class PlanLine(val text: String, val status: String = "pending")
@@ -77,7 +115,29 @@ fun parsePlanDraft(text: String): List<PlanLine> {
 fun parseThought(text: String): String? = THOUGHT_RE.find(text)?.let { decodePartialJsonString(text.substring(it.range.last + 1)) }
 
 /** Isi jawaban model yang sedang ditulis: tool yang dipanggil, path, dan kode (boleh belum lengkap). */
-data class ModelDraft(val tool: String?, val path: String?, val code: String?)
+data class ModelDraft(val tool: String?, val path: String?, val code: String?,
+                      val search: String? = null, val replace: String? = null)
+
+private val SEARCH_ARG_RE = Regex("\"search\"\\s*:\\s*\"")
+private val REPLACE_ARG_RE = Regex("\"replace\"\\s*:\\s*\"")
+
+/** Bagian SEARCH / REPLACE dari edit_file: di args JSON atau di blok <<<<<<< SEARCH ... ======= ... >>>>>>> REPLACE. */
+fun parseSearchReplace(jsonText: String, block: String?): Pair<String?, String?> {
+    SEARCH_ARG_RE.find(jsonText)?.let { m ->
+        val search = decodePartialJsonString(jsonText.substring(m.range.last + 1))
+        val replace = REPLACE_ARG_RE.find(jsonText)?.let { decodePartialJsonString(jsonText.substring(it.range.last + 1)) }
+        return search to replace
+    }
+    val b = block ?: return null to null
+    val si = b.indexOf("<<<<<<< SEARCH")
+    if (si < 0) return null to null
+    val body = b.substring(si).substringAfter('\n', "")
+    val sep = Regex("(?m)^=======\\s*$").find(body) ?: return body to null
+    val search = body.substring(0, sep.range.first).removeSuffix("\n")
+    val rest = body.substring(sep.range.last + 1).removePrefix("\n")
+    val end = Regex("(?m)^>>>>>>> REPLACE").find(rest)
+    return search to (if (end != null) rest.substring(0, end.range.first).removeSuffix("\n") else rest)
+}
 
 private val TOOL_RE = Regex("\"tool\"\\s*:\\s*\"([A-Za-z_]+)\"")
 private val PATH_RE = Regex("\"path\"\\s*:\\s*\"((?:[^\"\\\\]|\\\\.)*)\"")
@@ -141,7 +201,8 @@ fun parseModelDraft(text: String): ModelDraft {
     if (code == null) {
         CONTENT_RE.find(text)?.let { m -> code = decodePartialJsonString(text.substring(m.range.last + 1)) }
     }
-    return ModelDraft(tool, path, code)
+    val (search, replace) = if (tool == "edit_file") parseSearchReplace(text, code) else (null to null)
+    return ModelDraft(tool, path, code, search, replace)
 }
 
 private fun JsonObject?.s(key: String): String? = (this?.get(key) as? JsonPrimitive)?.contentOrNull
@@ -173,7 +234,7 @@ fun toolCommand(tool: String, args: JsonObject?): String {
 /**
  * @param readFiles file yang sudah dibaca agen (dari log), dipakai sebagai "lembar catatan" saat membaca konteks.
  */
-fun liveMode(act: AgentActivity?, statusText: String, currentOp: String, readFiles: List<String> = emptyList()): LiveMode {
+fun liveMode(act: AgentActivity?, statusText: String, currentOp: String, sheets: List<LiveSheet> = emptyList()): LiveMode {
     if (act == null) return LiveMode.Waiting(statusText, currentOp)
     val who = listOf(roleName(act.role.orEmpty()), act.model.orEmpty()).filter { it.isNotBlank() }.joinToString(" · ")
     if (act.kind == "model") {
@@ -184,15 +245,16 @@ fun liveMode(act: AgentActivity?, statusText: String, currentOp: String, readFil
             return LiveMode.Editor(p, code, writing = true, status = if (phase == "writing") "✍ Menulis…" else "Menyiapkan…")
         }
         if (phase == "loading") return LiveMode.Loading(who, act.model.orEmpty())
-        if (phase == "prompt") {
-            val sheets = (listOf("Tugas") + readFiles.takeLast(5).reversed().map { it.substringAfterLast('/') } +
-                          listOf("Riwayat langkah")).distinct()
-            return LiveMode.Reading(who, sheets)
-        }
+        if (phase == "prompt") return LiveMode.Reading(who, sheets.ifEmpty { listOf(LiveSheet("Tugas", currentOp)) })
         if (phase == "thinking") return LiveMode.Thinking(who, act.reasoning, note = "Berpikir")
         val d = parseModelDraft(act.text)
         if (d.tool == "update_plan") {
             return LiveMode.Planning(who, parseThought(act.text).orEmpty(), parsePlanDraft(act.text), writing = true)
+        }
+        if (d.tool == "edit_file" && d.search != null) {
+            return LiveMode.Editor(d.path ?: "(file)", "", writing = true,
+                status = if (d.replace == null) "🔍 Mencari bagian yang diganti…" else "✍ Menulis kode baru…",
+                search = d.search, replace = d.replace)
         }
         if (d.tool in WRITE_TOOLS && d.code != null) {
             return LiveMode.Editor(d.path ?: "(file baru)", d.code!!, writing = true,
@@ -227,8 +289,18 @@ fun liveMode(act: AgentActivity?, statusText: String, currentOp: String, readFil
                 "GAGAL" in act.output -> "⚠ Cek otomatis gagal"
                 else -> "✓ Tersimpan"
             }
-            // Editan yang belum diterapkan: tampilkan blok editan dari model, bukan file lama.
             val applied = act.done && act.ok == true && "DITERAPKAN" in act.output
+            if (tool == "edit_file") {
+                val (search, replace) = parseSearchReplace(args?.toString().orEmpty(), act.code.takeIf { it.isNotBlank() })
+                if (search != null) {
+                    // Sudah diterapkan: file baru, kode pengganti disorot. Belum: file lama + diff merah/hijau.
+                    return if (applied && act.file != null)
+                        LiveMode.Editor(path, act.file, false, status, ok = act.ok.takeIf { act.done }, replace = replace)
+                    else LiveMode.Editor(path, "", !act.done, status, ok = act.ok.takeIf { act.done },
+                                         search = search, replace = replace ?: "")
+                }
+            }
+            // Editan yang belum diterapkan: tampilkan blok editan dari model, bukan file lama.
             val code = if ((applied || tool == "write_file") && act.file != null) act.file
                        else act.code.ifBlank { act.file.orEmpty() }
             LiveMode.Editor(path, code, writing = false, status = status, ok = act.ok.takeIf { act.done })
@@ -268,3 +340,62 @@ fun languageOf(path: String): String = when (path.substringAfterLast('.', "").lo
 
 /** Hapus kode warna ANSI dari output terminal. */
 fun stripAnsi(s: String): String = s.replace(Regex("\u001B\\[[0-9;?]*[ -/]*[@-~]"), "")
+
+
+/** Jenis baris editor Live. */
+enum class EdKind { NORMAL, MATCH, DEL, ADD }
+
+data class EdLine(val text: String, val kind: EdKind, val num: Int?)
+
+private fun splitLines(t: String): List<String> = if (t.isEmpty()) emptyList() else t.removeSuffix("\n").split('\n')
+
+/**
+ * Baris yang ditampilkan editor + indeks baris fokus (kursor / bagian yang disorot).
+ * [base] = isi file (null bila belum/ tidak bisa dimuat). Tanpa search: tampilkan [base] apa adanya, dengan
+ * [replace] disorot hijau bila ditemukan. Dengan search: bagian lama merah (DEL) lalu kode baru hijau (ADD).
+ */
+fun editLines(base: String?, search: String?, replace: String?): Pair<List<EdLine>, Int> {
+    fun numbered(lines: List<String>, kind: EdKind, start: Int) = lines.mapIndexed { i, l -> EdLine(l, kind, start + i) }
+    if (search == null) {
+        val lines = splitLines(base.orEmpty())
+        val r = replace?.takeIf { it.isNotBlank() }
+        val idx = r?.let { base?.indexOf(it) } ?: -1
+        if (base == null || idx < 0) return numbered(lines, EdKind.NORMAL, 1) to lines.lastIndex.coerceAtLeast(0)
+        val first = base.substring(0, idx).count { it == '\n' }
+        val last = first + r!!.removeSuffix("\n").count { it == '\n' }
+        return lines.mapIndexed { i, l -> EdLine(l, if (i in first..last) EdKind.ADD else EdKind.NORMAL, i + 1) } to last
+    }
+    if (base == null || search.isEmpty() || base.indexOf(search) < 0) {
+        // File belum dimuat / bagian lama tidak (lagi) ditemukan: tampilkan editannya saja.
+        if (base != null && search.isNotEmpty()) {
+            // Pencarian masih di-stream: sorot awalan yang cocok.
+            val pre = generateSequence(search.take(200)) { it.dropLast(1).takeIf { s -> s.length >= 8 } }.firstOrNull { base.contains(it) }
+            if (pre != null && replace == null) {
+                val idx = base.indexOf(pre)
+                val first = base.substring(0, idx).count { it == '\n' }
+                val last = first + pre.count { it == '\n' }
+                return splitLines(base).mapIndexed { i, l -> EdLine(l, if (i in first..last) EdKind.MATCH else EdKind.NORMAL, i + 1) } to last
+            }
+        }
+        val del = splitLines(search).map { EdLine(it, EdKind.DEL, null) }
+        val add = replace?.let { numbered(splitLines(it).ifEmpty { listOf("") }, EdKind.ADD, 1) }.orEmpty()
+        return (del + add) to (del.size + add.size - 1).coerceAtLeast(0)
+    }
+    val idx = base.indexOf(search)
+    val lineStart = base.lastIndexOf('\n', idx - 1) + 1
+    val endIdx = idx + search.length
+    val nl = base.indexOf('\n', if (search.endsWith("\n")) endIdx - 1 else endIdx)
+    val lineEnd = if (nl < 0) base.length else nl
+    val before = splitLines(base.substring(0, lineStart))
+    val after = if (lineEnd >= base.length) emptyList() else splitLines(base.substring(lineEnd + 1))
+    val block = base.substring(lineStart, lineEnd)
+    if (replace == null) {
+        val out = numbered(before, EdKind.NORMAL, 1) + numbered(splitLines(block).ifEmpty { listOf("") }, EdKind.MATCH, before.size + 1)
+        return (out + numbered(after, EdKind.NORMAL, out.size + 1)) to (before.size + splitLines(block).size - 1).coerceAtLeast(0)
+    }
+    val added = base.substring(lineStart, idx) + replace + base.substring(endIdx, lineEnd)
+    val del = splitLines(block).map { EdLine(it, EdKind.DEL, null) }
+    val add = numbered(added.split('\n'), EdKind.ADD, before.size + 1)
+    val out = numbered(before, EdKind.NORMAL, 1) + del + add
+    return (out + numbered(after, EdKind.NORMAL, before.size + add.size + 1)) to (out.size - 1)
+}
