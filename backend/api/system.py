@@ -37,6 +37,21 @@ def engines(refresh: bool = False, _: dict = Depends(current_user), svc: Service
     return {"engines": svc.registry.statuses(refresh=refresh)}
 
 
+_compat_cache: tuple[float, dict] | None = None
+
+
+@router.get("/compat", summary="Kompatibilitas mesin: fitur yang jalan / terbatas / diblokir + cara memperbaiki")
+def compat(refresh: bool = False, _: dict = Depends(current_user), svc: Services = Depends(services)):
+    """Laporan sama dengan `python3 -m backend.core.compat` (dipakai install.sh). Disimpan 5 menit."""
+    global _compat_cache
+    from backend.core.compat import report
+
+    now = time.time()
+    if refresh or _compat_cache is None or now - _compat_cache[0] > 300:
+        _compat_cache = (now, report(svc.settings.base_dir))
+    return {**_compat_cache[1], "checked_at": _compat_cache[0]}
+
+
 class RuntimeInstall(BaseModel):
     engine_ids: list[str] = Field(min_length=1, max_length=20)
     method: str | None = Field(default=None, pattern="^(user|apt)$")

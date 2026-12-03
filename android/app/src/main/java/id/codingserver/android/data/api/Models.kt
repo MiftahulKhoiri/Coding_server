@@ -122,6 +122,16 @@ import kotlinx.serialization.json.JsonElement
     val memory_mb: Int = 0, val job: RuntimeJob? = null,
 )
 @Serializable data class RuntimeJobHolder(val job: RuntimeJob? = null)
+// ---------- kompatibilitas mesin (GET /system/compat) ----------
+@Serializable data class CompatCheck(
+    val id: String, val label: String, val status: String, val detail: String = "",
+    val fix: String = "", val affects: String = "",
+)
+@Serializable data class CompatSummary(val ok: Int = 0, val warn: Int = 0, val fail: Int = 0, val verdict: String = "")
+@Serializable data class CompatReport(
+    val checks: List<CompatCheck> = emptyList(), val summary: CompatSummary = CompatSummary(),
+    val checked_at: Double = 0.0,
+)
 @Serializable data class RuntimeInstall(val engine_ids: List<String>, val method: String? = null)
 @Serializable data class RecentFile(val project_id: String, val path: String, val opened_at: Double = 0.0)
 @Serializable data class Dashboard(

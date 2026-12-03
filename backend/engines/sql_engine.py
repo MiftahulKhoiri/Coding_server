@@ -21,7 +21,12 @@ class SqlEngine(BaseEngine):
         return os.path.realpath(sys.executable)
 
     def runtime_dirs(self) -> list[Path]:
-        return [RUNNER]
+        # Python yang terpasang di $HOME (pyenv, conda, uv) tersembunyi di sandbox kecuali folder-nya ikut di-bind.
+        from backend.core.sandbox import runtime_root
+
+        exe = self.executable()
+        root = runtime_root(exe) if exe else None
+        return [RUNNER, *([root] if root else [])]
 
     def get_version(self) -> str | None:
         import sqlite3

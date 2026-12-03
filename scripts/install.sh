@@ -81,19 +81,67 @@ PROFILE=$(PYTHONPATH="$BASE" python3 -c 'from backend.config import auto_resourc
 r=a(); print(f"{n()}: {r[\"max_concurrent_jobs\"]} job, batas {r[\"memory_limit_mb\"]} MB/program, sisa RAM min {r[\"min_free_memory_mb\"]} MB, {r[\"max_terminal_sessions\"]} terminal")' 2>/dev/null)
 [ -n "$PROFILE" ] && c_ok "Profil sumber daya otomatis $PROFILE"
 
-# 3. Dependensi sistem
+# 3. Dependensi sistem (apt, dnf, pacman, zypper, apk)
+PM="" PM_INSTALL=""
+if command -v apt-get >/dev/null; then PM=apt; PM_INSTALL="apt-get install -y -q"
+elif command -v dnf >/dev/null; then PM=dnf; PM_INSTALL="dnf install -y -q"
+elif command -v pacman >/dev/null; then PM=pacman; PM_INSTALL="pacman -S --needed --noconfirm"
+elif command -v zypper >/dev/null; then PM=zypper; PM_INSTALL="zypper --non-interactive install"
+elif command -v apk >/dev/null; then PM=apk; PM_INSTALL="apk add"
+fi
+pkg_name() {  # nama paket untuk alat $1 di manajer paket $PM
+  case "$1" in
+    bwrap) echo bubblewrap ;;
+    venv) case "$PM" in apt) echo python3-venv ;; pacman) echo python ;; *) echo python3 ;; esac ;;
+    *) echo "$1" ;;
+  esac
+}
+pkg_install() {  # pkg_install paket... (via sudo tanpa sandi)
+  [ -n "$PM" ] || return 1
+  if [ "$PM" = apt ]; then sudo -n apt-get update -q >/dev/null || return 1; fi
+  sudo -n env DEBIAN_FRONTEND=noninteractive $PM_INSTALL "$@" >/dev/null
+}
 MISSING=()
 for c in git bwrap curl; do command -v $c >/dev/null && c_ok "$c tersedia" || { c_warn "$c belum ada"; MISSING+=($c); }; done
-python3 -c 'import ensurepip' 2>/dev/null || { [ -x "$PY" ] || MISSING+=(python3-venv); }
+python3 -c 'import ensurepip' 2>/dev/null || { [ -x "$PY" ] || MISSING+=(venv); }
 if [ ${#MISSING[@]} -gt 0 ]; then
-  PKGS="${MISSING[*]/bwrap/bubblewrap}"
-  if [ -z "$INSTALL_DEPS" ] && sudo -n true 2>/dev/null && yesno "Pasang paket yang kurang ($PKGS) dengan sudo apt?" y; then INSTALL_DEPS=1; fi
-  if [ "$INSTALL_DEPS" = 1 ] && sudo -n true 2>/dev/null; then
-    sudo -n apt-get update -q >/dev/null && sudo -n env DEBIAN_FRONTEND=noninteractive apt-get install -y -q $PKGS >/dev/null \
-      && c_ok "Terpasang: $PKGS" || c_warn "Gagal memasang: $PKGS"
+  PKGS=$(for m in "${MISSING[@]}"; do pkg_name "$m"; done | sort -u | tr '\n' ' ')
+  if [ -z "$PM" ]; then
+    c_warn "Manajer paket tidak dikenali. Pasang manual: $PKGS"
   else
-    c_warn "Pasang manual: sudo apt install $PKGS"
-    printf '%s\n' "${MISSING[@]}" | grep -qx bwrap && c_warn "Tanpa bubblewrap, program berjalan TANPA sandbox (kurang aman)"
+    if [ -z "$INSTALL_DEPS" ] && sudo -n true 2>/dev/null && yesno "Pasang paket yang kurang ($PKGS) dengan sudo $PM?" y; then INSTALL_DEPS=1; fi
+    if [ "$INSTALL_DEPS" = 1 ] && sudo -n true 2>/dev/null; then
+      # shellcheck disable=SC2086
+      pkg_install $PKGS && c_ok "Terpasang: $PKGS" || c_warn "Gagal memasang: $PKGS"
+    else
+      c_warn "Pasang manual: sudo $PM_INSTALL $PKGS"
+    fi
+  fi
+  command -v bwrap >/dev/null || c_warn "Tanpa bubblewrap server MENOLAK menjalankan kode (run, terminal, Git, LSP, AI Agent)"
+fi
+
+# 3b. Sandbox: bubblewrap harus bisa membuat user namespace
+if command -v bwrap >/dev/null; then
+  if bwrap --ro-bind / / --unshare-all --die-with-parent true 2>/dev/null; then
+    c_ok "Sandbox bubblewrap berfungsi"
+  elif [ "$(cat /proc/sys/kernel/apparmor_restrict_unprivileged_userns 2>/dev/null)" = 1 ]; then
+    # Ubuntu 23.10+/24.04: AppArmor menolak user namespace untuk program biasa. Solusi resmi: profil AppArmor
+    # yang mengizinkan userns KHUSUS untuk bwrap (program lain tetap dibatasi).
+    BWRAP_BIN=$(readlink -f "$(command -v bwrap)")
+    c_warn "AppArmor membatasi user namespace (bawaan Ubuntu 23.10+/24.04): bubblewrap ditolak"
+    if [ -z "$INSTALL_DEPS" ] && sudo -n true 2>/dev/null && yesno "Izinkan khusus bubblewrap lewat profil AppArmor (sudo)?" y; then INSTALL_DEPS=1; fi
+    if [ "$INSTALL_DEPS" = 1 ] && sudo -n true 2>/dev/null; then
+      PYTHONPATH="$BASE" python3 -m backend.core.compat --apparmor-profile | sed "s|/usr/bin/bwrap|$BWRAP_BIN|" \
+        | sudo -n tee /etc/apparmor.d/bwrap >/dev/null \
+        && sudo -n apparmor_parser -r /etc/apparmor.d/bwrap \
+        && bwrap --ro-bind / / --unshare-all --die-with-parent true 2>/dev/null \
+        && c_ok "Profil AppArmor /etc/apparmor.d/bwrap dipasang; sandbox berfungsi" \
+        || c_warn "Gagal memasang profil AppArmor; lihat laporan kompatibilitas di akhir"
+    else
+      c_warn "Jalankan lagi dengan --install-deps (butuh sudo) atau ikuti perbaikan di laporan kompatibilitas"
+    fi
+  else
+    c_warn "bubblewrap gagal membuat namespace; lihat laporan kompatibilitas di akhir"
   fi
 fi
 
@@ -203,6 +251,10 @@ fi
 # 10. Uji engine (nyata)
 echo "Status engine:"
 "$PY" scripts/health_check.py --engines --url "" 2>/dev/null || true
+
+# 10b. Laporan kompatibilitas mesin (sama dengan menu Monitor di aplikasi)
+echo "Kompatibilitas mesin:"
+PYTHONPATH="$BASE" "$PY" -m backend.core.compat || true
 
 # 11. Autostart sesuai mode
 if [ "$MODE" = permanent ]; then

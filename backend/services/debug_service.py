@@ -28,6 +28,7 @@ from typing import Awaitable, Callable
 
 from backend.config import Settings
 from backend.core.exceptions import AppError, ServiceUnavailable
+from backend.core.compat import gdb_problem, gdb_version
 from backend.core.logging import get_logger
 from backend.core.process_manager import memory_guard
 from backend.core.sandbox import Limits, SandboxSpec, make_preexec, require_sandbox, runtime_root, wrap
@@ -66,10 +67,14 @@ class DebugService:
 
     def status(self) -> dict:
         gdb = _which("gdb")
+        problem = gdb_problem(gdb)
+        ok = problem is None
         dp = debugpy_dir(self.s) is not None
-        langs = {"python": dp and _which("python3") is not None, "c": bool(gdb and _which("gcc")),
-                 "cpp": bool(gdb and _which("g++")), "rust": bool(gdb and _which("rustc"))}
-        return {"languages": langs, "gdb": bool(gdb), "debugpy": dp, "active_sessions": self.active,
+        langs = {"python": dp and _which("python3") is not None, "c": bool(ok and _which("gcc")),
+                 "cpp": bool(ok and _which("g++")), "rust": bool(ok and _which("rustc"))}
+        ver = gdb_version(gdb)
+        return {"languages": langs, "gdb": ok, "gdb_version": f"{ver[0]}.{ver[1]}" if ver else None,
+                "gdb_problem": problem, "debugpy": dp, "active_sessions": self.active,
                 "max_sessions": self.max_sessions}
 
     def language_of(self, file: Path) -> str:
@@ -77,8 +82,10 @@ class DebugService:
         if lang is None:
             raise AppError(f"Debugger belum mendukung file {file.suffix or file.name} (Python, C, C++, Rust)",
                            code="debug_unsupported")
-        if not self.status()["languages"].get(lang):
-            need = "pip install debugpy (scripts/install.sh)" if lang == "python" else "sudo apt install gdb"
+        st = self.status()
+        if not st["languages"].get(lang):
+            need = ("pip install debugpy (scripts/install.sh)" if lang == "python"
+                    else st.get("gdb_problem") or "butuh gdb dan compiler bahasa ini")
             raise ServiceUnavailable(f"Debugger {lang} belum siap di server ({need})", code="debug_unavailable")
         return lang
 

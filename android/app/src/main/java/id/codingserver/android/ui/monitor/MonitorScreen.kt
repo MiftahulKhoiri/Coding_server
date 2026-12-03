@@ -82,6 +82,8 @@ fun MonitorScreen(vm: AppViewModel) {
             }
         }
         // Bahasa pemrograman: tanda terpasang + pilih & instal (admin)
+        // Kompatibilitas mesin: fitur yang jalan / terbatas / diblokir di server ini + cara memperbaiki
+        CompatCard(client)
         RuntimesCard(client, isAdmin)
         procs?.let { p ->
             Card(Modifier.fillMaxWidth()) {

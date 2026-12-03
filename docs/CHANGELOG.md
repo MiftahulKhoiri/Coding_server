@@ -1,5 +1,28 @@
 # Changelog
 
+## 1.20.0 — 2026-12-03
+Portabilitas: CODING_SERVER menyesuaikan diri dengan mesin tempat dipasang (Pi, PC, VPS) dan memberi tahu apa
+yang tidak bisa jalan di mesin itu beserta cara memperbaikinya.
+
+### Ditambah
+- **Laporan kompatibilitas mesin**: `python3 -m backend.core.compat` (hanya pustaka standar, bisa sebelum
+  instalasi), `GET /api/v1/system/compat`, di akhir `install.sh`, dan kartu **Kompatibilitas mesin** di APK
+  (Monitor). Memeriksa OS, arsitektur, libc, Python, RAM, disk, sandbox bubblewrap (dengan diagnosis AppArmor /
+  sysctl / container), manajer paket, systemd, Git, dan debugger; tiap masalah menyebut fitur yang terdampak dan
+  perintah perbaikannya.
+- `install.sh`: paket sistem lewat **apt, dnf, pacman, zypper, atau apk**; menguji sandbox bubblewrap dan, di
+  Ubuntu 23.10+/24.04, memasang profil AppArmor yang mengizinkan user namespace **khusus bwrap** (dengan
+  `--install-deps` atau persetujuan interaktif).
+
+### Diperbaiki
+- Python yang terpasang di `$HOME` (pyenv, conda, uv): engine SQL kini mem-bind folder Python-nya di sandbox;
+  shim pyenv/asdf diganti interpreter aslinya untuk engine Python.
+- Debugger C/C++/Rust memeriksa versi gdb (butuh ≥ 16; gdb 15.1 gagal di alur DAP) dan menampilkan alasan yang
+  jelas alih-alih galat "configurationDone: notStopped".
+- `constraints.txt` mendukung Python 3.10 (Ubuntu 22.04) dengan versi paket tersendiri.
+- Pesan install.sh yang keliru "tanpa bubblewrap program berjalan tanpa sandbox" (server justru menolak
+  menjalankan kode).
+
 ## 1.19.0 — 2026-12-03
 Perbaikan kesiapan produksi (hasil review 3 Des 2026), terutama untuk CODING_SERVER di Pi 3 (RAM 1 GB).
 

@@ -11,7 +11,8 @@
 | Program berhenti `TIMEOUT` | Naikkan `timeout` di request (≤ 10× `CS_RUN_TIMEOUT`) atau ubah `CS_RUN_TIMEOUT` |
 | C# gagal exit 153 | `RLIMIT_FSIZE` vs W^X .NET — sudah diatasi (`DOTNET_EnableWriteXorExecute=0`); pastikan versi terbaru |
 | C# "NuGet-Migrations" | Folder `~/.dotnet/corefx` harus ada & writable (dibuat otomatis oleh engine) |
-| `sandbox:false` di health | bwrap tidak ada / user namespace dimatikan: `sudo apt install bubblewrap`; cek `sysctl kernel.unprivileged_userns_clone` |
+| `sandbox:false` di health / kode tidak mau jalan (`sandbox_unavailable`) | Jalankan `python3 -m backend.core.compat` untuk penyebab & perbaikan. Umumnya: bubblewrap belum terpasang; Ubuntu 23.10+/24.04 AppArmor (`./scripts/install.sh --install-deps` memasang profil `/etc/apparmor.d/bwrap`); `kernel.unprivileged_userns_clone=0`; atau berjalan di container tanpa user namespace |
+| Debugger C/C++/Rust "terlalu lama" | Butuh gdb ≥ 16 (mode DAP). Debugger Python tetap bisa |
 | Service tidak jalan saat boot | Mode user: `loginctl show-user $USER -p Linger` harus `yes`; mode sistem: `sudo systemctl status coding-server` |
 | `systemctl --user` error "Failed to connect to bus" | `export XDG_RUNTIME_DIR=/run/user/$(id -u)` (skrip melakukannya otomatis) |
 | APK update gagal "tanda tangan beda" | Hapus aplikasi sekali, pasang APK dari Releases (terjadi saat pindah dari kunci debug ke kunci rilis) |

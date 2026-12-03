@@ -1,5 +1,25 @@
 # Instalasi
 
+CODING_SERVER berjalan di Linux apa saja (Raspberry Pi 3/4/5, PC, VPS; ARM64/x86_64, ARM 32-bit terbatas) dengan
+Python ≥ 3.10. Batas sumber daya menyesuaikan RAM & CPU otomatis. Sebelum/sesudah memasang, cek kecocokan mesin:
+
+```bash
+python3 -m backend.core.compat        # dari folder repo; tanpa paket tambahan
+```
+Laporan ini menandai fitur yang jalan (✓), terbatas (!), atau diblokir (✗) beserta perintah perbaikannya. Laporan
+yang sama muncul di akhir `install.sh` dan di APK (Monitor → Kompatibilitas mesin).
+
+| Lingkungan | Catatan |
+|---|---|
+| Debian 13 / Raspberry Pi OS trixie | Semua fitur (diuji di Pi 5) |
+| Debian 12 / Pi OS bookworm | Semua kecuali debugger C/C++/Rust (gdb 13; butuh ≥ 16) |
+| Ubuntu 24.04 | AppArmor memblokir user namespace → `install.sh --install-deps` memasang profil AppArmor khusus bwrap; gdb 15 (debugger C/C++ tidak tersedia) |
+| Ubuntu 22.04 | Python 3.10 (versi paket terkunci tersendiri); gdb 12 |
+| Fedora / Arch / openSUSE | Paket sistem lewat dnf / pacman / zypper (`--install-deps`) |
+| Alpine (musl) | Runtime yang diunduh dari aplikasi (Node, Go, JDK, PHP) bisa gagal; pasang lewat `apk` |
+| Docker / LXC | Butuh user namespace di container (bubblewrap); lebih mudah langsung di host |
+| Windows / macOS | Tidak didukung langsung; Windows lewat WSL2 |
+
 ## 1. Prasyarat di Raspberry Pi 5
 ```bash
 sudo apt update
@@ -15,9 +35,11 @@ git clone git@github.com:MiftahulKhoiri/Coding_server.git ~/Coding_server
 cd ~/Coding_server
 ./scripts/install.sh
 ```
-Langkah installer: cek OS → cek ARM64 → cek Python ≥ 3.10 → cek git/bwrap/curl → buat direktori
-`workspace/ logs/ backups/` → buat `deployment/configuration/coding_server.env` (0600) → venv `.venv` +
-`pip install -r requirements.txt` → pasang runtime opsional → uji semua engine → pasang autostart → start + health check.
+Langkah installer: cek OS → cek arsitektur → cek Python ≥ 3.10 → cek git/bwrap/curl (pasang lewat apt/dnf/pacman/
+zypper/apk dengan `--install-deps`) → uji sandbox bubblewrap (AppArmor Ubuntu 24.04 diatasi otomatis dengan
+`--install-deps`) → buat direktori `workspace/ logs/ backups/` → buat `deployment/configuration/coding_server.env`
+(0600) → venv `.venv` + `pip install -r requirements.txt -c constraints.txt` → pasang runtime opsional → uji semua
+engine → laporan kompatibilitas → pasang autostart → start + health check.
 
 ## 3. Autostart (systemd)
 - Dengan sudo (service sistem, berjalan sebagai user non-root):

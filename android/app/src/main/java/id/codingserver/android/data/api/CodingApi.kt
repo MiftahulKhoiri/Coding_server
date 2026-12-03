@@ -44,6 +44,7 @@ interface CodingApi {
     @GET("api/v1/system/engines") suspend fun engines(@Query("refresh") refresh: Boolean = false): Engines
     @GET("api/v1/system/processes") suspend fun processes(): Processes
     @GET("api/v1/system/runtimes") suspend fun runtimes(): Runtimes
+    @GET("api/v1/system/compat") suspend fun compat(@Query("refresh") refresh: Boolean = false): CompatReport
     @POST("api/v1/system/runtimes/install") suspend fun installRuntimes(@Body body: RuntimeInstall): RuntimeJob
     @POST("api/v1/system/runtimes/{id}/remove") suspend fun removeRuntime(@Path("id") id: String): RuntimeJob
     @GET("api/v1/system/runtimes/job") suspend fun runtimeJob(): RuntimeJobHolder

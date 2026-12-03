@@ -1,3 +1,6 @@
+import os
+import subprocess
+
 from backend.engines.base_engine import BaseEngine, EngineContext, Step
 
 # Dijalankan di sandbox. Duplikat def/class tingkat atas hampir selalu bug (mis. route Flask ganda →
@@ -33,6 +36,23 @@ class PythonEngine(BaseEngine):
     extensions = (".py",)
     executables = ("python3", "python")
     address_space_limit = True
+
+    _resolved: dict[str, str] = {}
+
+    def executable(self) -> str | None:
+        """Python sistem. Shim pyenv/asdf (skrip, bukan interpreter) diganti interpreter aslinya: shim memanggil
+        pyenv di $HOME yang tidak terlihat di sandbox, sedangkan folder interpreter asli ikut di-bind."""
+        exe = super().executable()
+        if not exe or "/shims/" not in exe:
+            return exe
+        if exe not in self._resolved:
+            try:
+                out = subprocess.run([exe, "-c", "import os, sys; print(os.path.realpath(sys.executable))"],
+                                     capture_output=True, text=True, timeout=20).stdout.strip()
+            except Exception:
+                out = ""
+            self._resolved[exe] = out if out and os.path.isabs(out) else exe
+        return self._resolved[exe]
 
     def interpreter(self, ctx: EngineContext) -> str:
         """Pakai virtualenv proyek (.venv/ atau venv/, hasil install_deps) bila ada; bila tidak, Python sistem."""
