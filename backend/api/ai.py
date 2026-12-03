@@ -99,7 +99,7 @@ def agent_models(_: dict = Depends(current_user), svc: Services = Depends(servic
 @router.put("/agent-models", summary="Atur peran model agent; null = kosongkan (pakai model aktif)")
 def update_agent_models(body: AgentModelsIn, user: dict = Depends(require("ai_manage")), svc: Services = Depends(services)):
     out = svc.ai.save_agent_models(body.model_dump(exclude_unset=True))
-    svc.db.audit("ai_agent_models", user=user, detail={k: v for k, v in out.items() if k != "default"})
+    svc.db.audit("ai_agent_models", user=user, detail={k: v for k, v in out.items() if k not in ("default", "default_prompts")})
     return out
 
 

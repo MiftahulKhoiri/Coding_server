@@ -345,6 +345,10 @@ import kotlinx.serialization.json.JsonElement
     val max_steps: Int = 30, val max_steps_limit: Int = 100,
     /** Izin agent menerapkan editan file: manual | otomatis | penuh (bawaan task baru). */
     val approval_mode: String = "manual",
+    /** Prompt kustom per peran (planner/executor/reviewer); null = memakai prompt bawaan. */
+    val prompts: Map<String, String?> = emptyMap(),
+    /** Prompt bawaan server per peran (ditampilkan & dipakai bila prompt kustom kosong). */
+    val default_prompts: Map<String, String> = emptyMap(),
 )
 /** Hasil "Lepas semua model": model yang dibongkar, dilewati (sedang dipakai), dan error per koneksi. */
 @Serializable data class UnloadAllResult(

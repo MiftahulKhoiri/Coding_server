@@ -61,8 +61,33 @@ DEFAULT_AGENT_MODELS = {
     #   otomatis = risiko rendah/sedang langsung diterapkan; risiko TINGGI menunggu
     #   penuh    = semua editan (termasuk risiko TINGGI) langsung diterapkan; tetap tercatat & bisa dibatalkan
     "approval_mode": "manual",
+    # Prompt khusus per peran (planner/executor/reviewer). Kosong/None = pakai DEFAULT_ROLE_PROMPTS.
+    "prompts": {},
 }
 APPROVAL_MODES = ("manual", "otomatis", "penuh")
+
+# Instruksi peran yang ditambahkan ke system prompt agent saat peran itu menjawab.
+# Bisa diganti per peran dari APK (AI Pengaturan → AI Agent → Peran model → Prompt).
+PROMPT_ROLES = ("planner", "executor", "reviewer")
+MAX_ROLE_PROMPT_CHARS = 8000
+DEFAULT_ROLE_PROMPTS = {
+    "planner": (
+        "Pahami tugas dan proyek sebelum bertindak: inspeksi file yang relevan (project_info, list_dir, search, "
+        "read_file), lalu susun rencana langkah yang konkret, kecil, dan bisa diverifikasi lewat update_plan. "
+        "Bila kamu dipanggil karena eskalasi (model lain gagal berulang), baca error terakhir dengan teliti, "
+        "cari akar masalahnya, lalu perbaiki langsung."
+    ),
+    "executor": (
+        "Kerjakan rencana langkah demi langkah. Baca file sebelum mengedit, buat perubahan sekecil mungkin, "
+        "lalu verifikasi dengan build_file/run_tests dan perbaiki error sebelum lanjut. Perbarui status rencana "
+        "(update_plan) setiap langkah selesai."
+    ),
+    "reviewer": (
+        "Bersikap kritis dan teliti. Jangan langsung percaya klaim di riwayat: pastikan perubahan benar-benar "
+        "diterapkan, sudah diverifikasi, dan memenuhi tugas. Bila ada masalah, periksa atau perbaiki dengan tool "
+        "sebelum memanggil finish."
+    ),
+}
 MIN_TASK_STEPS = 10
 
 
@@ -206,11 +231,15 @@ class AIService:
         for r in AGENT_ROLES:  # koneksi yang sudah dihapus = peran kosong
             if out.get(r) is not None and not self._target_ok(out[r]):
                 out[r] = None
+        raw = out.get("prompts") if isinstance(out.get("prompts"), dict) else {}
+        out["prompts"] = {r: raw[r] for r in PROMPT_ROLES if isinstance(raw.get(r), str) and raw[r].strip()}
         return out
 
     def public_agent_models(self) -> dict:
         conf = self.agent_models()
-        out = {k: conf[k] for k in DEFAULT_AGENT_MODELS if k not in AGENT_ROLES}
+        out = {k: conf[k] for k in DEFAULT_AGENT_MODELS if k not in AGENT_ROLES and k != "prompts"}
+        out["prompts"] = {r: conf["prompts"].get(r) for r in PROMPT_ROLES}  # None = pakai bawaan
+        out["default_prompts"] = dict(DEFAULT_ROLE_PROMPTS)
         out["max_steps_limit"] = self.s.agent_max_steps  # batas atas server (CS_AGENT_MAX_STEPS)
         for r in AGENT_ROLES:
             t = conf.get(r)
@@ -247,8 +276,31 @@ class AIService:
                 if v not in APPROVAL_MODES:
                     raise AppError("Mode izin agent tidak dikenal", code="bad_approval_mode")
                 cur[k] = v
+            elif k == "prompts" and v is not None:
+                prompts = dict(cur.get("prompts") or {})
+                for role, text in v.items():  # hanya peran yang dikirim yang berubah
+                    if role not in PROMPT_ROLES:
+                        raise AppError("Peran prompt tidak dikenal", code="bad_prompt_role")
+                    text = (text or "").strip()
+                    if len(text) > MAX_ROLE_PROMPT_CHARS:
+                        raise AppError(f"Prompt terlalu panjang (maks. {MAX_ROLE_PROMPT_CHARS} karakter)",
+                                       code="prompt_too_long")
+                    if not text or text == DEFAULT_ROLE_PROMPTS[role]:
+                        prompts.pop(role, None)  # kosong / sama dengan bawaan = pakai bawaan
+                    else:
+                        prompts[role] = text
+                cur[k] = prompts
         self.save_settings({"agent_models": cur})
         return self.public_agent_models()
+
+    def role_prompt(self, role: str) -> str:
+        """Instruksi peran untuk agent: prompt kustom bila diisi, selain itu bawaan.
+
+        Model eskalasi online mengambil alih pekerjaan seperti Perencana, jadi memakai prompt Perencana."""
+        key = "planner" if role == "online" else role
+        if key not in PROMPT_ROLES:
+            return ""
+        return self.agent_models()["prompts"].get(key) or DEFAULT_ROLE_PROMPTS[key]
 
     def role_target(self, role: str) -> tuple[str, str] | None:
         t = self.agent_models().get(role)

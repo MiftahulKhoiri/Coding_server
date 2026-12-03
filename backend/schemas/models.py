@@ -431,6 +431,8 @@ class AgentModelsIn(BaseModel):
     max_loaded_models: int | None = Field(default=None, ge=1, le=4)
     max_steps: int | None = Field(default=None, ge=3, le=500)  # dibatasi lagi oleh CS_AGENT_MAX_STEPS
     approval_mode: Literal["manual", "otomatis", "penuh"] | None = None
+    # Prompt per peran; hanya peran yang dikirim yang diubah. null / "" = kembali ke prompt bawaan.
+    prompts: dict[Literal["planner", "executor", "reviewer"], str | None] | None = None
 
 
 class ContextIn(BaseModel):

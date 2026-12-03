@@ -649,6 +649,17 @@ class AgentService:
                            code="ai_not_configured", status_code=503)
         return t
 
+    def _with_role_prompt(self, messages: list[dict], role: str) -> list[dict]:
+        """Tambahkan instruksi peran (kustom dari APK atau bawaan) ke system prompt untuk panggilan ini saja.
+
+        Riwayat/checkpoint tidak berubah, jadi peran berikutnya selalu mendapat instruksinya sendiri."""
+        text = self.svc.ai.role_prompt(role)
+        if not text or not messages or messages[0].get("role") != "system":
+            return messages
+        label = ROLE_LABEL.get(role, role)
+        first = dict(messages[0], content=messages[0]["content"] + f"\n\nPERANMU SAAT INI: {label}\n{text}")
+        return [first, *messages[1:]]
+
     @staticmethod
     def _pick_role(task: dict) -> str:
         if task.get("_esc_left", 0) > 0 and task.get("_esc_role"):
@@ -703,6 +714,7 @@ class AgentService:
         parts: list[str] = []
         thinking = {"tokens": 0}
         started = time.time()
+        messages = self._with_role_prompt(messages, role)
         # Profil model: Perencana/Peninjau/Online memakai preset "kualitas", Pelaksana preset "cepat".
         opts = ai.profiles.request_options(row, model, "cepat" if role == "executor" else "kualitas")
         if opts:

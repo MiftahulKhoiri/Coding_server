@@ -26,6 +26,7 @@ import androidx.compose.material3.FilterChip
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
+import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.RadioButton
 import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
@@ -72,6 +73,11 @@ private val REVIEWER = RoleInfo("reviewer", "🔍", "Peninjau (Reviewer)",
 private val ONLINE = RoleInfo("online", "🌐", "Model eskalasi online",
     "Dipakai hanya bila model lokal (termasuk Perencana) tetap gagal DAN sakelar eskalasi online aktif.", "")
 
+/** JSON untuk PUT /ai/agent-models: {"prompts": {role: teks | null}}; null/kosong = pakai prompt bawaan. */
+fun promptJson(key: String, text: String?): JsonObject = JsonObject(
+    mapOf("prompts" to JsonObject(mapOf(key to if (text.isNullOrBlank()) JsonNull else JsonPrimitive(text.trim())))),
+)
+
 /** JSON untuk PUT /ai/agent-models: role -> {connection_id, model} atau null (kosongkan). */
 fun roleJson(key: String, cid: String?, model: String?): JsonObject = JsonObject(
     mapOf(key to if (cid == null || model == null) JsonNull else
@@ -96,6 +102,7 @@ private fun emptyRoleText(key: String) = when (key) {
 fun AgentModelsSection(vm: AppViewModel, hub: AiModelHubState, isAdmin: Boolean, onOpenLab: () -> Unit,
                        onOpenAgentTasks: () -> Unit) {
     var picking by remember { mutableStateOf<RoleInfo?>(null) }
+    var editingPrompt by remember { mutableStateOf<RoleInfo?>(null) }
     var saving by remember { mutableStateOf(false) }
     val scope = rememberCoroutineScope()
 
@@ -155,10 +162,14 @@ fun AgentModelsSection(vm: AppViewModel, hub: AiModelHubState, isAdmin: Boolean,
             }
 
             // ---- peran ----
-            AiSection("Peran model") {
+            AiSection("Peran model", "Setiap peran punya model DAN prompt sendiri. Prompt peran ditambahkan ke " +
+                "aturan dasar agent saat peran itu bekerja (mis. Perencana fokus menyusun rencana, Peninjau bersikap " +
+                "kritis). Bila prompt dikosongkan, dipakai prompt bawaan.\n\nModel eskalasi online memakai prompt " +
+                "Perencana.") {
                 listOf(PLANNER, EXECUTOR, REVIEWER).forEachIndexed { i, r ->
                     if (i > 0) HorizontalDivider()
-                    RoleRow(r, a.role(r.key), isAdmin) { picking = r }
+                    RoleRow(r, a.role(r.key), isAdmin, customPrompt = !a.prompts[r.key].isNullOrBlank(),
+                            onEditPrompt = { editingPrompt = r }) { picking = r }
                 }
             }
 
@@ -251,6 +262,58 @@ fun AgentModelsSection(vm: AppViewModel, hub: AiModelHubState, isAdmin: Boolean,
             onDismiss = { picking = null },
         ) { cid, model -> picking = null; save(roleJson(r.key, cid, model), "Peran ${r.title} disimpan") }
     }
+
+    editingPrompt?.let { r ->
+        val a = hub.agent
+        RolePromptDialog(
+            title = "${r.icon} Prompt ${r.title}", custom = a?.prompts?.get(r.key),
+            default = a?.default_prompts?.get(r.key).orEmpty(), editable = isAdmin,
+            onDismiss = { editingPrompt = null },
+        ) { text ->
+            editingPrompt = null
+            save(promptJson(r.key, text), if (text.isNullOrBlank()) "Prompt ${r.title}: kembali ke bawaan"
+                                          else "Prompt ${r.title} disimpan")
+        }
+    }
+}
+
+/** Ubah prompt satu peran. onSave(null) = pakai bawaan. */
+@Composable
+private fun RolePromptDialog(title: String, custom: String?, default: String, editable: Boolean,
+                             onDismiss: () -> Unit, onSave: (String?) -> Unit) {
+    var text by remember { mutableStateOf(custom?.takeIf { it.isNotBlank() } ?: default) }
+    val isDefault = text.trim().isEmpty() || text.trim() == default.trim()
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        title = { Text(title) },
+        text = {
+            Column(Modifier.verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                Text(if (isDefault) "Memakai prompt bawaan." else "Prompt kustom — menggantikan prompt bawaan peran ini.",
+                     style = MaterialTheme.typography.labelSmall, color = if (isDefault) OkGreen else WarnAmber)
+                OutlinedTextField(
+                    value = text, onValueChange = { if (it.length <= 8000) text = it }, enabled = editable,
+                    modifier = Modifier.fillMaxWidth().heightIn(min = 160.dp), minLines = 6,
+                    label = { Text("Instruksi peran") },
+                    supportingText = { Text("${text.length}/8000 · kosongkan untuk memakai bawaan") },
+                )
+                Text("Ditambahkan ke aturan dasar agent (format JSON tool, daftar tool, dll. tetap berlaku), " +
+                         "jadi cukup tulis gaya & fokus kerja peran ini.",
+                     style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                if (editable && default.isNotBlank() && text.trim() != default.trim())
+                    TextButton(onClick = { text = default }) { Text("↺ Isi dengan prompt bawaan") }
+            }
+        },
+        confirmButton = {
+            if (editable) TextButton(onClick = { onSave(if (isDefault) null else text.trim()) }) { Text("Simpan") }
+            else TextButton(onClick = onDismiss) { Text("Tutup") }
+        },
+        dismissButton = {
+            if (editable) Row {
+                if (!custom.isNullOrBlank()) TextButton(onClick = { onSave(null) }) { Text("Pakai bawaan") }
+                TextButton(onClick = onDismiss) { Text("Batal") }
+            }
+        },
+    )
 }
 
 private val APPROVAL_OPTIONS = listOf(
@@ -311,7 +374,8 @@ fun UnloadAllButton(vm: AppViewModel, hub: AiModelHubState, modifier: Modifier =
 }
 
 @Composable
-private fun RoleRow(r: RoleInfo, t: AgentRoleModel?, isAdmin: Boolean, onEdit: () -> Unit) {
+private fun RoleRow(r: RoleInfo, t: AgentRoleModel?, isAdmin: Boolean, customPrompt: Boolean? = null,
+                   onEditPrompt: (() -> Unit)? = null, onEdit: () -> Unit) {
     Row(verticalAlignment = Alignment.CenterVertically) {
         Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
             Row(verticalAlignment = Alignment.CenterVertically) {
@@ -328,8 +392,14 @@ private fun RoleRow(r: RoleInfo, t: AgentRoleModel?, isAdmin: Boolean, onEdit: (
                 style = MaterialTheme.typography.bodySmall, fontWeight = if (t != null) FontWeight.Bold else null,
                 maxLines = 2, overflow = TextOverflow.Ellipsis,
             )
+            if (customPrompt != null) Text(if (customPrompt) "📝 Prompt: kustom" else "📝 Prompt: bawaan",
+                                           color = if (customPrompt) WarnAmber else MaterialTheme.colorScheme.onSurfaceVariant,
+                                           style = MaterialTheme.typography.labelSmall)
         }
-        if (isAdmin) TextButton(onClick = onEdit) { Text("Ubah") }
+        Column(horizontalAlignment = Alignment.End) {
+            if (isAdmin) TextButton(onClick = onEdit) { Text("Model") }
+            if (onEditPrompt != null) TextButton(onClick = onEditPrompt) { Text(if (isAdmin) "Prompt" else "Lihat prompt") }
+        }
     }
 }
 

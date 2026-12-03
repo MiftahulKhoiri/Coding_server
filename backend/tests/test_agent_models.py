@@ -430,3 +430,29 @@ def test_approval_mode_setting(client, auth):
         assert roles(client, auth, approval_mode="penuh")["approval_mode"] == "penuh"
     finally:
         roles(client, auth, approval_mode="manual")
+
+
+def test_role_prompts_custom_and_default(client, auth, conn, project):
+    from backend.services.ai_service import DEFAULT_ROLE_PROMPTS
+    out = roles(client, auth, planner={"connection_id": conn, "model": "besar"},
+                executor={"connection_id": conn, "model": "kecil"})
+    assert out["prompts"] == {"planner": None, "executor": None, "reviewer": None}
+    assert out["default_prompts"]["executor"] == DEFAULT_ROLE_PROMPTS["executor"]
+    out = roles(client, auth, prompts={"planner": "  RENCANA-KUSTOM-XYZ  "})
+    assert out["prompts"]["planner"] == "RENCANA-KUSTOM-XYZ" and out["prompts"]["executor"] is None
+    # Peran yang tidak dikirim tidak berubah; teks sama dengan bawaan disimpan sebagai bawaan.
+    out = roles(client, auth, prompts={"executor": DEFAULT_ROLE_PROMPTS["executor"]})
+    assert out["prompts"]["planner"] == "RENCANA-KUSTOM-XYZ" and out["prompts"]["executor"] is None
+    assert client.put("/api/v1/ai/agent-models", json={"prompts": {"online": "x"}}, headers=auth).status_code == 422
+
+    REPLIES["besar"] = [PLAN]
+    REPLIES["kecil"] = [J("finish", summary="beres")]
+    t, _ = run_task(client, auth, project)
+    assert t["status"] == "COMPLETED", t
+    (m1, planner_msgs), (m2, exec_msgs) = SEEN[0], SEEN[1]
+    assert m1 == "besar" and "RENCANA-KUSTOM-XYZ" in planner_msgs[0]["content"]
+    assert DEFAULT_ROLE_PROMPTS["executor"] in exec_msgs[0]["content"]
+    assert "RENCANA-KUSTOM-XYZ" not in exec_msgs[0]["content"]  # instruksi peran tidak menumpuk di riwayat
+
+    out = roles(client, auth, prompts={"planner": None})
+    assert out["prompts"]["planner"] is None

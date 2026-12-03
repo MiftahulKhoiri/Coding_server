@@ -1,5 +1,14 @@
 # Changelog
 
+## 1.16.0 — 2026-12-03
+### Ditambah
+- **Prompt per peran AI Agent**: di AI Pengaturan → AI Agent → Peran model, setiap peran (Perencana, Pelaksana,
+  Peninjau) kini punya tombol **Prompt** selain **Model**. Prompt peran ditambahkan ke aturan dasar agent saat peran
+  itu menjawab (hanya untuk panggilan itu; riwayat/checkpoint tidak berubah). Bila dikosongkan, dipakai prompt
+  bawaan server; teks yang sama dengan bawaan disimpan sebagai bawaan. Model eskalasi online memakai prompt
+  Perencana. API: `PUT /ai/agent-models {"prompts": {"planner": "…" | null}}` (maks. 8000 karakter); `GET`
+  mengembalikan `prompts` (null = bawaan) dan `default_prompts`.
+
 ## 1.15.0 — 2026-12-02
 ### Ditambah
 - **AI Agent meninjau diff-nya sendiri sebelum selesai**: saat agen memanggil `finish`, server memberinya diff
