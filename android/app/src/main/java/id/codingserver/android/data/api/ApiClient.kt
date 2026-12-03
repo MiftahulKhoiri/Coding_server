@@ -166,7 +166,16 @@ class ApiClient(
         return res
     }
 
-    suspend fun logout() {
+    /** Ganti sandi lalu simpan token baru dari server (token lama dicabut karena sandi berubah). */
+    suspend fun changePassword(old: String, new: String): PasswordChanged {
+        val res = api.changePassword(PasswordChange(old, new))
+        val access = res.access_token
+        val refresh = res.refresh_token
+        if (access != null && refresh != null) tokens.put(server.id, Tokens(access, refresh, res.expires_at))
+        return res
+    }
+
+        suspend fun logout() {
         val t = tokens.get(server.id)
         runCatching { api.logout(LogoutRequest(t?.refresh)) }
         tokens.clear(server.id)

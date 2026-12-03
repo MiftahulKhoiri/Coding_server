@@ -100,8 +100,9 @@ def test_only_root_manages_admins(client, auth):
     assert client.delete(f"/api/v1/auth/users/{a2['id']}", headers=auth).status_code == 200
 
 
-def test_root_password_resynced_from_server(client):
-    """Sandi root yang diutak-atik langsung di database kembali ke sandi server saat ensure_root()."""
+def test_root_password_resynced_from_server(client, auth):
+    """Sandi root yang diutak-atik langsung di database kembali ke sandi server saat ensure_root().
+    Sinkron ulang = sandi berubah, jadi sesi lama root dicabut."""
     from backend.core.security import hash_password, verify_password
 
     svc = client.app.state.services
@@ -112,6 +113,11 @@ def test_root_password_resynced_from_server(client):
     row = svc.auth.root()
     assert verify_password("admin-pass-123", row["password_hash"])
     assert row["role"] == "admin" and row["is_active"] == 1
+    assert row["token_version"] == root["token_version"] + 1
+    assert client.get("/api/v1/auth/me", headers=auth).status_code == 401  # sesi lama dicabut
+    # Kembalikan versi agar token admin bersama (fixture sesi) tetap berlaku untuk tes lain.
+    svc.db.execute("UPDATE users SET token_version=? WHERE id=?", (root["token_version"], root["id"]))
+    assert client.get("/api/v1/auth/me", headers=auth).status_code == 200
 
 
 def test_avatar_upload_get_delete(client, auth):

@@ -55,7 +55,6 @@ import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import id.codingserver.android.data.api.ApiClient
-import id.codingserver.android.data.api.PasswordChange
 import id.codingserver.android.data.api.ProfileUpdate
 import id.codingserver.android.data.api.UserCreate
 import id.codingserver.android.data.api.UserOut
@@ -319,7 +318,7 @@ private fun PasswordDialog(vm: AppViewModel, c: ApiClient, onDismiss: () -> Unit
         confirmButton = {
             TextButton(enabled = old.isNotEmpty() && new.length >= 8 && new == again, onClick = {
                 scope.launch {
-                    apiCall { c.api.changePassword(PasswordChange(old, new)) }
+                    apiCall { c.changePassword(old, new) }
                         .onSuccess { vm.toast("Sandi diganti"); onDismiss() }
                         .onFailure { error = it.message }
                 }

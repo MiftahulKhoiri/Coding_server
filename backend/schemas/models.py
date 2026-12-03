@@ -62,6 +62,12 @@ class TokenResponse(BaseModel):
     user: UserOut
 
 
+class PasswordChanged(TokenResponse):
+    """Sandi diganti: sesi lama dicabut; token baru untuk perangkat yang mengganti sandi."""
+    ok: bool = True
+    message: str = ""
+
+
 class UserCreate(BaseModel):
     username: str = Field(min_length=1, max_length=64)
     password: str = Field(min_length=8, max_length=256)

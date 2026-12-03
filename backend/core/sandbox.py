@@ -81,6 +81,11 @@ def make_preexec(limits: Limits):
             os.nice(limits.nice)
         except OSError:
             pass
+        try:  # program pengguna jadi korban pertama OOM killer, bukan server (penting di Pi 3 1 GB)
+            with open("/proc/self/oom_score_adj", "w") as f:
+                f.write("1000")
+        except OSError:
+            pass
         resource.setrlimit(resource.RLIMIT_CORE, (0, 0))
         fs = limits.file_size_mb * 1024 * 1024
         resource.setrlimit(resource.RLIMIT_FSIZE, (fs, fs))

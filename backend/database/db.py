@@ -26,6 +26,8 @@ MIGRATIONS: dict[str, list[tuple[str, str]]] = {
         ("avatar_version", "REAL"),  # waktu foto profil diunggah (NULL = tanpa foto); dipakai klien untuk cache
         ("email_verified", "INTEGER NOT NULL DEFAULT 0"),
         ("cover", "TEXT NOT NULL DEFAULT ''"),  # latar profil di belakang foto: id gradasi (lihat COVERS) atau #RRGGBB  # 1 = email berasal dari akun GitHub/Google tertaut
+        # Naik setiap sandi diganti/direset: token (access & refresh) versi lama ditolak → semua sesi lama keluar.
+        ("token_version", "INTEGER NOT NULL DEFAULT 0"),
     ],
     "ai_proposals": [
         ("conversation_id", "INTEGER"), ("message_id", "INTEGER"),

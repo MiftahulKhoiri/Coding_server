@@ -43,6 +43,11 @@ import kotlinx.serialization.json.JsonElement
 @Serializable data class ProfileUpdate(val display_name: String? = null, val email: String? = null, val bio: String? = null,
                                       val cover: String? = null)
 @Serializable data class PasswordChange(val old_password: String, val new_password: String)
+/** Jawaban ganti sandi: sesi lain dicabut server; token baru untuk perangkat ini (null di server lama). */
+@Serializable data class PasswordChanged(
+    val ok: Boolean = true, val message: String = "",
+    val access_token: String? = null, val refresh_token: String? = null, val expires_at: Long = 0,
+)
 @Serializable data class UserCreate(
     val username: String, val password: String, val role: String = "developer",
     val display_name: String = "", val email: String = "",

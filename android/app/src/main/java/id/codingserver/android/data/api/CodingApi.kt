@@ -28,7 +28,7 @@ interface CodingApi {
     @GET("api/v1/auth/identities/flows/{id}") suspend fun linkFlow(@Path("id") id: String): LinkFlow
     @DELETE("api/v1/auth/identities/{provider}") suspend fun unlinkIdentity(@Path("provider") provider: String): OkResponse
     @PATCH("api/v1/auth/me") suspend fun updateMe(@Body body: ProfileUpdate): UserOut
-    @POST("api/v1/auth/password") suspend fun changePassword(@Body body: PasswordChange): OkResponse
+    @POST("api/v1/auth/password") suspend fun changePassword(@Body body: PasswordChange): PasswordChanged
     @GET("api/v1/auth/users") suspend fun users(): List<UserOut>
     @POST("api/v1/auth/users") suspend fun createUser(@Body body: UserCreate): UserOut
     @PATCH("api/v1/auth/users/{id}") suspend fun updateUser(@Path("id") id: Int, @Body body: UserUpdate): UserOut

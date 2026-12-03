@@ -110,7 +110,7 @@ fi
 # 5. Virtualenv & paket backend
 if [ ! -x "$PY" ]; then python3 -m venv "$VENV" || { c_err "Gagal membuat venv (sudo apt install python3-venv)"; exit 1; }; fi
 "$PY" -m pip install -q --upgrade pip
-"$PY" -m pip install -q -r requirements.txt && c_ok "Paket Python terpasang" || { c_err "pip install gagal"; exit 1; }
+"$PY" -m pip install -q -r requirements.txt -c constraints.txt && c_ok "Paket Python terpasang" || { c_err "pip install gagal"; exit 1; }
 ENVSET() { "$PY" "$BASE/scripts/envset.py" "$ENV_FILE" "$@"; }
 
 # 6. Mode instalasi

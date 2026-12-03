@@ -3,6 +3,7 @@ from __future__ import annotations
 
 import logging
 import re
+import sys
 from logging.handlers import RotatingFileHandler
 from pathlib import Path
 
@@ -31,6 +32,14 @@ def setup_logging(logs_dir: Path, level: int = logging.INFO) -> logging.Logger:
     fh.setFormatter(fmt)
     sh = logging.StreamHandler()
     sh.setFormatter(fmt)
+    # Di bawah systemd/supervisor stdout ditambahkan ke logs/service.log TANPA rotasi. Semua baris INFO (termasuk
+    # setiap request) sudah ada di server.log yang berotasi, jadi ke stdout cukup WARNING ke atas — kalau tidak,
+    # service.log tumbuh tanpa batas (berat untuk kartu SD Pi). Di terminal interaktif tetap tampil semua.
+    try:
+        interactive = sys.stderr.isatty()
+    except (AttributeError, ValueError):
+        interactive = False
+    sh.setLevel(level if interactive else logging.WARNING)
     logger.addHandler(fh)
     logger.addHandler(sh)
     audit = logging.getLogger("coding_server.audit")

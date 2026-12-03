@@ -1,5 +1,36 @@
 # Changelog
 
+## 1.19.0 — 2026-12-03
+Perbaikan kesiapan produksi (hasil review 3 Des 2026), terutama untuk CODING_SERVER di Pi 3 (RAM 1 GB).
+
+### Keamanan
+- **Ganti/reset sandi mencabut semua sesi lama.** Sebelumnya access token (12 jam) dan refresh token (30 hari)
+  lama tetap berlaku setelah sandi diganti. Kini tabel `users` punya `token_version` yang naik setiap sandi
+  diganti (oleh pengguna sendiri, direset admin, atau sandi root disinkronkan dari server); token versi lama
+  ditolak (`token_revoked`). `POST /auth/password` kini mengembalikan token baru sehingga perangkat yang
+  mengganti sandi tetap login (APK menyimpannya otomatis); perangkat lain harus login lagi. Token lama tanpa versi
+  tetap berlaku setelah pembaruan server (tidak ada logout massal).
+
+### Stabilitas (RAM kecil)
+- **Batas RAM untuk sesi hidup lama**: terminal, language server (LSP), dan debugger kini dipantau. Bila RAM pohon
+  prosesnya melebihi `CS_SESSION_MEMORY_LIMIT_MB` (auto: setengah RAM mesin; Pi 3 ≈ 450 MB, Pi 5 16 GB ≈ 8 GB):
+  di terminal perintah paling boros dihentikan dan shell tetap hidup (pesan merah di terminal); LSP/debugger
+  dihentikan. Kompilasi debug memakai batas `CS_MEMORY_LIMIT_MB` seperti Run.
+- **Jumlah sesi LSP otomatis**: `CS_LSP_MAX_SESSIONS` auto 2 (RAM <2 GB) / 4 (2-8 GB) / 6 (≥8 GB).
+- **Program pengguna jadi korban pertama OOM killer** (`oom_score_adj=1000` untuk semua proses di sandbox dan
+  sesi terminal), sehingga bila RAM tetap habis kernel tidak membunuh server.
+- Terminal: `setsid -w` sehingga pid sesi adalah induk seluruh proses shell. Sebelumnya induknya langsung keluar,
+  akibatnya menutup sesi tidak selalu menghentikan proses latar (mis. `sleep 300 &`) dan RAM sesi tidak terpantau.
+- `kill_tree` kini juga menghentikan proses induk yang bukan pemimpin grup proses.
+
+### Operasional
+- **`logs/service.log` tidak lagi tumbuh tanpa batas**: ke stdout (yang ditambahkan systemd ke service.log tanpa
+  rotasi) kini hanya WARNING ke atas; semua log INFO tetap di `server.log` yang berotasi. `scripts/run_server.sh`
+  juga merotasi service.log (>5 MB → 1 MB terakhir ke `service.log.1`) setiap server mulai.
+- **Versi dependensi Python dikunci** di `constraints.txt` (termasuk dependensi turunan); `install.sh` dan CI
+  memasang `-r requirements.txt -c constraints.txt`, dan pemindaian keamanan mengaudit versi terkunci. Instal
+  ulang di Pi 3 / Pi 5 kini menghasilkan paket yang sama persis dengan yang teruji.
+
 ## 1.18.0 — 2026-12-03
 ### Ditambah
 - **Konteks model untuk llama-server di mesin lain**: bila llama-server berjalan di mesin terpisah (mis. Pi 5

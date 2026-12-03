@@ -22,7 +22,7 @@ from pathlib import Path
 from backend.config import Settings
 from backend.core.exceptions import NotFound, ServiceUnavailable
 from backend.core.logging import get_logger
-from backend.core.process_manager import kill_tree
+from backend.core.process_manager import _tree_rss_mb, heaviest_descendant, kill_tree, set_oom_score
 from backend.core.sandbox import Limits, SandboxSpec, require_sandbox, wrap
 from backend.engines.registry import get_registry
 
@@ -99,8 +99,15 @@ class TerminalService:
             self._reaper = asyncio.create_task(self._reap_loop())
 
     async def _reap_loop(self) -> None:
+        tick = 0
         while True:
-            await asyncio.sleep(30)
+            await asyncio.sleep(2)
+            for s in list(self.sessions.values()):
+                if s.status == "running":
+                    self._check_memory(s)
+            tick += 1
+            if tick % 15:  # sesi idle diperiksa tiap 30 detik
+                continue
             now = time.time()
             for s in list(self.sessions.values()):
                 idle = now - s.last_activity
@@ -109,6 +116,39 @@ class TerminalService:
                 elif s.status == "running" and idle > self.s.terminal_idle_timeout and not s.subscribers:
                     log.info("Menutup sesi terminal idle %s", s.session_id)
                     self.close(s.session_id)
+
+    def _notice(self, sess: TerminalSession, text: str) -> None:
+        data = f"\r\n\x1b[1;31m[coding_server] {text}\x1b[0m\r\n"
+        sess.scrollback.extend(data.encode())
+        for q in list(sess.subscribers):
+            try:
+                q.put_nowait({"type": "output", "data": data})
+            except asyncio.QueueFull:
+                pass
+
+    def _check_memory(self, sess: TerminalSession) -> None:
+        """Batas RAM sesi (CS_SESSION_MEMORY_LIMIT_MB). Yang dihentikan perintah paling boros (mis. build besar),
+        shell tetap hidup; bila masih melebihi batas, seluruh sesi ditutup. Mencegah server ikut terbunuh OOM."""
+        limit = self.s.session_memory_limit_mb
+        rss = _tree_rss_mb(sess.pid)
+        if rss <= limit:
+            return
+        heavy = heaviest_descendant(sess.pid)
+        if heavy and heavy[1] > 32:
+            try:
+                os.kill(heavy[0], signal.SIGKILL)
+            except (ProcessLookupError, PermissionError):
+                heavy = None
+            if heavy:
+                log.warning("Terminal %s: proses %s (%.0f MB) dihentikan, RAM sesi %.0f MB > %s MB",
+                            sess.session_id, heavy[0], heavy[1], rss, limit)
+                self._notice(sess, f"Perintah dihentikan: RAM sesi {rss:.0f} MB melebihi batas {limit} MB "
+                                   "(CS_SESSION_MEMORY_LIMIT_MB)")
+                return
+        log.warning("Terminal %s ditutup: RAM %.0f MB > %s MB", sess.session_id, rss, limit)
+        self._notice(sess, f"Sesi ditutup: RAM {rss:.0f} MB melebihi batas {limit} MB")
+        kill_tree(sess.pid, signal.SIGKILL)
+        self._ended(sess)
 
     def list(self, user: dict) -> list[dict]:
         return [s.public() for s in self.sessions.values() if s.owner_id == user["id"] or "admin" in user["perms"]]
@@ -154,7 +194,11 @@ class TerminalService:
         # setsid --ctty menjadikan PTY sebagai terminal pengendali, prlimit membatasi sumber daya.
         prefix: list[str] = []
         if shutil.which("setsid"):
-            prefix += [shutil.which("setsid"), "--ctty"]
+            # -w: setsid bercabang (kita sudah pemimpin sesi) lalu MENUNGGU anaknya, jadi pid sesi = induk
+            # pohon proses shell (dipakai penjaga RAM & kill_tree); tanpa -w induknya langsung keluar.
+            prefix += [shutil.which("setsid"), "-w", "--ctty"]
+        if shutil.which("choom"):  # oom_score_adj=1000 sejak awal, diwarisi semua proses di sesi
+            prefix += [shutil.which("choom"), "-n", "1000", "--"]
         if shutil.which("prlimit"):
             prefix += [shutil.which("prlimit"), "--core=0", f"--fsize={1024 ** 3}", f"--cpu={limits.cpu_seconds}", "--"]
         if shutil.which("nice"):
@@ -174,6 +218,7 @@ class TerminalService:
             except OSError:
                 pass
         pid, fd = proc.pid, master
+        set_oom_score(pid)  # shell & semua perintah di dalamnya jadi korban OOM lebih dulu daripada server
         self._procs[pid] = proc
         self._resize(fd, cols, rows)
         flags = fcntl.fcntl(fd, fcntl.F_GETFL)

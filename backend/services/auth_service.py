@@ -106,7 +106,7 @@ class AuthService:
             log.warning("Sandi admin utama belum tersimpan di server (CS_ADMIN_PASSWORD / %s); "
                         "sandi root dibiarkan apa adanya", self._root_file())
         elif not verify_password(pw, row["password_hash"]):
-            self.db.execute("UPDATE users SET password_hash=?, updated_at=? WHERE id=?",
+            self.db.execute("UPDATE users SET password_hash=?, token_version=token_version+1, updated_at=? WHERE id=?",
                             (hash_password(pw), time.time(), row["id"]))
             log.warning("Sandi admin utama '%s' disinkronkan ke sandi yang tersimpan di server", row["username"])
         return self.root()  # type: ignore[return-value]
@@ -238,6 +238,7 @@ class AuthService:
         if password is not None:
             self._check_password(password)
             sets["password_hash"] = hash_password(password)
+            sets["token_version"] = int(row.get("token_version") or 0) + 1  # cabut semua sesi lama
         prof = self._profile_fields(display_name, email, None)
         if "email" in prof:
             prof.update(self._check_email(user_id, prof["email"]))
@@ -351,7 +352,8 @@ class AuthService:
             self.db.execute(f"UPDATE users SET {cols} WHERE id=?", (*sets.values(), user["id"]))
         return self.public(self._get(user["id"]))
 
-    def change_password(self, user: dict, old: str, new: str) -> None:
+    def change_password(self, user: dict, old: str, new: str) -> dict:
+        """Ganti sandi sendiri. Semua sesi lama (perangkat lain) dicabut; perangkat ini mendapat token baru."""
         row = self._get(user["id"])
         if row["is_root"]:
             raise _root_forbidden("Sandi admin utama hanya bisa diubah di server (CS_ADMIN_PASSWORD), lalu restart")
@@ -360,13 +362,15 @@ class AuthService:
         if old == new:
             raise AppError("Password baru harus berbeda dari yang lama", code="weak_password")
         self.update_user(user["id"], password=new)
+        return self._issue(self._get(user["id"]))
 
     # ---------------- token ----------------
     def _issue(self, row: dict) -> dict:
+        tv = {"tv": int(row.get("token_version") or 0)}
         access, _, exp = create_token(self.s.secret_key, user_id=row["id"], username=row["username"], kind="access",
-                                      ttl_seconds=self.s.access_token_minutes * 60)
+                                      ttl_seconds=self.s.access_token_minutes * 60, extra=tv)
         refresh, _, rexp = create_token(self.s.secret_key, user_id=row["id"], username=row["username"], kind="refresh",
-                                        ttl_seconds=self.s.refresh_token_days * 86400)
+                                        ttl_seconds=self.s.refresh_token_days * 86400, extra=tv)
         return {"access_token": access, "refresh_token": refresh, "token_type": "bearer", "expires_at": exp,
                 "refresh_expires_at": rexp, "user": self.public(row)}
 
@@ -388,8 +392,15 @@ class AuthService:
         row = self.db.one("SELECT * FROM users WHERE id=?", (int(payload["sub"]),))
         if not row or not row["is_active"]:
             raise Unauthorized("User tidak aktif", code="inactive")
+        self._check_version(payload, row)
         self.revoke(payload["jti"], payload["exp"])  # refresh token sekali pakai (rotasi)
         return self._issue(row)
+
+    @staticmethod
+    def _check_version(payload: dict, row: dict) -> None:
+        """Token dari sebelum sandi diganti/direset ditolak (token lama tanpa 'tv' dianggap versi 0)."""
+        if int(payload.get("tv", 0)) != int(row.get("token_version") or 0):
+            raise Unauthorized("Sesi berakhir karena sandi sudah diganti. Silakan login lagi.", code="token_revoked")
 
     def revoke(self, jti: str, exp: int) -> None:
         self.db.execute("INSERT OR IGNORE INTO revoked_tokens(jti, exp) VALUES(?,?)", (jti, exp))
@@ -405,6 +416,7 @@ class AuthService:
         row = self.db.one("SELECT * FROM users WHERE id=?", (int(payload["sub"]),))
         if not row or not row["is_active"]:
             raise Unauthorized("User tidak aktif", code="inactive")
+        self._check_version(payload, row)
         u = self.public(row)
         u["perms"] = set(u["permissions"])
         u["jti"] = payload["jti"]

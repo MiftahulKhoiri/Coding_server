@@ -29,6 +29,7 @@ from typing import Awaitable, Callable
 from backend.config import Settings
 from backend.core.exceptions import AppError, ServiceUnavailable
 from backend.core.logging import get_logger
+from backend.core.process_manager import memory_guard
 from backend.core.sandbox import Limits, SandboxSpec, make_preexec, require_sandbox, runtime_root, wrap
 
 log = get_logger("debug")
@@ -103,6 +104,7 @@ class DebugSession:
         self.state = "idle"
         self.breakpoints: dict[str, list[int]] = {}
         self._reader: asyncio.Task | None = None
+        self._mem_task: asyncio.Task | None = None
         self._pump: asyncio.Task | None = None
         self._closed = False
         self.build_dir = self.s.cache_dir / "builds" / project_id / "debug" / file.stem
@@ -159,11 +161,18 @@ class DebugSession:
         limits = Limits(timeout=self.s.build_timeout, memory_mb=self.s.memory_limit_mb, address_space_limit=False)
         p = await asyncio.create_subprocess_exec(*wargv, stdout=asyncio.subprocess.PIPE, stderr=asyncio.subprocess.STDOUT,
                                                  env=env, cwd=str(self.file.parent), preexec_fn=make_preexec(limits))
+        over: list[float] = []
+        guard = asyncio.create_task(memory_guard(p.pid, self.s.memory_limit_mb, over.append, interval=0.5))
         try:
             data, _ = await asyncio.wait_for(p.communicate(), self.s.build_timeout)
         except asyncio.TimeoutError:
             p.kill()
             raise AppError("Kompilasi debug terlalu lama", code="debug_build_timeout")
+        finally:
+            guard.cancel()
+        if over:
+            raise AppError(f"Kompilasi debug memakai {over[0]:.0f} MB RAM, melebihi batas {self.s.memory_limit_mb} MB",
+                           code="debug_build_memory")
         text = data.decode("utf-8", "replace").replace(str(self.root) + "/", "")
         if text.strip():
             await self.emit({"type": "output", "category": "console", "text": text})
@@ -180,6 +189,14 @@ class DebugSession:
             *wargv, stdin=asyncio.subprocess.PIPE, stdout=asyncio.subprocess.PIPE, stderr=asyncio.subprocess.PIPE,
             env=wenv, cwd=str(cwd), preexec_fn=make_preexec(limits), limit=MAX_MESSAGE)
         self._reader = asyncio.create_task(self._read_loop())
+        limit = self.s.session_memory_limit_mb
+
+        async def exceeded(rss: float) -> None:
+            log.warning("Debug %s dihentikan: RAM %.0f MB melebihi batas %s MB", self.file.name, rss, limit)
+            await self.emit({"type": "output", "category": "stderr",
+                             "text": f"\n[coding_server] Sesi debug dihentikan: RAM {rss:.0f} MB melebihi batas {limit} MB\n"})
+
+        self._mem_task = asyncio.create_task(memory_guard(self.proc.pid, limit, exceeded))
         log.info("Debug %s mulai: %s (pid %s)", self.lang, self.file.name, self.proc.pid)
 
     async def _read_loop(self) -> None:
@@ -426,7 +443,7 @@ class DebugSession:
                     from backend.core.process_manager import kill_tree
                     kill_tree(self.proc.pid)
         finally:
-            for t in (self._pump, self._reader):
+            for t in (self._pump, self._reader, self._mem_task):
                 if t and not t.done():
                     t.cancel()
             log.info("Debug %s selesai: %s", self.lang, self.file.name)

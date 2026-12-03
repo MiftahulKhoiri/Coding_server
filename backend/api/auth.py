@@ -1,7 +1,7 @@
 from fastapi import APIRouter, Depends, File, Request, Response, UploadFile
 
 from backend.dependencies import Services, client_ip, current_user, require, services
-from backend.schemas.models import (LinkStart, LoginRequest, LogoutRequest, OAuthConfigIn, OkResponse, PasswordChange,
+from backend.schemas.models import (LinkStart, LoginRequest, LogoutRequest, OAuthConfigIn, OkResponse, PasswordChange, PasswordChanged,
                                     ProfileUpdate,
                                     RefreshRequest, TokenResponse, UserCreate, UserDeleted, UserOut, UserUpdate)
 
@@ -115,11 +115,12 @@ def identity_unlink(provider: str, user: dict = Depends(current_user), svc: Serv
     return {"ok": True}
 
 
-@router.post("/password", response_model=OkResponse)
+@router.post("/password", response_model=PasswordChanged,
+             summary="Ganti sandi sendiri; sesi lain dicabut, perangkat ini mendapat token baru")
 def change_password(body: PasswordChange, user: dict = Depends(current_user), svc: Services = Depends(services)):
-    svc.auth.change_password(user, body.old_password, body.new_password)
+    tokens = svc.auth.change_password(user, body.old_password, body.new_password)
     svc.db.audit("password_change", user=user)
-    return {"ok": True, "message": "Password diganti"}
+    return {"ok": True, "message": "Password diganti. Perangkat lain perlu login lagi.", **tokens}
 
 
 @router.get("/users", response_model=list[UserOut])

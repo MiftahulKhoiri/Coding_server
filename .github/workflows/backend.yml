@@ -6,6 +6,7 @@ on:
     paths:
       - "backend/**"
       - "requirements*.txt"
+      - "constraints.txt"
       - "scripts/**"
       - ".github/workflows/backend.yml"
   pull_request:
@@ -33,7 +34,7 @@ jobs:
         run: sudo apt-get update -qq && sudo apt-get install -y -qq bubblewrap php-cli sqlite3 > /dev/null
       - name: Izinkan user namespace untuk bubblewrap (Ubuntu 24.04 AppArmor)
         run: sudo sysctl -w kernel.apparmor_restrict_unprivileged_userns=0 || true
-      - run: pip install -r requirements-dev.txt
+      - run: pip install -r requirements-dev.txt -c constraints.txt
       - name: Status engine
         run: python scripts/health_check.py --engines --url ""
       - name: Pytest

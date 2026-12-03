@@ -12,7 +12,7 @@ from functools import lru_cache
 from pathlib import Path
 
 BASE_DIR = Path(__file__).resolve().parent.parent
-VERSION = "1.18.0"
+VERSION = "1.19.0"
 
 
 def _load_env_file(path: Path) -> dict[str, str]:
@@ -53,17 +53,21 @@ def auto_resources(total_mb: int | None = None, cpus: int | None = None) -> dict
     total = total_mb if total_mb is not None else _total_memory_mb()
     cpu = cpus if cpus is not None else (os.cpu_count() or 1)
     if total < 2048:
-        jobs, terms = 1, 2
+        jobs, terms, lsp = 1, 2, 2
     elif total < 8192:
-        jobs, terms = min(2, cpu), 4
+        jobs, terms, lsp = min(2, cpu), 4, 4
     else:
-        jobs, terms = min(4, max(2, cpu // 2)), 6
+        jobs, terms, lsp = min(4, max(2, cpu // 2)), 6, 6
     return {
         "max_concurrent_jobs": max(1, jobs),
         "max_queued_jobs": 10 if total < 2048 else 20,
         "memory_limit_mb": max(128, min(1024, total // 4)),
         "min_free_memory_mb": max(64, min(512, total // 8)),
         "max_terminal_sessions": terms,
+        # Sesi hidup lama (terminal, language server, debugger): setengah RAM mesin. Bukan batas per program
+        # (itu memory_limit_mb) melainkan pengaman agar satu sesi tidak menghabiskan RAM dan membuat server di-OOM.
+        "session_memory_limit_mb": max(256, total // 2),
+        "lsp_max_sessions": lsp,
     }
 
 
@@ -124,6 +128,9 @@ class Settings:
     terminal_network: bool = False
     terminal_idle_timeout: int = 1800
     max_terminal_sessions: int = 6
+    # Batas RAM (MB) pohon proses satu sesi terminal / language server / debugger (auto: setengah RAM mesin).
+    session_memory_limit_mb: int = 2048
+    lsp_max_sessions: int = 6
 
     # HTTP client
     http_allow_private: bool = False
@@ -235,7 +242,7 @@ def build_settings(env: dict[str, str] | None = None) -> Settings:
         "max_terminal_sessions", "http_timeout", "backup_retention", "rate_limit_login_per_minute",
         "rate_limit_api_per_minute",
         "agent_max_concurrent", "agent_max_steps", "agent_model_timeout", "agent_task_timeout",
-        "install_timeout",
+        "install_timeout", "session_memory_limit_mb", "lsp_max_sessions",
     ):
         val = g(name)
         if val and val.strip().lower() != "auto":

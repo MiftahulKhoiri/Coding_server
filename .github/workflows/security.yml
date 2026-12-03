@@ -7,6 +7,7 @@ on:
     branches: [main]
     paths:
       - "requirements*.txt"
+      - "constraints.txt"
       - ".gitleaks.toml"
       - ".github/workflows/security.yml"
   schedule:
@@ -28,6 +29,8 @@ jobs:
       - run: pip install -q pip-audit
       - name: Audit requirements.txt
         run: pip-audit -r requirements.txt --progress-spinner off
+      - name: Audit versi terkunci (constraints.txt)
+        run: pip-audit -r constraints.txt --progress-spinner off
 
   gitleaks:
     runs-on: ubuntu-latest

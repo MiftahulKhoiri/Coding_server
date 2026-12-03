@@ -37,6 +37,49 @@ def _tree_rss_mb(pid: int) -> float:
     return total / 1024 / 1024
 
 
+def set_oom_score(pid: int, score: int = 1000) -> None:
+    """Jadikan proses (dan anak yang dibuat setelahnya) korban pertama OOM killer, bukan server."""
+    try:
+        with open(f"/proc/{pid}/oom_score_adj", "w") as f:
+            f.write(str(score))
+    except OSError:
+        pass
+
+
+def heaviest_descendant(pid: int) -> tuple[int, float] | None:
+    """(pid, MB) proses turunan dengan RSS terbesar — biasanya perintah yang boros RAM, bukan shell-nya."""
+    try:
+        kids = psutil.Process(pid).children(recursive=True)
+    except psutil.Error:
+        return None
+    best: tuple[int, float] | None = None
+    for c in kids:
+        try:
+            mb = c.memory_info().rss / 1024 / 1024
+        except psutil.Error:
+            continue
+        if best is None or mb > best[1]:
+            best = (c.pid, mb)
+    return best
+
+
+async def memory_guard(pid: int, limit_mb: int, on_exceed, interval: float = 1.0) -> None:
+    """Pantau RSS seluruh pohon proses ``pid``; bila melebihi ``limit_mb``, bunuh pohonnya lalu panggil
+    ``on_exceed(rss_mb)`` (boleh async). Untuk proses hidup lama (LSP, debugger) yang tidak lewat run_step.
+    Penting di mesin RAM kecil (Pi 3): tanpa ini satu language server bisa menghabiskan RAM dan memicu OOM."""
+    while True:
+        await asyncio.sleep(interval)
+        if not psutil.pid_exists(pid):
+            return
+        rss = _tree_rss_mb(pid)
+        if rss > limit_mb:
+            kill_tree(pid, signal.SIGKILL)
+            res = on_exceed(rss)
+            if asyncio.iscoroutine(res):
+                await res
+            return
+
+
 def kill_tree(pid: int, sig: int = signal.SIGKILL) -> None:
     try:
         parent = psutil.Process(pid)
@@ -52,6 +95,10 @@ def kill_tree(pid: int, sig: int = signal.SIGKILL) -> None:
             c.send_signal(sig)
         except psutil.Error:
             pass
+    try:  # induk yang bukan pemimpin grup proses (killpg di atas tidak mengenainya)
+        os.kill(pid, sig)
+    except (ProcessLookupError, PermissionError):
+        pass
 
 
 class RunningProcess:

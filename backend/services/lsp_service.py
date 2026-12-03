@@ -24,6 +24,7 @@ from pathlib import Path
 from backend.config import Settings
 from backend.core.exceptions import AppError, ServiceUnavailable
 from backend.core.logging import get_logger
+from backend.core.process_manager import memory_guard
 from backend.core.sandbox import Limits, SandboxSpec, make_preexec, require_sandbox, wrap
 from backend.services import editor_tools as et
 
@@ -89,7 +90,8 @@ class LspService:
     def __init__(self, settings: Settings):
         self.s = settings
         self.active = 0
-        self.max_sessions = int(os.environ.get("CS_LSP_MAX_SESSIONS", "6"))
+        # CS_LSP_MAX_SESSIONS (auto: 2 di RAM <2 GB, 4 di 2-8 GB, 6 di >=8 GB)
+        self.max_sessions = settings.lsp_max_sessions
 
     # ---------- ketersediaan ----------
     def server_for(self, language: str) -> ServerInfo | None:
@@ -213,7 +215,15 @@ class LspService:
         )
         self.active += 1
         log.info("LSP %s mulai untuk %s (pid %s)", info.id, project_id, proc.pid)
-        return LspSession(self, info, proc, project_dir, project_id, language)
+        sess = LspSession(self, info, proc, project_dir, project_id, language)
+        limit = self.s.session_memory_limit_mb
+
+        def exceeded(rss: float) -> None:
+            log.warning("LSP %s untuk %s dihentikan: RAM %.0f MB melebihi batas %s MB (CS_SESSION_MEMORY_LIMIT_MB)",
+                        info.id, project_id, rss, limit)
+
+        sess._mem_task = asyncio.create_task(memory_guard(proc.pid, limit, exceeded))
+        return sess
 
 
 class LspSession:
@@ -226,6 +236,7 @@ class LspSession:
         self.last_activity = time.time()
         self._closed = False
         self._reaping = False
+        self._mem_task: asyncio.Task | None = None
         # server yang hanya mendukung "pull diagnostics" (textDocument/diagnostic): proxy meminta diagnostik sendiri
         # setelah didOpen/didChange lalu meneruskannya ke editor sebagai publishDiagnostics biasa.
         self._pull = info.id in PULL_DIAGNOSTICS
@@ -435,6 +446,8 @@ class LspSession:
         if self._closed:
             return
         self._closed = True
+        if self._mem_task is not None:
+            self._mem_task.cancel()
         for t in self._diag_timers.values():
             t.cancel()
         self._diag_timers.clear()

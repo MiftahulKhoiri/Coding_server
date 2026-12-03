@@ -61,7 +61,7 @@ jobs:
       - name: Jalankan backend asli untuk uji kontrak API
         working-directory: .
         run: |
-          pip install -q -r requirements.txt
+          pip install -q -r requirements.txt -c constraints.txt
           PASS=$(python -c 'import secrets;print(secrets.token_urlsafe(16))')
           echo "::add-mask::$PASS"
           export CS_WORKSPACE_DIR="$RUNNER_TEMP/ws" CS_LOGS_DIR="$RUNNER_TEMP/logs" CS_BACKUPS_DIR="$RUNNER_TEMP/bk"
