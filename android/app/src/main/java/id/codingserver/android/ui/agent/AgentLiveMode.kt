@@ -37,6 +37,11 @@ sealed interface LiveMode {
         override val key get() = "step"
     }
 
+    /** Jawaban/penjelasan (teks biasa) yang sedang/selesai ditulis: tampil di kertas catatan. */
+    data class Answer(val who: String, val text: String, val writing: Boolean) : LiveMode {
+        override val key get() = "answer"
+    }
+
     /** Model dimuat ke RAM. */
     data class Loading(val who: String, val model: String) : LiveMode {
         override val key get() = "load"
@@ -494,9 +499,9 @@ fun chatLiveMode(content: String, reasoning: String, model: String, streaming: B
         val shownPath = path ?: ("potongan-kode." + (LANG_EXT[lang] ?: "txt"))
         return LiveMode.Editor(shownPath, last.body, writing, status = if (writing) "✍ Menulis…" else "✓ Selesai ditulis")
     }
+    // Penjelasan/teks biasa → ditulis di kertas catatan (bukan layar "berpikir").
     val prose = (if (last != null) content.substringAfterLast("```") else content).trim()
-    return if (streaming) LiveMode.Thinking(model, prose.ifBlank { content.takeLast(600) }, note = "Menulis jawaban")
-           else LiveMode.Waiting("✓ Jawaban selesai", prose.take(200))
+    return LiveMode.Answer(model, prose.ifBlank { content.trim() }, writing = streaming)
 }
 
 /** Layar Live AI Lab (Uji Model) dari proses model yang sedang menguji satu kasus. */

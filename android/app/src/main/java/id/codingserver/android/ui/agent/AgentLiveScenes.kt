@@ -204,6 +204,78 @@ fun Modifier.notebookPaper(lineHPx: Float): Modifier = this
     }
 
 // =====================================================================================
+// 2a. Jawaban/penjelasan AI Chat: ditulis di kertas catatan.
+// =====================================================================================
+
+/** Satu baris catatan yang sudah dirapikan dari markdown. kind: h = judul, li = butir, p = paragraf, gap = kosong. */
+data class NoteLine(val text: String, val kind: String, val indent: Int = 0)
+
+private val MD_INLINE = Regex("\\*\\*|__|`")
+private val MD_BULLET = Regex("^(\\s*)([*\\-+•]|\\d+[.)])\\s+(.*)$")
+
+/** Rapikan markdown sederhana untuk ditulis tangan: judul, butir (• / 1.), tebal & kode inline dibuang tandanya. */
+fun noteLines(text: String): List<NoteLine> {
+    val out = mutableListOf<NoteLine>()
+    for (raw in text.replace("\r", "").split('\n')) {
+        val line = raw.trimEnd()
+        if (line.isBlank()) { if (out.isNotEmpty() && out.last().kind != "gap") out += NoteLine("", "gap"); continue }
+        val t = line.trimStart()
+        when {
+            t.startsWith("#") -> out += NoteLine(MD_INLINE.replace(t.trimStart('#').trim(), ""), "h")
+            MD_BULLET.matches(line) -> {
+                val m = MD_BULLET.find(line)!!
+                val mark = m.groupValues[2].let { if (it.first().isDigit()) it else "•" }
+                out += NoteLine("$mark ${MD_INLINE.replace(m.groupValues[3], "")}", "li", (m.groupValues[1].length / 2).coerceAtMost(3))
+            }
+            else -> out += NoteLine(MD_INLINE.replace(t, ""), "p")
+        }
+    }
+    while (out.isNotEmpty() && out.last().kind == "gap") out.removeAt(out.lastIndex)
+    return out
+}
+
+@Composable
+fun LiveAnswer(task: AgentTask, m: LiveMode.Answer) {
+    val secs = rememberElapsed(task, "answer")
+    val lineH = 30.sp
+    val lineHPx = with(LocalDensity.current) { lineH.toPx() }
+    val tr = rememberInfiniteTransition(label = "pen")
+    val bob by tr.animateFloat(-3f, 3f, infiniteRepeatable(tween(220), RepeatMode.Reverse), label = "bob")
+    val lines = remember(m.text) { noteLines(m.text) }
+    val list = rememberLazyListState()
+    LaunchedEffect(lines.size, lines.lastOrNull()?.text?.length) {
+        if (m.writing && lines.isNotEmpty()) list.animateScrollToItem(lines.size)
+    }
+    Column(Modifier.fillMaxSize()) {
+        SceneHeader(if (m.writing) "📝 Menulis penjelasan…" else "📝 Penjelasan", m.who,
+                    if (m.writing) "$secs dtk" else "selesai ditulis")
+        Box(Modifier.weight(1f).fillMaxWidth().notebookPaper(lineHPx)) {
+            LazyColumn(state = list, modifier = Modifier.fillMaxSize().padding(start = 56.dp, end = 14.dp, top = 22.dp)) {
+                itemsIndexed(lines) { i, ln ->
+                    val last = i == lines.lastIndex
+                    val pen = if (last && m.writing) " ✍️" else ""
+                    when (ln.kind) {
+                        "gap" -> Spacer(Modifier.height(with(LocalDensity.current) { lineH.toDp() }))
+                        "h" -> Text(ln.text + pen, color = Color(0xFFB23B3B), fontFamily = LiveFont, fontWeight = FontWeight.Bold,
+                                    fontSize = 19.sp, lineHeight = lineH,
+                                    modifier = Modifier.offset(y = if (last && m.writing) bob.dp / 3 else 0.dp))
+                        else -> Text(ln.text + pen, color = Ink, fontFamily = LiveFont, fontSize = 16.sp, lineHeight = lineH,
+                                     fontWeight = if (ln.kind == "li") FontWeight.Medium else FontWeight.Normal,
+                                     modifier = Modifier.padding(start = (ln.indent * 16).dp)
+                                         .offset(y = if (last && m.writing) bob.dp / 3 else 0.dp))
+                    }
+                }
+                if (lines.isEmpty()) item {
+                    Text("✍️ …", color = Ink, fontFamily = LiveFont, fontSize = 18.sp, lineHeight = lineH,
+                         modifier = Modifier.offset(y = bob.dp / 3))
+                }
+                item { Spacer(Modifier.height(40.dp)) }
+            }
+        }
+    }
+}
+
+// =====================================================================================
 // 2b. Menyusun langkah berikutnya: langkah ditulis tangan di selembar kertas.
 // =====================================================================================
 

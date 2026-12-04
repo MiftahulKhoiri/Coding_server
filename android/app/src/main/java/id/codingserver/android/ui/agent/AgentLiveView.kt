@@ -143,6 +143,7 @@ fun LiveScreen(c: ApiClient, task: AgentTask, mode: LiveMode, onClose: () -> Uni
                         is LiveMode.Terminal -> LiveTerminal(c, m)
                         is LiveMode.Thinking -> LiveBrain(task, m)
                         is LiveMode.StepNote -> LiveStepNote(task, m)
+                        is LiveMode.Answer -> LiveAnswer(task, m)
                         is LiveMode.Waiting -> LiveWaiting(task, m)
                         is LiveMode.Reading -> LiveReading(task, m)
                         is LiveMode.Planning -> LivePlanning(task, m)
@@ -221,6 +222,7 @@ private fun LiveTopBar(task: AgentTask, mode: LiveMode, onClose: () -> Unit) {
             is LiveMode.Terminal -> "🖥" to "Terminal"
             is LiveMode.Thinking -> "🧠" to "Berpikir"
             is LiveMode.StepNote -> "✍️" to "Langkah"
+            is LiveMode.Answer -> "📝" to "Catatan"
             is LiveMode.Waiting -> "⏳" to "Status"
             is LiveMode.Reading -> "📖" to "Membaca"
             is LiveMode.Planning -> "📝" to "Rencana"

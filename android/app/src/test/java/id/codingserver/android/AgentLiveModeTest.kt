@@ -18,6 +18,8 @@ import id.codingserver.android.ui.agent.START_NEURONS
 import id.codingserver.android.ui.agent.MAX_NEURONS
 import id.codingserver.android.ui.agent.buildNeuralNet
 import id.codingserver.android.ui.agent.NeuroSim
+import id.codingserver.android.ui.agent.noteLines
+import id.codingserver.android.ui.agent.NoteLine
 import id.codingserver.android.ui.agent.chatLiveMode
 import id.codingserver.android.ui.agent.benchLiveMode
 import id.codingserver.android.data.api.BenchLive
@@ -231,9 +233,11 @@ class AgentLiveModeTest {
         assertEquals("a.py", ed.path); assertEquals("x = 1", ed.search); assertEquals("x = 2", ed.replace)
         // kode tanpa file= tetap tampil di editor
         assertEquals("potongan-kode.rs", (chatLiveMode("```rust\nfn main", "", "m", true) as LiveMode.Editor).path)
-        // teks biasa setelah blok → catatan pikiran "menulis jawaban"
+        // penjelasan (teks biasa) setelah blok → kertas catatan, bukan layar berpikir
         val prose = chatLiveMode("```py file=a.py\nx\n```\nSekarang jalankan program dengan perintah berikut ini ya", "", "m", true)
-        assertEquals("Menulis jawaban", (prose as LiveMode.Thinking).note)
+        assertEquals(LiveMode.Answer("m", "Sekarang jalankan program dengan perintah berikut ini ya", writing = true), prose)
+        // jawaban selesai → kertas catatan tetap tampil (tidak ditulis lagi)
+        assertEquals(LiveMode.Answer("m", "Selesai.", writing = false), chatLiveMode("Selesai.", "", "m", false))
     }
 
     @Test fun benchLive() {
@@ -304,5 +308,14 @@ class AgentLiveModeTest {
         assertTrue(sim.sparks.isNotEmpty())
         assertTrue(arrivals > 50)
         assertTrue(sim.sparks.any { it.big } && sim.sparks.any { !it.big })   // ada gelembung & percikan
+    }
+
+    @Test fun noteLinesTidyMarkdown() {
+        val md = "### Penjelasan Cara Kerja Kode\n\n1.  **Banner & UI (`print_banner`)**:\n    *   Fungsi ini menambahkan header."
+        assertEquals(listOf(
+            NoteLine("Penjelasan Cara Kerja Kode", "h"), NoteLine("", "gap"),
+            NoteLine("1. Banner & UI (print_banner):", "li", 0),
+            NoteLine("• Fungsi ini menambahkan header.", "li", 2),
+        ), noteLines(md))
     }
 }
