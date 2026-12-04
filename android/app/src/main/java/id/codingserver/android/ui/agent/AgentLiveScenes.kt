@@ -263,6 +263,9 @@ private val NeuroW = Color(0xFFFFFFFF) // putih
 private val NeuroR = Color(0xFFFF5370) // merah
 // Warna neuron & sinyal: cyan & ungu dominan, putih & merah sebagai aksen cahaya.
 private val NEURON_COLORS = listOf(NeuroB, NeuroA, NeuroB, NeuroW, NeuroA, NeuroR)
+/** Gelembung cahaya: putih & merah menonjol, ditambah cyan dan ungu. */
+private val BUBBLE_COLORS = listOf(Color.White, Color(0xFFFF4D6D), NeuroB, Color.White, Color(0xFFFF4D6D), NeuroA)
+
 private fun neuronColor(i: Int): Color = NEURON_COLORS[(i * 7) % NEURON_COLORS.size]
 
 private val LIST_MARK = Regex("^(\\d+[.)]|[-*•])$")
@@ -286,33 +289,72 @@ fun thoughtNotes(text: String): List<String> {
     return out
 }
 
-private const val START_NEURONS = 5     // jumlah neuron saat mulai berpikir
-private const val GROW_EVERY = 0.8f     // detik untuk menumbuhkan 1 neuron baru
+internal const val START_NEURONS = 5      // jumlah neuron saat mulai berpikir
+internal const val MAX_NEURONS = 150      // jaringan penuh
+private const val GROW_TAU = 70f         // detik: ±63% penuh di 70 dtk, ±88% di 150 dtk (makin lama makin lambat)
+private const val POP_SECS = 0.7f        // durasi neuron baru "muncul" + sinapsnya memanjang
 
 private data class Neuron(val x: Float, val y: Float)
 
-/** Titik-titik neuron dalam bentuk dua belahan otak (koordinat -1..1), tetap sama tiap kali digambar. */
+/** Waktu (dtk sejak mulai berpikir) saat neuron ke-i tumbuh. */
+internal fun birthTime(i: Int): Float {
+    if (i < START_NEURONS) return 0f
+    val f = (i - START_NEURONS + 1).toFloat() / (MAX_NEURONS - START_NEURONS + 1)
+    return -GROW_TAU * kotlin.math.ln(1f - f.coerceAtMost(0.999f))
+}
+
+/** Jumlah neuron yang sudah tumbuh setelah [t] detik berpikir. */
+internal fun grownCount(t: Float): Int {
+    val n = START_NEURONS + ((MAX_NEURONS - START_NEURONS + 1) * (1f - kotlin.math.exp(-t / GROW_TAU))).toInt()
+    return n.coerceIn(START_NEURONS, MAX_NEURONS)
+}
+
+/**
+ * Neuron dalam bentuk dua belahan otak (koordinat -1..1), DIURUTKAN menurut pertumbuhan: mulai dari inti tiap
+ * belahan, lalu titik berikutnya selalu yang terdekat dengan jaringan yang sudah ada → tumbuh menyebar ke luar.
+ */
 private val NEURONS: List<Neuron> = run {
     val rnd = kotlin.random.Random(7)
-    val out = mutableListOf<Neuron>()
-    while (out.size < 58) {
+    val pool = mutableListOf<Neuron>()
+    while (pool.size < MAX_NEURONS) {
         val x = rnd.nextFloat() * 2f - 1f
         val y = rnd.nextFloat() * 2f - 1f
         val cx = if (x < 0) -0.48f else 0.48f
         val dx = (x - cx) / 0.5f
         val dy = y / 0.82f
-        if (abs(x) > 0.05f && dx * dx + dy * dy <= 1f) out += Neuron(x, y)
+        if (abs(x) > 0.05f && dx * dx + dy * dy <= 1f) pool += Neuron(x, y)
+    }
+    fun d2(a: Neuron, b: Neuron) = (a.x - b.x) * (a.x - b.x) + (a.y - b.y) * (a.y - b.y)
+    val order = mutableListOf<Neuron>()
+    // inti: titik terdekat ke tengah belahan kiri & kanan, bergantian
+    val seeds = listOf(Neuron(-0.45f, 0f), Neuron(0.45f, 0f), Neuron(-0.3f, -0.3f), Neuron(0.3f, 0.3f), Neuron(-0.3f, 0.35f))
+    seeds.forEach { s -> pool.minByOrNull { d2(it, s) }?.let { order += it; pool.remove(it) } }
+    // tumbuh: berikutnya = titik terdekat ke jaringan (sedikit acak agar bercabang organik)
+    val best = FloatArray(pool.size) { i -> order.minOf { d2(pool[i], it) } }.toMutableList()
+    while (pool.isNotEmpty()) {
+        var bi = 0
+        var bv = Float.MAX_VALUE
+        for (i in pool.indices) {
+            val v = best[i] * (0.75f + 0.5f * rnd.nextFloat())
+            if (v < bv) { bv = v; bi = i }
+        }
+        val pick = pool.removeAt(bi)
+        best.removeAt(bi)
+        order += pick
+        for (i in pool.indices) best[i] = minOf(best[i], d2(pool[i], pick))
+    }
+    order
+}
+
+/** Sinaps (induk → anak): tiap neuron baru tersambung ke 2–3 neuron terdekat yang SUDAH tumbuh. */
+private val SYNAPSES: List<Pair<Int, Int>> = run {
+    val out = mutableListOf<Pair<Int, Int>>()
+    for (i in 1 until NEURONS.size) {
+        val a = NEURONS[i]
+        val near = (0 until i).sortedBy { j -> val b = NEURONS[j]; (a.x - b.x) * (a.x - b.x) + (a.y - b.y) * (a.y - b.y) }
+        near.take(if (i % 3 == 0) 3 else 2).forEach { j -> out += j to i }
     }
     out
-}
-private val SYNAPSES: List<Pair<Int, Int>> = run {
-    val set = LinkedHashSet<Pair<Int, Int>>()
-    NEURONS.forEachIndexed { i, a ->
-        NEURONS.indices.filter { it != i }
-            .sortedBy { j -> val b = NEURONS[j]; (a.x - b.x) * (a.x - b.x) + (a.y - b.y) * (a.y - b.y) }
-            .take(3).forEach { j -> set += if (i < j) i to j else j to i }
-    }
-    set.toList()
 }
 
 @Composable
@@ -328,54 +370,74 @@ fun LiveBrain(task: AgentTask, m: LiveMode.Thinking) {
         SceneHeader("🧠 ${m.note}", m.who, "$secs dtk" + (task.live?.tps?.let { " · $it tok/dtk" } ?: ""))
         // Jaringan tumbuh: mulai sedikit neuron, makin lama berpikir makin banyak (sampai berpikir selesai).
         // Tiap sesi berpikir baru, LiveBrain masuk-ulang → time mulai 0 lagi → kembali dari sedikit.
-        val grown = (START_NEURONS + (time / GROW_EVERY)).toInt()
-        val visible = grown.coerceIn(START_NEURONS, NEURONS.size)
-        Canvas(Modifier.fillMaxWidth().height(230.dp)) {
+        val visible = grownCount(time)
+        Canvas(Modifier.fillMaxWidth().height(250.dp)) {
             val cx = size.width / 2
             val cy = size.height / 2
             val sx = size.width * 0.40f
-            val sy = size.height * 0.44f
+            val sy = size.height * 0.42f
             fun pos(n: Neuron) = Offset(cx + n.x * sx, cy + n.y * sy)
+            fun pop(i: Int) = ((time - birthTime(i)) / POP_SECS).coerceIn(0f, 1f)
             val breathe = 0.5f + 0.5f * sin(time * 1.6f)
-            // aura ikut membesar seiring jaringan bertambah
-            val auraR = sx * (0.7f + 0.55f * visible / NEURONS.size)
-            drawCircle(Brush.radialGradient(listOf(NeuroA.copy(alpha = 0.22f + 0.08f * breathe), Color.Transparent),
+            val fullness = visible.toFloat() / MAX_NEURONS
+            // aura ikut membesar & menguat seiring jaringan bertambah
+            val auraR = sx * (0.55f + 0.75f * fullness)
+            drawCircle(Brush.radialGradient(listOf(NeuroA.copy(alpha = 0.16f + 0.14f * fullness + 0.06f * breathe), Color.Transparent),
                                             Offset(cx, cy), auraR), auraR, Offset(cx, cy))
-            // sinaps — hanya yang kedua ujungnya sudah tumbuh
+            // sinaps: garis memanjang dari induk ke neuron baru saat neuron itu tumbuh
             SYNAPSES.forEach { (a, b) ->
-                if (a < visible && b < visible)
-                    drawLine(Brush.linearGradient(listOf(neuronColor(a).copy(alpha = 0.30f), neuronColor(b).copy(alpha = 0.22f)),
-                                                  pos(NEURONS[a]), pos(NEURONS[b])),
-                             pos(NEURONS[a]), pos(NEURONS[b]), strokeWidth = 1.2.dp.toPx())
+                if (b < visible) {
+                    val g = pop(b)
+                    val pa = pos(NEURONS[a]); val pb = pos(NEURONS[b])
+                    val end = Offset(pa.x + (pb.x - pa.x) * g, pa.y + (pb.y - pa.y) * g)
+                    drawLine(Brush.linearGradient(listOf(neuronColor(a).copy(alpha = 0.32f), neuronColor(b).copy(alpha = 0.22f)), pa, pb),
+                             pa, end, strokeWidth = 1.1.dp.toPx())
+                }
             }
-            // sinyal mengalir di sinaps yang sudah tumbuh (makin banyak neuron, makin banyak sinyal)
-            val lit = FloatArray(NEURONS.size)
-            val liveSyn = SYNAPSES.withIndex().filter { it.value.first < visible && it.value.second < visible }
-            val pulses = (6 + visible / 3).coerceAtMost(28)
+            // sinyal listrik di sinaps yang sudah tumbuh (makin banyak neuron, makin banyak sinyal)
+            val lit = FloatArray(MAX_NEURONS)
+            val liveSyn = SYNAPSES.filter { it.second < visible && pop(it.second) >= 1f }
+            val pulses = (4 + visible / 4).coerceAtMost(36)
             if (liveSyn.isNotEmpty()) for (p in 0 until pulses) {
                 val tt = time * 0.9f + p.toFloat() / pulses * 3f
                 val cycle = tt.toInt()
                 val f = tt - cycle
-                val (from, to) = liveSyn[((p * 7919 + cycle * 104729) and 0x7fffffff) % liveSyn.size].value
+                val (from, to) = liveSyn[((p * 7919 + cycle * 104729) and 0x7fffffff) % liveSyn.size]
                     .let { if ((p + cycle) % 2 == 0) it else it.second to it.first }
                 val a = pos(NEURONS[from]); val b = pos(NEURONS[to])
                 val pt = Offset(a.x + (b.x - a.x) * f, a.y + (b.y - a.y) * f)
-                val col = neuronColor(to)  // sinyal berwarna neuron tujuannya (termasuk putih & merah)
+                val col = neuronColor(p + cycle)  // cyan, ungu, putih, merah bergantian
                 drawCircle(col.copy(alpha = 0.28f), 7.dp.toPx(), pt)
-                drawCircle(col, 2.6.dp.toPx(), pt)
+                drawCircle(col, 2.4.dp.toPx(), pt)
                 if (f > 0.8f) lit[to] = maxOf(lit[to], (f - 0.8f) / 0.2f)
                 if (f < 0.2f) lit[from] = maxOf(lit[from], 1f - f / 0.2f)
             }
-            // neuron yang sudah tumbuh; neuron paling baru muncul (pop-in) agar pertambahannya terasa
+            // neuron: yang baru tumbuh muncul dengan kilatan (pop-in) agar pertambahannya terasa
             for (i in 0 until visible) {
-                val n = NEURONS[i]
-                val p = pos(n)
-                val glow = lit[i]
+                val p = pos(NEURONS[i])
+                val g = pop(i)
+                val glow = maxOf(lit[i], if (g < 1f) 1f - g else 0f)
                 val base = neuronColor(i)
-                // neuron yang baru tumbuh muncul perlahan (pop-in) agar pertambahannya terasa
-                val popIn = if (i >= START_NEURONS) ((time / GROW_EVERY) - (i - START_NEURONS)).coerceIn(0f, 1f) else 1f
-                if (glow > 0f) drawCircle(base.copy(alpha = 0.35f * glow), 11.dp.toPx() * (0.6f + 0.4f * glow), p)
-                drawCircle(base.copy(alpha = (0.55f + 0.45f * glow) * popIn), (2.2f + 1.6f * glow).dp.toPx() * (0.4f + 0.6f * popIn), p)
+                if (glow > 0f) drawCircle(base.copy(alpha = 0.38f * glow), 11.dp.toPx() * (0.6f + 0.5f * glow), p)
+                drawCircle(base.copy(alpha = (0.55f + 0.45f * glow) * g), (2.0f + 1.6f * glow).dp.toPx() * (0.4f + 0.6f * g), p)
+            }
+            // gelembung cahaya: keluar dari neuron, naik perlahan sambil bergoyang lalu memudar
+            val bubbles = (4 + visible / 5).coerceAtMost(34)
+            for (k in 0 until bubbles) {
+                val life = 3.2f + (k % 5) * 0.45f
+                val tt = time / life + k * 0.137f
+                val cyc = tt.toInt()
+                val f = tt - cyc
+                val src = NEURONS[((k * 31 + cyc * 17) and 0x7fffffff) % visible]
+                val o = pos(src)
+                val x = o.x + sin((f * 3f + k) * 2.1f) * 10.dp.toPx()
+                val y = o.y - f * size.height * 0.45f
+                val a = (if (f < 0.15f) f / 0.15f else 1f - (f - 0.15f) / 0.85f).coerceIn(0f, 1f)
+                val col = BUBBLE_COLORS[(k + cyc) % BUBBLE_COLORS.size]
+                val r = (3f + (k % 4) * 1.4f).dp.toPx()
+                drawCircle(Brush.radialGradient(listOf(col.copy(alpha = 0.55f * a), col.copy(alpha = 0f)), Offset(x, y), r * 2.6f),
+                           r * 2.6f, Offset(x, y))
+                drawCircle(Color.White.copy(alpha = 0.75f * a), r * 0.45f, Offset(x - r * 0.2f, y - r * 0.2f))
             }
         }
         // Aliran isi pikiran: panel kaca, terbaru di bawah sambil diketik.

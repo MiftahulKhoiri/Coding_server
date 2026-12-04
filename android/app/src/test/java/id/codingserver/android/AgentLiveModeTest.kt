@@ -12,6 +12,10 @@ import id.codingserver.android.ui.agent.parseSearchReplace
 import id.codingserver.android.ui.agent.readingSheets
 import id.codingserver.android.ui.agent.parseArgsDraft
 import id.codingserver.android.ui.agent.thoughtNotes
+import id.codingserver.android.ui.agent.grownCount
+import id.codingserver.android.ui.agent.birthTime
+import id.codingserver.android.ui.agent.START_NEURONS
+import id.codingserver.android.ui.agent.MAX_NEURONS
 import id.codingserver.android.ui.agent.chatLiveMode
 import id.codingserver.android.ui.agent.benchLiveMode
 import id.codingserver.android.data.api.BenchLive
@@ -245,5 +249,15 @@ class AgentLiveModeTest {
         assertEquals(listOf("1. Make the project a library with `[lib]`.", "Then move code",
                             "2. Use `#[path]` to tell the test where"), thoughtNotes(t))
         assertEquals(listOf("versi 1.2 sudah ada"), thoughtNotes("versi 1.2 sudah ada"))
+    }
+
+    @Test fun neuronsGrowWhileThinking() {
+        assertEquals(START_NEURONS, grownCount(0f))                 // mulai berpikir: sedikit
+        val counts = listOf(0f, 5f, 20f, 60f, 120f, 240f, 600f).map { grownCount(it) }
+        assertEquals(counts, counts.sorted())                       // tidak pernah berkurang selama berpikir
+        assertTrue(grownCount(20f) in 30..80)                       // cepat di awal…
+        assertTrue(grownCount(150f) in 120 until MAX_NEURONS)       // …masih bertambah setelah 2,5 menit
+        assertEquals(MAX_NEURONS, grownCount(10_000f))              // akhirnya penuh
+        for (i in START_NEURONS until MAX_NEURONS) assertTrue(grownCount(birthTime(i) + 0.01f) >= i + 1)
     }
 }
