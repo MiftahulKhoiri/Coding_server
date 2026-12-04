@@ -17,6 +17,7 @@ import id.codingserver.android.ui.agent.birthTime
 import id.codingserver.android.ui.agent.START_NEURONS
 import id.codingserver.android.ui.agent.MAX_NEURONS
 import id.codingserver.android.ui.agent.buildNeuralNet
+import id.codingserver.android.ui.agent.NeuroSim
 import id.codingserver.android.ui.agent.chatLiveMode
 import id.codingserver.android.ui.agent.benchLiveMode
 import id.codingserver.android.data.api.BenchLive
@@ -274,5 +275,34 @@ class AgentLiveModeTest {
         }
         assertTrue(a.neurons != b.neurons)                                   // bentuk beda tiap sesi
         assertEquals(buildNeuralNet(1).neurons, a.neurons)                   // seed sama → bentuk sama
+    }
+
+    @Test fun impulsesFlowAlongSynapsesWithoutJumping() {
+        val net = buildNeuralNet(5)
+        val sim = NeuroSim(net, 5)
+        val edges = net.synapses.flatMap { (a, b) -> listOf(a to b, b to a) }.toSet()
+        val last = HashMap<Any, Pair<Int, Int>>()
+        var t = 0f
+        var arrivals = 0
+        repeat(3000) {               // ±50 detik pada 60 fps
+            val dt = 1f / 60
+            t += dt
+            val glowBefore = sim.glow.copyOf()
+            sim.step(dt, grownCount(t), t)
+            sim.sparks.forEach { sp ->
+                assertTrue("impuls harus di sinaps", (sp.from to sp.to) in edges)
+                val prev = last[sp]
+                if (prev != null && prev != (sp.from to sp.to)) {
+                    arrivals++
+                    assertEquals("lanjut dari neuron tempat ia tiba (tidak melompat)", prev.second, sp.from)
+                }
+                last[sp] = sp.from to sp.to
+            }
+            // neuron meredup perlahan, tidak padam mendadak
+            for (i in glowBefore.indices) if (sim.glow[i] < glowBefore[i]) assertTrue(sim.glow[i] > glowBefore[i] * 0.9f)
+        }
+        assertTrue(sim.sparks.isNotEmpty())
+        assertTrue(arrivals > 50)
+        assertTrue(sim.sparks.any { it.big } && sim.sparks.any { !it.big })   // ada gelembung & percikan
     }
 }

@@ -263,8 +263,6 @@ private val NeuroW = Color(0xFFFFFFFF) // putih
 private val NeuroR = Color(0xFFFF5370) // merah
 // Warna neuron & sinyal: cyan & ungu dominan, putih & merah sebagai aksen cahaya.
 private val NEURON_COLORS = listOf(NeuroB, NeuroA, NeuroB, NeuroW, NeuroA, NeuroR)
-/** Gelembung cahaya: putih & merah menonjol, ditambah cyan dan ungu. */
-private val BUBBLE_COLORS = listOf(Color.White, Color(0xFFFF4D6D), NeuroB, Color.White, Color(0xFFFF4D6D), NeuroA)
 
 private fun neuronColor(i: Int): Color = NEURON_COLORS[(i * 7) % NEURON_COLORS.size]
 
@@ -365,17 +363,121 @@ internal fun buildNeuralNet(seed: Int): NeuralNet {
     return NeuralNet(order, syn)
 }
 
+/** Panjang ekor cahaya (jumlah titik jejak) tiap sinyal. */
+private const val TRAIL = 9
+
+/** Satu impuls saraf yang mengalir di sepanjang sinaps; [big] = gelembung cahaya (putih/merah), sisanya percikan. */
+internal class Spark(var from: Int, var to: Int, val color: Color, val big: Boolean) {
+    var p = 0f                     // posisi di sinaps saat ini (0 = neuron asal, 1 = tujuan)
+    var life = 0f                  // muncul perlahan (0→1)
+    var dying = -1f                // >=0: sedang memudar sebelum dihapus
+    val tx = FloatArray(TRAIL)     // jejak (koordinat jaringan), terbaru di indeks head
+    val ty = FloatArray(TRAIL)
+    var head = -1
+    var count = 0
+    var sampleAcc = 0f
+}
+
+/**
+ * Simulasi impuls saraf: tiap sinyal bergerak dengan kecepatan tetap di sepanjang sinaps, setibanya di neuron
+ * melanjutkan ke sinaps tetangga (tidak melompat), meninggalkan ekor cahaya; neuron yang dilewati menyala lalu
+ * meredup perlahan. Dijalankan per frame dari LiveBrain.
+ */
+internal class NeuroSim(private val net: NeuralNet, seed: Int) {
+    private val rnd = kotlin.random.Random(seed)
+    val sparks = ArrayList<Spark>()
+    val glow = FloatArray(net.neurons.size)
+    private val adj: Array<MutableList<Int>> = Array(net.neurons.size) { mutableListOf() }
+    private var spawnAcc = 0f
+    private var made = 0
+
+    init {
+        net.synapses.forEach { (a, b) -> adj[a] += b; adj[b] += a }
+    }
+
+    private fun ready(i: Int, visible: Int, time: Float) = i < visible && time - birthTime(i) >= POP_SECS
+
+    private fun pickNext(at: Int, prev: Int, visible: Int, time: Float): Int {
+        val opts = adj[at].filter { it != prev && ready(it, visible, time) }
+        if (opts.isNotEmpty()) return opts[rnd.nextInt(opts.size)]
+        return if (ready(prev, visible, time)) prev else -1  // ujung cabang: berbalik
+    }
+
+    private fun spawn(visible: Int, time: Float) {
+        repeat(6) {
+            val a = rnd.nextInt(visible)
+            if (!ready(a, visible, time)) return@repeat
+            val b = pickNext(a, -1, visible, time)
+            if (b < 0) return@repeat
+            val big = made % 3 == 2
+            val col = if (big) (if (rnd.nextBoolean()) NeuroW else NeuroR) else (if (rnd.nextBoolean()) NeuroB else NeuroA)
+            sparks += Spark(a, b, col, big)
+            made++
+            return
+        }
+    }
+
+    fun step(dt: Float, visible: Int, time: Float) {
+        val decay = kotlin.math.exp(-dt * 2.2f)
+        for (i in glow.indices) glow[i] *= decay
+        val target = (3 + visible / 4).coerceAtMost(30)
+        spawnAcc += dt
+        if (sparks.size < target && spawnAcc >= 0.18f) { spawnAcc = 0f; spawn(visible, time) }
+        val it = sparks.iterator()
+        while (it.hasNext()) {
+            val s = it.next()
+            if (s.dying >= 0f) {
+                s.dying += dt * 2.5f
+                if (s.dying >= 1f) it.remove()
+                continue
+            }
+            s.life = minOf(1f, s.life + dt * 2.5f)
+            val a = net.neurons[s.from]; val b = net.neurons[s.to]
+            val len = kotlin.math.hypot(b.x - a.x, b.y - a.y).coerceAtLeast(0.03f)
+            val speed = if (s.big) 0.42f else 0.75f  // satuan jaringan per detik: cepat tapi tetap terbaca
+            s.p += dt * speed / len
+            s.sampleAcc += dt
+            if (s.sampleAcc >= 0.022f || s.count == 0) {
+                s.sampleAcc = 0f
+                val q = s.p.coerceAtMost(1f)
+                s.head = (s.head + 1) % TRAIL
+                s.tx[s.head] = a.x + (b.x - a.x) * q
+                s.ty[s.head] = a.y + (b.y - a.y) * q
+                s.count = minOf(TRAIL, s.count + 1)
+            }
+            if (s.p >= 1f) {
+                glow[s.to] = minOf(1f, glow[s.to] + if (s.big) 0.9f else 0.55f)
+                val next = pickNext(s.to, s.from, visible, time)
+                if (next < 0 || rnd.nextFloat() < 0.05f) { s.dying = 0f; continue }  // sesekali padam alami
+                s.from = s.to
+                s.to = next
+                s.p = (s.p - 1f).coerceIn(0f, 0.5f)
+            }
+        }
+        // terlalu banyak (mis. jaringan baru saja penuh)? padamkan yang tertua perlahan
+        if (sparks.count { it.dying < 0f } > target + 3) sparks.firstOrNull { it.dying < 0f }?.dying = 0f
+    }
+}
+
 @Composable
 fun LiveBrain(task: AgentTask, m: LiveMode.Thinking) {
     val secs = rememberElapsed(task, "brain")
     val notes = thoughtNotes(m.text)
-    // Waktu berjalan terus (bukan per-siklus) agar sinyal mengalir mulus.
+    // Bentuk jaringan baru tiap sesi berpikir (LiveBrain masuk-ulang → seed baru).
+    val seed = remember { kotlin.random.Random.nextInt() }
+    val net = remember(seed) { buildNeuralNet(seed) }
+    val sim = remember(net) { NeuroSim(net, seed) }
+    // Waktu berjalan terus per frame; simulasi impuls ikut maju dengan selisih waktu antar-frame.
     val time by androidx.compose.runtime.produceState(0f) {
         val start = androidx.compose.runtime.withFrameMillis { it }
-        while (true) androidx.compose.runtime.withFrameMillis { value = (it - start) / 1000f }
+        var last = start
+        while (true) androidx.compose.runtime.withFrameMillis { now ->
+            val dt = ((now - last) / 1000f).coerceIn(0f, 0.05f)
+            last = now
+            value = (now - start) / 1000f
+            sim.step(dt, grownCount(value), value)
+        }
     }
-    // Bentuk jaringan baru tiap sesi berpikir (LiveBrain masuk-ulang → seed baru).
-    val net = remember { buildNeuralNet(kotlin.random.Random.nextInt()) }
     val NEURONS = net.neurons
     val SYNAPSES = net.synapses
     Column(Modifier.fillMaxSize()) {
@@ -406,53 +508,33 @@ fun LiveBrain(task: AgentTask, m: LiveMode.Thinking) {
                              pa, end, strokeWidth = 1.1.dp.toPx())
                 }
             }
-            // sinyal listrik di sinaps yang sudah tumbuh (makin banyak neuron, makin banyak sinyal)
-            val lit = FloatArray(MAX_NEURONS)
-            val liveSyn = SYNAPSES.filter { it.second < visible && pop(it.second) >= 1f }
-            val pulses = (4 + visible / 4).coerceAtMost(36)
-            if (liveSyn.isNotEmpty()) for (p in 0 until pulses) {
-                val tt = time * 0.9f + p.toFloat() / pulses * 3f
-                val cycle = tt.toInt()
-                val f = tt - cycle
-                val (from, to) = liveSyn[((p * 7919 + cycle * 104729) and 0x7fffffff) % liveSyn.size]
-                    .let { if ((p + cycle) % 2 == 0) it else it.second to it.first }
-                val a = pos(NEURONS[from]); val b = pos(NEURONS[to])
-                val pt = Offset(a.x + (b.x - a.x) * f, a.y + (b.y - a.y) * f)
-                val col = neuronColor(p + cycle)  // cyan, ungu, putih, merah bergantian
-                drawCircle(col.copy(alpha = 0.28f), 7.dp.toPx(), pt)
-                drawCircle(col, 2.4.dp.toPx(), pt)
-                if (f > 0.8f) lit[to] = maxOf(lit[to], (f - 0.8f) / 0.2f)
-                if (f < 0.2f) lit[from] = maxOf(lit[from], 1f - f / 0.2f)
-            }
-            // neuron: yang baru tumbuh muncul dengan kilatan (pop-in) agar pertambahannya terasa
+            // neuron: yang baru tumbuh berkilat (pop-in); yang dilewati impuls menyala lalu meredup perlahan
             for (i in 0 until visible) {
                 val p = pos(NEURONS[i])
                 val g = pop(i)
-                val glow = maxOf(lit[i], if (g < 1f) 1f - g else 0f)
+                val glow = maxOf(sim.glow[i], if (g < 1f) 1f - g else 0f)
                 val base = neuronColor(i)
-                if (glow > 0f) drawCircle(base.copy(alpha = 0.38f * glow), 11.dp.toPx() * (0.6f + 0.5f * glow), p)
-                drawCircle(base.copy(alpha = (0.55f + 0.45f * glow) * g), (2.0f + 1.6f * glow).dp.toPx() * (0.4f + 0.6f * g), p)
+                if (glow > 0.02f) drawCircle(Brush.radialGradient(listOf(base.copy(alpha = 0.45f * glow), base.copy(alpha = 0f)), p,
+                                                                  12.dp.toPx() * (0.6f + 0.5f * glow)),
+                                             12.dp.toPx() * (0.6f + 0.5f * glow), p)
+                drawCircle(base.copy(alpha = (0.55f + 0.45f * glow) * g), (2.0f + 1.4f * glow).dp.toPx() * (0.4f + 0.6f * g), p)
             }
-            // gelembung cahaya: bergerak HANYA di sepanjang jalur saraf (sinaps), dari neuron ke neuron,
-            // lebih besar & lebih lambat dari sinyal; jumlahnya ikut bertambah seiring jaringan tumbuh
-            val bubbles = (3 + visible / 6).coerceAtMost(28)
-            if (liveSyn.isNotEmpty()) for (k in 0 until bubbles) {
-                val life = 2.4f + (k % 5) * 0.4f
-                val tt = time / life + k * 0.137f
-                val cyc = tt.toInt()
-                val f = tt - cyc
-                val (from, to) = liveSyn[((k * 6151 + cyc * 49157) and 0x7fffffff) % liveSyn.size]
-                    .let { if ((k + cyc) % 2 == 0) it else it.second to it.first }
-                val pa = pos(NEURONS[from]); val pb = pos(NEURONS[to])
-                val e = f * f * (3f - 2f * f)  // pelan di ujung, cepat di tengah jalur
-                val c = Offset(pa.x + (pb.x - pa.x) * e, pa.y + (pb.y - pa.y) * e)
-                val a = (if (f < 0.12f) f / 0.12f else if (f > 0.88f) (1f - f) / 0.12f else 1f).coerceIn(0f, 1f)
-                val col = BUBBLE_COLORS[(k + cyc) % BUBBLE_COLORS.size]
-                val r = (2.6f + (k % 3) * 1.1f).dp.toPx()
-                drawCircle(Brush.radialGradient(listOf(col.copy(alpha = 0.6f * a), col.copy(alpha = 0f)), c, r * 2.8f),
-                           r * 2.8f, c)
-                drawCircle(col.copy(alpha = 0.9f * a), r * 0.75f, c)
-                drawCircle(Color.White.copy(alpha = 0.8f * a), r * 0.35f, Offset(c.x - r * 0.2f, c.y - r * 0.2f))
+            // impuls saraf: ekor cahaya seperti komet + kepala bercahaya; gelembung putih/merah lebih besar
+            sim.sparks.forEach { sp ->
+                val fade = sp.life * (if (sp.dying >= 0f) 1f - sp.dying else 1f)
+                if (fade <= 0f || sp.count == 0) return@forEach
+                val r = (if (sp.big) 3.4f else 2.1f).dp.toPx()
+                for (j in 0 until sp.count) {  // j = 0 terlama … count-1 terbaru
+                    val idx = (sp.head - (sp.count - 1 - j) + TRAIL) % TRAIL
+                    val t = (j + 1f) / sp.count
+                    drawCircle(sp.color.copy(alpha = 0.32f * t * t * fade),
+                               r * (0.35f + 0.55f * t), Offset(cx + sp.tx[idx] * sx, cy + sp.ty[idx] * sy))
+                }
+                val hp = Offset(cx + sp.tx[sp.head] * sx, cy + sp.ty[sp.head] * sy)
+                drawCircle(Brush.radialGradient(listOf(sp.color.copy(alpha = 0.55f * fade), sp.color.copy(alpha = 0f)), hp, r * 3.2f),
+                           r * 3.2f, hp)
+                drawCircle(sp.color.copy(alpha = 0.95f * fade), r * 0.8f, hp)
+                if (sp.big) drawCircle(Color.White.copy(alpha = 0.85f * fade), r * 0.38f, Offset(hp.x - r * 0.18f, hp.y - r * 0.18f))
             }
         }
         // Aliran isi pikiran: panel kaca, terbaru di bawah sambil diketik.
