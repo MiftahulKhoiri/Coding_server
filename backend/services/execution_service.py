@@ -4,6 +4,7 @@ from __future__ import annotations
 import asyncio
 import os
 import json
+import shutil
 import time
 import uuid
 from dataclasses import dataclass, field
@@ -12,6 +13,7 @@ from pathlib import Path
 from backend.config import Settings
 from backend.core.exceptions import AppError, NotFound
 from backend.core.job_queue import JobQueue
+from backend.core import port_bridge
 from backend.core.logging import get_logger
 from backend.core.process_manager import RunningProcess, run_step
 from backend.core.sandbox import Limits, SandboxSpec, make_preexec, require_sandbox, wrap
@@ -48,12 +50,19 @@ class Job:
     task: asyncio.Task | None = None
     preview_path: str | None = None
     out_bytes: int = 0
+    # Folder Unix socket jembatan port (server web di sandbox); None = tidak aktif untuk job ini.
+    bridge_dir: Path | None = None
 
     @property
     def duration(self) -> float | None:
         if self.start_time is None:
             return None
         return round((self.end_time or time.time()) - self.start_time, 3)
+
+    def web_ports(self) -> list[int]:
+        if self.bridge_dir is None or self.status != "RUNNING":
+            return []
+        return port_bridge.ports(self.bridge_dir)
 
     def public(self, include_output: bool = True) -> dict:
         d = {
@@ -62,6 +71,7 @@ class Job:
             "exit_code": self.exit_code, "command": self.command, "error": self.error,
             "created_at": self.created_at, "start_time": self.start_time, "end_time": self.end_time,
             "duration": self.duration, "truncated": self.truncated, "preview_path": self.preview_path,
+            "web_ports": self.web_ports(),
         }
         if include_output:
             d["stdout"] = self.stdout
@@ -374,9 +384,17 @@ class ExecutionService:
                     network=step.network,
                     env=step.env,
                 )
-                argv, env = wrap(step.argv, spec, enabled=sandbox_on)
+                run_argv = step.argv
+                if (last := i == len(steps) - 1) and job.action == "run" and sandbox_on and not step.network:
+                    # Server web di sandbox tanpa jaringan: buka lewat jembatan Unix socket (lihat port_bridge).
+                    bdir = self.s.cache_dir / "bridge" / job.id
+                    if port_bridge.bridge_supported(bdir):
+                        bdir.mkdir(parents=True, exist_ok=True, mode=0o700)
+                        spec.writable.append(bdir)
+                        job.bridge_dir = bdir
+                        run_argv = port_bridge.wrap_argv(step.argv, bdir)
+                argv, env = wrap(run_argv, spec, enabled=sandbox_on)
                 limits = Limits(timeout=step.timeout, memory_mb=ctx.memory_mb, address_space_limit=step.address_space_limit)
-                last = i == len(steps) - 1
                 res = await run_step(
                     argv, cwd=str(step.cwd), env=env, preexec=make_preexec(limits), timeout=step.timeout,
                     memory_limit_mb=ctx.memory_mb, on_output=lambda s, t: self._output(job, s, t), handle=job.handle,
@@ -428,6 +446,8 @@ class ExecutionService:
 
     async def _finish(self, job: Job, status: str) -> None:
         job.end_time = time.time()
+        if job.bridge_dir is not None:
+            shutil.rmtree(job.bridge_dir, ignore_errors=True)
         await self._set_status(job, status)
         self._save(job)
         end = {"type": "end", "job": job.public(include_output=False)}

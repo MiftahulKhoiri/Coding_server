@@ -45,9 +45,11 @@ import androidx.compose.ui.text.withStyle
 import androidx.compose.ui.unit.dp
 import id.codingserver.android.data.api.Artifact
 import id.codingserver.android.data.api.Job
+import id.codingserver.android.data.api.WebPorts
 import id.codingserver.android.data.api.apiCall
 import id.codingserver.android.ui.AppViewModel
 import id.codingserver.android.ui.EditorTab
+import id.codingserver.android.ui.agent.stripAnsi
 import id.codingserver.android.ui.common.formatBytes
 import id.codingserver.android.ui.common.formatTime
 import id.codingserver.android.ui.editor.DiagnosticParser
@@ -56,6 +58,7 @@ import id.codingserver.android.ui.theme.ErrRed
 import id.codingserver.android.ui.theme.Mono
 import id.codingserver.android.ui.theme.OkGreen
 import id.codingserver.android.ui.theme.WarnAmber
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 
 fun statusColor(s: String) = when (s) {
@@ -77,6 +80,7 @@ fun OutputScreen(vm: AppViewModel, editor: EditorController, onGotoEditor: () ->
     var stdin by remember { mutableStateOf("") }
     var artifacts by remember { mutableStateOf<List<Artifact>>(emptyList()) }
     var history by remember { mutableStateOf<List<Job>>(emptyList()) }
+    var web by remember { mutableStateOf(WebPorts()) }
     val listState = rememberLazyListState()
 
     val r = run
@@ -92,6 +96,16 @@ fun OutputScreen(vm: AppViewModel, editor: EditorController, onGotoEditor: () ->
             apiCall { c.api.artifacts(r.job.project_id) }.onSuccess { artifacts = it.artifacts }
             val tabId = "${r.job.project_id}:${r.job.file}"
             if (diags.isNotEmpty() && vm.activeTab.value == tabId) editor.setDiagnostics(diags)
+        }
+    }
+    // Server web di sandbox (Flask, FastAPI, http.server, …): pantau port yang dibuka selama program berjalan.
+    LaunchedEffect(r?.job?.process_id, finished) {
+        web = WebPorts()
+        if (r == null || finished || r.job.action != "run") return@LaunchedEffect
+        val c = client ?: return@LaunchedEffect
+        while (true) {
+            apiCall { c.api.webPorts(r.job.process_id) }.onSuccess { web = it }
+            delay(2000)
         }
     }
     LaunchedEffect(tab, project) {
@@ -156,6 +170,24 @@ fun OutputScreen(vm: AppViewModel, editor: EditorController, onGotoEditor: () ->
                 }
             }, modifier = Modifier.padding(horizontal = 8.dp)) { Text("Buka pratinjau HTML") }
         }
+        if (!finished && web.ports.isNotEmpty()) {
+            if (web.available) Row(Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()).padding(horizontal = 8.dp),
+                horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                web.ports.forEach { port ->
+                    Button(onClick = {
+                        val c = client ?: return@Button
+                        scope.launch {
+                            apiCall { c.api.webUrl(r.job.process_id, port) }.onSuccess { t ->
+                                ctx.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(t.fullUrl(c.baseUrl))))
+                            }.onFailure { vm.toast(it.message ?: "") }
+                        }
+                    }) { Text("Buka web :$port") }
+                }
+            } else if (web.reason.isNotBlank()) {
+                Text(web.reason, color = WarnAmber, style = MaterialTheme.typography.bodySmall,
+                     modifier = Modifier.padding(horizontal = 8.dp))
+            }
+        }
         if (diags.isNotEmpty()) {
             Column(Modifier.padding(horizontal = 8.dp)) {
                 Text("${diags.size} masalah (ketuk untuk ke baris):", style = MaterialTheme.typography.labelMedium)
@@ -175,7 +207,7 @@ fun OutputScreen(vm: AppViewModel, editor: EditorController, onGotoEditor: () ->
                 items(r.combined.size) { i ->
                     val (stream, text) = r.combined[i]
                     Text(buildAnnotatedString {
-                        withStyle(SpanStyle(color = if (stream == "stderr") Color(0xFFFF8A80) else Color(0xFFE0E0E0))) { append(text) }
+                        withStyle(SpanStyle(color = if (stream == "stderr") Color(0xFFFF8A80) else Color(0xFFE0E0E0))) { append(stripAnsi(text)) }
                     }, style = Mono)
                 }
             }

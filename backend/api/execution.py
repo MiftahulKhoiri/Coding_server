@@ -143,6 +143,44 @@ async def stdin(process_id: str, body: StdinRequest, user: dict = Depends(requir
     return {"ok": True}
 
 
+@router.get("/{process_id}/web", summary="Port server web yang sedang LISTEN di dalam sandbox job")
+def web_ports(process_id: str, user: dict = Depends(current_user), svc: Services = Depends(services)):
+    job = svc.execution.get(process_id)
+    _check_owner(job, user)
+    if not hasattr(job, "web_ports") or job.status != "RUNNING":
+        return {"ports": [], "available": False, "reason": "Program tidak sedang berjalan"}
+    if job.bridge_dir is None:
+        reason = ("Sandbox memakai jaringan host: buka langsung http://<IP-server>:<port>"
+                  if svc.settings.sandbox_network or not svc.settings.sandbox_enabled
+                  else "Jembatan port tidak tersedia (python3 sistem tidak ditemukan)")
+        return {"ports": [], "available": False, "reason": reason}
+    if not svc.settings.preview_port_active:
+        return {"ports": job.web_ports(), "available": False,
+                "reason": "Pratinjau web butuh port pratinjau aktif (CS_PREVIEW_PORT)"}
+    return {"ports": job.web_ports(), "available": True, "reason": ""}
+
+
+@router.post("/{process_id}/web", summary="Buat URL untuk membuka server web program (berlaku 1 jam)")
+def web_url(process_id: str, port: int = Query(..., ge=1, le=65535), user: dict = Depends(require("execute")),
+            svc: Services = Depends(services)):
+    from backend.core.security import create_token
+
+    job = svc.execution.get(process_id)
+    _check_owner(job, user)
+    if not hasattr(job, "web_ports") or job.status != "RUNNING":
+        raise AppError("Program tidak sedang berjalan", code="not_running", status_code=409)
+    if port not in job.web_ports():
+        raise AppError(f"Tidak ada server yang mendengarkan port {port} di sandbox", code="port_closed", status_code=404)
+    if not svc.settings.preview_port_active:
+        raise AppError("Pratinjau web butuh port pratinjau aktif (CS_PREVIEW_PORT)", code="preview_off", status_code=503)
+    tok, _, exp = create_token(svc.settings.secret_key, user_id=user["id"], username=user["username"], kind="webapp",
+                               ttl_seconds=3600, extra={"job": job.id, "port": port})
+    svc.db.audit("web_preview", user=user, target=f"{job.project_id}:{job.file}", detail={"process_id": job.id, "port": port})
+    path = f"/__cs_web/{tok}"
+    # Bentuk sama dengan /preview/token: klien membangun URL di host server + port pratinjau.
+    return {"url": path, "path": path, "port": svc.settings.preview_port_active, "expires_at": exp}
+
+
 @ws_router.websocket("/ws/execution/{process_id}")
 async def ws_execution(ws: WebSocket, process_id: str, token: str | None = None):
     """Stream output real-time. Pesan server: {type: status|stdout|stderr|phase|end}.

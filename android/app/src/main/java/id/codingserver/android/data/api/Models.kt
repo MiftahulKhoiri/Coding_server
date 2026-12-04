@@ -221,6 +221,7 @@ import kotlinx.serialization.json.JsonElement
     val command: List<List<String>> = emptyList(), val error: String = "", val created_at: Double = 0.0,
     val start_time: Double? = null, val end_time: Double? = null, val duration: Double? = null,
     val truncated: Boolean = false, val preview_path: String? = null, val stdout: String? = null, val stderr: String? = null,
+    val web_ports: List<Int> = emptyList(),
 ) {
     val finished: Boolean get() = status in setOf("COMPLETED", "FAILED", "TIMEOUT", "CANCELLED")
 }
@@ -228,6 +229,8 @@ import kotlinx.serialization.json.JsonElement
 @Serializable data class StdinRequest(val data: String = "", val eof: Boolean = false)
 @Serializable data class Artifact(val path: String, val size: Long = 0, val modified: Double = 0.0, val location: String = "")
 @Serializable data class Artifacts(val artifacts: List<Artifact> = emptyList())
+/** Port server web program yang LISTEN di dalam sandbox (dibuka lewat proxy origin pratinjau). */
+@Serializable data class WebPorts(val ports: List<Int> = emptyList(), val available: Boolean = false, val reason: String = "")
 @Serializable data class PreviewToken(val url: String, val port: Int? = null, val expires_at: Long = 0) {
     /** URL lengkap: origin pratinjau terpisah (host server yang sama, port sendiri) bila ada, selain itu origin API. */
     fun fullUrl(baseUrl: String): String {

@@ -356,6 +356,25 @@ gunakan fitur **Instal dependensi** (`POST /api/v1/execution/install`, tombol �
 - Perintahnya **disusun server**, dan nama paket divalidasi (tidak bisa disisipi opsi seperti `--index-url` atau path).
 - Setelah `.venv` ada, ▶ Jalankan dan uji Python **otomatis memakai `.venv` proyek**.
 
+### Membuka server web dari sandbox (Flask, FastAPI, http.server, …)
+Karena sandbox tanpa jaringan, `app.run(host="0.0.0.0", port=5000)` hanya hidup **di dalam** sandbox:
+`http://<IP-Pi>:5000` tidak bisa dibuka (Flask hanya menampilkan `127.0.0.1`). Cara membukanya:
+
+1. Jalankan file server-nya dengan ▶ seperti biasa.
+2. Begitu program membuka port, layar **Build Output** menampilkan tombol **Buka web :5000** (satu tombol per port).
+3. Ketuk tombolnya: browser HP membuka aplikasi di `http://<IP-Pi>:8801/` (origin pratinjau, port `CS_PREVIEW_PORT`).
+
+Cara kerjanya: program dibungkus jembatan kecil (`backend/core/port_bridge.py`) yang meneruskan port LISTEN di
+sandbox ke Unix socket; origin pratinjau menjadi reverse proxy ke socket itu. Program **tetap tanpa internet/LAN**,
+tautan memakai token milik pemilik job (berlaku 1 jam) dan otomatis mati saat program berhenti. API:
+`GET /api/v1/execution/{id}/web` (port terbuka) dan `POST /api/v1/execution/{id}/web?port=5000` (buat URL).
+
+- Server ikut dihentikan saat `CS_RUN_TIMEOUT` (bawaan 60 dtk) habis. Untuk uji lebih lama, isi **timeout** di
+  run profile (maks. 10× `CS_RUN_TIMEOUT`) atau naikkan `CS_RUN_TIMEOUT`.
+- Aplikasi dilayani di root origin pratinjau, jadi path absolut (`/static/…`, redirect ke `/login`) tetap jalan.
+  WebSocket (mis. hot reload Vite) belum diteruskan.
+- Bila `CS_SANDBOX_NETWORK=true` atau `CS_SANDBOX=none`, program memakai jaringan host: buka langsung `http://<IP-Pi>:<port>`.
+
 Bila kernel tidak mendukung user namespace, server **menolak** menjalankan kode (`503 sandbox_unavailable`).
 Mode tanpa sandbox hanya bisa dipilih eksplisit (`CS_SANDBOX=none`, tidak disarankan).
 
@@ -495,6 +514,7 @@ APK resmi (API 35, tanda tangan rilis) dibuat oleh GitHub Actions setiap push ke
 | Engine `NOT_INSTALLED` | pasang paketnya (`sudo apt install …` / `scripts/install_runtimes.sh`) → Monitor → Periksa ulang |
 | Job ditolak `low_memory` / `queue_full` | tunggu job lain, bongkar model AI, atau naikkan batas di `.env` |
 | Program `TIMEOUT` | naikkan `CS_RUN_TIMEOUT` atau timeout di request |
+| Web Flask/FastAPI di `127.0.0.1:5000` tidak bisa dibuka | ketuk **Buka web :5000** di Build Output (lihat *Membuka server web dari sandbox*) |
 | APK tidak mau update ("tanda tangan beda") | hapus aplikasi sekali, pasang APK dari Releases |
 | Agen AI sangat lambat | wajar untuk model lokal di Pi; pakai model lebih kecil atau model online untuk peran Perencana |
 | Pi macet / RAM penuh saat agen berjalan | AI Pengaturan → AI Agent → ⛔ Paksa lepas; kurangi "Model lokal termuat bersamaan" ke 1 |

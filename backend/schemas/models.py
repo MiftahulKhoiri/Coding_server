@@ -253,6 +253,7 @@ class JobOut(BaseModel):
     duration: float | None = None
     truncated: bool = False
     preview_path: str | None = None
+    web_ports: list[int] = Field(default_factory=list)
     stdout: str | None = None
     stderr: str | None = None
 
