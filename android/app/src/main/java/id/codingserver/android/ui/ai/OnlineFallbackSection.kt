@@ -86,7 +86,8 @@ fun OnlineFallbackSection(vm: AppViewModel, hub: AiModelHubState, isAdmin: Boole
                    onCheckedChange = { save(FallbackIn(enabled = it), if (it) "Ganti model otomatis dinyalakan" else "Ganti model otomatis dimatikan") })
         }
         HorizontalDivider()
-        Text("Urutan cadangan (dipakai setelah model utama habis):", style = MaterialTheme.typography.labelMedium)
+        Text("Urutan cadangan (dipakai setelah model utama habis, jumlahnya bebas; satu koneksi boleh " +
+             "menyumbang banyak model):", style = MaterialTheme.typography.labelMedium)
         if (st.chain.isEmpty()) Text("Belum ada. Tambahkan model online dari koneksi lain (mis. Groq → Gemini → OpenRouter).",
                                      style = MaterialTheme.typography.bodySmall)
         st.chain.forEachIndexed { i, item ->
@@ -108,7 +109,7 @@ fun OnlineFallbackSection(vm: AppViewModel, hub: AiModelHubState, isAdmin: Boole
                 }
             }
         }
-        if (isAdmin) OutlinedButton(enabled = !saving && st.chain.size < 10, onClick = { adding = true }) {
+        if (isAdmin) OutlinedButton(enabled = !saving, onClick = { adding = true }) {
             Text("+ Tambah model cadangan")
         }
         if (st.exhausted.isNotEmpty()) {
@@ -139,6 +140,10 @@ fun OnlineFallbackSection(vm: AppViewModel, hub: AiModelHubState, isAdmin: Boole
         adding = false
         val st = state
         if (cid != null && model != null && st != null) {
+            if (st.chain.any { it.connection_id == cid && it.model == model }) {
+                vm.toast("$model dari koneksi ini sudah ada di daftar cadangan")
+                return@ModelPickerDialog
+            }
             val name = hub.connections.firstOrNull { it.id == cid }?.name.orEmpty()
             saveChain(st.chain + FallbackItem(cid, model, name), "Cadangan $model ditambahkan")
         }

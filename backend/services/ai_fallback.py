@@ -23,7 +23,7 @@ from backend.services.ai_providers import RateLimited
 log = get_logger("ai_fallback")
 
 META_KEY = "ai_fallback"
-MAX_CHAIN = 10
+MAX_CHAIN = 100  # praktis tanpa batas; hanya pengaman agar daftar tidak tak hingga
 _QUOTA = re.compile(r"quota|credit|insufficient|billing|exceeded|exhausted|rate.?limit|too many requests|"
                     r"limit reached|per day|daily|payment|free.?tier|tokens per", re.I)
 _DAILY = re.compile(r"per.?day|daily|PerDay|\bTPD\b|\bRPD\b|insufficient|credit|billing|payment", re.I)
