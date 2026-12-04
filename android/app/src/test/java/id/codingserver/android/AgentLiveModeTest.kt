@@ -16,6 +16,7 @@ import id.codingserver.android.ui.agent.grownCount
 import id.codingserver.android.ui.agent.birthTime
 import id.codingserver.android.ui.agent.START_NEURONS
 import id.codingserver.android.ui.agent.MAX_NEURONS
+import id.codingserver.android.ui.agent.buildNeuralNet
 import id.codingserver.android.ui.agent.chatLiveMode
 import id.codingserver.android.ui.agent.benchLiveMode
 import id.codingserver.android.data.api.BenchLive
@@ -259,5 +260,19 @@ class AgentLiveModeTest {
         assertTrue(grownCount(150f) in 120 until MAX_NEURONS)       // …masih bertambah setelah 2,5 menit
         assertEquals(MAX_NEURONS, grownCount(10_000f))              // akhirnya penuh
         for (i in START_NEURONS until MAX_NEURONS) assertTrue(grownCount(birthTime(i) + 0.01f) >= i + 1)
+    }
+
+    @Test fun neuralNetShapeDiffersEachThinkingSession() {
+        val a = buildNeuralNet(1)
+        val b = buildNeuralNet(2)
+        for (n in listOf(a, b)) {
+            assertEquals(MAX_NEURONS, n.neurons.size)
+            assertTrue(n.neurons.all { it.x in -1f..1f && it.y in -1f..1f })
+            // sinaps selalu dari neuron yang sudah tumbuh ke neuron yang lebih baru (tumbuh bercabang)
+            assertTrue(n.synapses.all { (p, c) -> p < c })
+            assertTrue((1 until MAX_NEURONS).all { c -> n.synapses.any { it.second == c } })
+        }
+        assertTrue(a.neurons != b.neurons)                                   // bentuk beda tiap sesi
+        assertEquals(buildNeuralNet(1).neurons, a.neurons)                   // seed sama → bentuk sama
     }
 }
