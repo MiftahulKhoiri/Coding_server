@@ -503,6 +503,8 @@ private fun EventRow(ev: AgentEvent) {
                            style = MaterialTheme.typography.labelSmall, color = Color.Gray)
         "escalation" -> Text("⬆️ Eskalasi ke ${roleName(str(ev, "to_role"))} (${str(ev, "to_model")}): ${str(ev, "reason")}",
                              style = MaterialTheme.typography.bodySmall, color = Color(0xFFF4511E))
+        "model_switch" -> Text("🔁 Kuota ${str(ev, "from_model")} habis — dilanjutkan oleh ${str(ev, "to_model")}",
+                               style = MaterialTheme.typography.bodySmall, color = Color(0xFFF4511E))
         "escalation_end" -> Text("↩️ Kembali ke peran normal setelah eskalasi", style = MaterialTheme.typography.labelSmall,
                                  color = Color.Gray)
         "review" -> Text(if (str(ev, "approved") == "true") "🔍 Peninjau (${str(ev, "model")}) menyetujui hasil ✓"

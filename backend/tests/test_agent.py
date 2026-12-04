@@ -25,6 +25,9 @@ async def _handler(request: httpx.Request) -> httpx.Response:
         await asyncio.sleep(SLOW_FROM["s"])
     if request.url.path == "/v1/models":
         return httpx.Response(200, json={"data": [{"id": "coder"}]})
+    if request.url.host == "habis.agent":  # penyedia online gratis: kuota harian habis
+        return httpx.Response(429, json={"error": {"message": "Rate limit reached on tokens per day (TPD). "
+                                                              "Please try again in 9m30s."}})
     if RATE_429["n"] > 0:
         RATE_429["n"] -= 1
         return httpx.Response(429, json={"error": {"message": "Rate limit reached ... Please try again in 0.01s."}})
@@ -624,3 +627,32 @@ def test_agent_waits_on_provider_rate_limit_and_continues(client, auth, project,
     t = wait_status(client, auth, tid, {"COMPLETED", "FAILED"})
     assert t["status"] == "COMPLETED", t
     assert "Batas pemakaian" not in t["current_op"]
+
+
+def test_agent_switches_online_model_when_quota_runs_out(client, auth, project):
+    """Kuota model online habis di tengah task: langkah diulang dengan model cadangan dan task selesai."""
+    from backend.main import app
+
+    ids = []
+    for name, host in (("Online habis", "habis.agent"), ("Online cadangan", "agent.test")):
+        r = client.post("/api/v1/ai/connections", json={"name": name, "kind": "openai", "location": "online",
+                                                        "base_url": f"http://{host}", "api_key": "k"}, headers=auth)
+        ids.append(r.json()["id"])
+    client.put("/api/v1/ai/fallback", json={"enabled": True, "chain": [{"connection_id": ids[1], "model": "coder"}]},
+               headers=auth)
+    client.post("/api/v1/ai/apply", json={"connection_id": ids[0], "model": "coder", "wait": True}, headers=auth)
+    try:
+        SCRIPT.extend([J("list_dir"), J("finish", summary="selesai dengan cadangan")])
+        tid = client.post("/api/v1/agent/tasks", json={"project_id": project, "description": "x"}, headers=auth).json()["id"]
+        t = wait_status(client, auth, tid, {"COMPLETED", "FAILED"}, timeout=30)
+        assert t["status"] == "COMPLETED", t
+        ev = client.get(f"/api/v1/agent/tasks/{tid}/events", headers=auth).json()["events"]
+        sw = [e["data"] for e in ev if e["kind"] == "model_switch"]
+        assert len(sw) == 1 and sw[0]["to_model"] == "coder"  # langkah ke-2 langsung ke cadangan, tanpa 429 lagi
+        assert len(SEEN) == 2
+    finally:
+        client.put("/api/v1/ai/fallback", json={"enabled": False, "chain": []}, headers=auth)
+        app.state.services.ai.fallback.clear()
+        client.post("/api/v1/ai/unload", headers=auth)
+        for cid in ids:
+            client.delete(f"/api/v1/ai/connections/{cid}", headers=auth)

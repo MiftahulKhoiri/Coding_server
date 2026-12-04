@@ -168,6 +168,9 @@ interface CodingApi {
     @POST("api/v1/ai/agent-prompts") suspend fun agentPromptCreate(@Body body: AgentPromptIn): AgentPrompt
     @PUT("api/v1/ai/agent-prompts/{id}") suspend fun agentPromptUpdate(@Path("id") id: String, @Body body: AgentPromptUpdate): AgentPrompt
     @DELETE("api/v1/ai/agent-prompts/{id}") suspend fun agentPromptDelete(@Path("id") id: String): AgentPrompt
+    @GET("api/v1/ai/fallback") suspend fun aiFallback(): FallbackState
+    @PUT("api/v1/ai/fallback") suspend fun saveAiFallback(@Body body: FallbackIn): FallbackState
+    @POST("api/v1/ai/fallback/reset") suspend fun resetAiFallback(): FallbackState
     @PUT("api/v1/ai/agent-models") suspend fun agentModelsUpdate(@Body body: kotlinx.serialization.json.JsonObject): AgentModels
     @GET("api/v1/ai/bench") suspend fun benchOverview(): BenchOverview
     @POST("api/v1/ai/bench") suspend fun benchStart(@Body body: BenchStart): BenchRuns

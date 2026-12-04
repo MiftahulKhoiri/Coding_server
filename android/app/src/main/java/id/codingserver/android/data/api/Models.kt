@@ -339,6 +339,18 @@ import kotlinx.serialization.json.JsonElement
     val id: String, val name: String, val kind: String, val location: String, val base_url: String,
     val has_key: Boolean = false, val created_at: Double = 0.0,
 )
+// ---------- cadangan model online (ganti otomatis saat kuota habis) ----------
+@Serializable data class FallbackItem(val connection_id: String, val model: String, val connection_name: String = "")
+@Serializable data class FallbackExhausted(
+    val connection_id: String, val connection_name: String = "", val model: String,
+    val seconds_left: Int = 0, val reason: String = "",
+)
+@Serializable data class FallbackState(
+    val enabled: Boolean = false, val chain: List<FallbackItem> = emptyList(),
+    val exhausted: List<FallbackExhausted> = emptyList(),
+)
+@Serializable data class FallbackTarget(val connection_id: String, val model: String)
+@Serializable data class FallbackIn(val enabled: Boolean? = null, val chain: List<FallbackTarget>? = null)
 @Serializable data class AIConnections(val connections: List<AIConnection> = emptyList())
 @Serializable data class AIPreset(
     val key: String, val name: String, val kind: String, val location: String, val base_url: String,

@@ -29,6 +29,8 @@ from backend.core.permissions import intersect_for_ai
 from backend.database.db import Database
 from backend.services.ai_edits import EDIT_PROTOCOL, Edit, EditError, apply_replace, looks_truncated, parse_edits, unified_diff
 from backend.services.ai_risk import HIGH, classify_change
+from backend.services import ai_providers
+from backend.services.ai_fallback import CONTINUE_PROMPT, OnlineFallback, is_quota_error
 from backend.services.ai_providers import PRESETS, Provider, env_connection_kind, make_provider, normalize_base
 from backend.services.agent_prompts import AgentPrompts
 from backend.services.model_profiles import ModelProfiles
@@ -91,6 +93,8 @@ class AIService:
         self._agent_loaded: dict[tuple[str, str], float] = {}
         # Model yang sedang dipakai agent / Uji Model (penghitung): tidak boleh dibongkar sampai dilepas.
         self._in_use: dict[tuple[str, str], int] = {}
+        # Ganti model online otomatis saat kuota habis (AI Chat & AI Agent).
+        self.fallback = OnlineFallback(self)
         self._bootstrap()
 
     # ---------- pengaturan & koneksi ----------
@@ -751,32 +755,68 @@ class AIService:
         context = self._context_block(project_dir, files, editor_text, editor_name)
         messages = self.build_messages(conv_id, content, context, edit_mode=edit_mode)
         self._add_message(conv_id, "user", content)
-        self.db.execute("UPDATE ai_conversations SET connection_id=?, model=? WHERE id=?", (row["id"], model, conv_id))
         conf = self.settings()
-        # Profil model (preset "kualitas") menentukan sampling/berpikir/prompt tambahan; nonaktif = pengaturan chat.
-        temp, max_tok, extra = conf.get("temperature"), conf.get("max_tokens"), None
-        opts = self.profiles.request_options(row, model, "kualitas")
-        if opts:
-            temp, extra = opts["temperature"], opts["extra"]
-            max_tok = max(int(conf.get("max_tokens") or 0), int(opts["max_tokens"]))
-            messages = self.profiles.with_prompt_extra(messages, opts["prompt_extra"])
+
+        def request_for(r: dict, m: str, msgs: list[dict]):
+            # Profil model (preset "kualitas") menentukan sampling/berpikir/prompt tambahan; nonaktif = pengaturan chat.
+            temp, max_tok, extra = conf.get("temperature"), conf.get("max_tokens"), None
+            opts = self.profiles.request_options(r, m, "kualitas")
+            if opts:
+                temp, extra = opts["temperature"], opts["extra"]
+                max_tok = max(int(conf.get("max_tokens") or 0), int(opts["max_tokens"]))
+                msgs = self.profiles.with_prompt_extra(msgs, opts["prompt_extra"])
+            return msgs, temp, max_tok, extra, bool(opts)
+
+        # Model online yang kuotanya habis dilewati; bila habis di tengah jalan, model cadangan melanjutkan.
+        cands = self.fallback.candidates((row["id"], model))
+        if cands[0] != (row["id"], model):
+            row, prov = self.provider(cands[0][0])
+            model = cands[0][1]
+        self.db.execute("UPDATE ai_conversations SET connection_id=?, model=? WHERE id=?", (row["id"], model, conv_id))
+        _, _, _, _, has_profile = request_for(row, model, messages)
         yield {"type": "start", "model": model, "connection": row["name"], "conversation_id": conv_id,
-               "profile": bool(opts)}
+               "profile": has_profile}
         answer, reasoning = [], []
         started = time.time()
         self.state["last_activity"] = time.time()
-        try:
-            async for kind, text in prov.stream_chat(model, messages, temp, max_tok, extra):
-                (answer if kind == "delta" else reasoning).append(text)
-                self.state["last_activity"] = time.time()
-                yield {"type": kind, "text": text}
-        except asyncio.CancelledError:
-            if answer:
-                self._add_message(conv_id, "assistant", "".join(answer) + "\n\n[dihentikan]", "".join(reasoning), model)
-            raise
-        except AppError as e:
-            yield {"type": "error", "code": e.code, "message": e.message}
-            return
+        for i, (cid, mdl) in enumerate(cands):
+            if i:
+                row, prov = self.provider(cid)
+                model = mdl
+            msgs = messages
+            if answer:  # model sebelumnya berhenti di tengah jawaban: minta lanjutkan
+                msgs = [*messages, {"role": "assistant", "content": "".join(answer)},
+                        {"role": "user", "content": CONTINUE_PROMPT}]
+            msgs, temp, max_tok, extra, _ = request_for(row, model, msgs)
+            fast = ai_providers.rate_limit_fast_fail.set(i < len(cands) - 1)
+            try:
+                async for kind, text in prov.stream_chat(model, msgs, temp, max_tok, extra):
+                    (answer if kind == "delta" else reasoning).append(text)
+                    self.state["last_activity"] = time.time()
+                    yield {"type": kind, "text": text}
+                break
+            except asyncio.CancelledError:
+                if answer:
+                    self._add_message(conv_id, "assistant", "".join(answer) + "\n\n[dihentikan]", "".join(reasoning), model)
+                raise
+            except AppError as e:
+                if i < len(cands) - 1 and is_quota_error(e):
+                    self.fallback.mark((cid, mdl), e)
+                    nxt = self.fallback.label(cands[i + 1])
+                    note = f"\n🔁 Kuota {self.fallback.label((cid, mdl))} habis — dilanjutkan oleh {nxt}\n"
+                    reasoning.append(note)
+                    yield {"type": "reasoning", "text": note}
+                    yield {"type": "switch", "from_model": mdl, "model": cands[i + 1][1], "reason": e.message}
+                    self.db.execute("UPDATE ai_conversations SET connection_id=?, model=? WHERE id=?",
+                                    (cands[i + 1][0], cands[i + 1][1], conv_id))
+                    continue
+                if is_quota_error(e) and len(cands) > 1:
+                    self.fallback.mark((cid, mdl), e)
+                    e.message = "Kuota semua model online (utama & cadangan) sedang habis. " + e.message
+                yield {"type": "error", "code": e.code, "message": e.message}
+                return
+            finally:
+                ai_providers.rate_limit_fast_fail.reset(fast)
         text = "".join(answer)
         if not text and reasoning:
             text = "(Model hanya mengirim proses berpikir tanpa jawaban akhir — coba naikkan max_tokens.)"
@@ -803,16 +843,35 @@ class AIService:
         if context:
             msgs.insert(1 if conf.get("system_prompt") else 0, {"role": "system", "content": "Konteks file proyek:\n\n" + context})
         out, reasoning = [], []
-        temp, max_tok, extra = opts.get("temperature", conf.get("temperature")), opts.get("max_tokens") or conf.get("max_tokens"), None
-        po = self.profiles.request_options(row, model, "kualitas")
-        if po:
-            extra = po["extra"]
-            if "temperature" not in opts:
-                temp = po["temperature"]
-            max_tok = max(int(max_tok or 0), int(po["max_tokens"]))
-            msgs = self.profiles.with_prompt_extra(msgs, po["prompt_extra"])
-        async for kind, text in prov.stream_chat(model, msgs, temp, max_tok, extra):
-            (out if kind == "delta" else reasoning).append(text)
+        base_msgs = msgs
+        cands = self.fallback.candidates((row["id"], model))
+        for i, (cid, mdl) in enumerate(cands):
+            if (cid, mdl) != (row["id"], model):
+                row, prov = self.provider(cid)
+                model = mdl
+            msgs = base_msgs if not out else [*base_msgs, {"role": "assistant", "content": "".join(out)},
+                                              {"role": "user", "content": CONTINUE_PROMPT}]
+            temp, max_tok, extra = opts.get("temperature", conf.get("temperature")), opts.get("max_tokens") or conf.get("max_tokens"), None
+            po = self.profiles.request_options(row, model, "kualitas")
+            if po:
+                extra = po["extra"]
+                if "temperature" not in opts:
+                    temp = po["temperature"]
+                max_tok = max(int(max_tok or 0), int(po["max_tokens"]))
+                msgs = self.profiles.with_prompt_extra(msgs, po["prompt_extra"])
+            fast = ai_providers.rate_limit_fast_fail.set(i < len(cands) - 1)
+            try:
+                async for kind, text in prov.stream_chat(model, msgs, temp, max_tok, extra):
+                    (out if kind == "delta" else reasoning).append(text)
+                break
+            except AppError as e:
+                if is_quota_error(e) and len(cands) > 1:
+                    self.fallback.mark((cid, mdl), e)
+                    if i < len(cands) - 1:
+                        continue
+                raise
+            finally:
+                ai_providers.rate_limit_fast_fail.reset(fast)
         self.state["last_activity"] = time.time()
         return {"content": "".join(out), "reasoning": "".join(reasoning), "model": model}
 

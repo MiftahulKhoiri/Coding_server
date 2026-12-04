@@ -1,5 +1,6 @@
 import asyncio
 
+from pydantic import BaseModel
 from fastapi import APIRouter, Depends, WebSocket, WebSocketDisconnect
 
 from backend.core.exceptions import AppError, Forbidden
@@ -101,6 +102,37 @@ def update_agent_models(body: AgentModelsIn, user: dict = Depends(require("ai_ma
     out = svc.ai.save_agent_models(body.model_dump(exclude_unset=True))
     svc.db.audit("ai_agent_models", user=user, detail={k: v for k, v in out.items() if k not in ("default", "prompt_names")})
     return out
+
+
+# ---------- cadangan model online (ganti otomatis saat kuota habis) ----------
+class FallbackItem(BaseModel):
+    connection_id: str
+    model: str
+
+
+class FallbackIn(BaseModel):
+    enabled: bool | None = None
+    chain: list[FallbackItem] | None = None
+
+
+@router.get("/fallback", summary="Cadangan model online: daftar urutan + model yang kuotanya sedang habis")
+def fallback_get(_: dict = Depends(current_user), svc: Services = Depends(services)):
+    return svc.ai.fallback.public()
+
+
+@router.put("/fallback", summary="Atur cadangan model online (hanya koneksi online)")
+def fallback_put(body: FallbackIn, user: dict = Depends(require("ai_manage")), svc: Services = Depends(services)):
+    patch = body.model_dump(exclude_none=True)
+    out = svc.ai.fallback.save(patch)
+    svc.db.audit("ai_fallback", user=user, detail={"enabled": out["enabled"],
+                                                    "chain": [f"{c['model']}@{c['connection_id']}" for c in out["chain"]]})
+    return out
+
+
+@router.post("/fallback/reset", summary="Anggap semua model online punya kuota lagi (hapus status 'habis')")
+def fallback_reset(user: dict = Depends(require("ai_manage")), svc: Services = Depends(services)):
+    svc.db.audit("ai_fallback_reset", user=user)
+    return svc.ai.fallback.clear()
 
 
 # ---------- ukuran konteks model (llama-server router) ----------

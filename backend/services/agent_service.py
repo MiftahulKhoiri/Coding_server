@@ -25,6 +25,7 @@ from backend.core.permissions import intersect_for_ai
 from backend.database.db import Database
 from backend.services import agent_tools, ai_providers
 from backend.services.agent_tools import NeedsApproval, ToolContext, ToolError
+from backend.services.ai_fallback import is_quota_error
 
 log = get_logger("agent")
 
@@ -806,8 +807,33 @@ class AgentService:
                 "approx_prompt_tokens": sum(len(str(m.get("content") or "")) for m in messages) // 4,
                 "_act_id": self._next_act_id(), "_target_path": target_path}
         self._live[task_id] = live
+        # Model ONLINE yang kuotanya habis dilewati / diganti cadangan (AI Pengaturan → Cadangan model online);
+        # langkah diulang dengan model cadangan memakai riwayat yang sama, jadi task berlanjut.
+        cands = ai.fallback.candidates(target)
         try:
-            return await self._ask_model_live(task_id, messages, target, role, live)
+            for i, tgt in enumerate(cands):
+                live["model"] = tgt[1]
+                fast = ai_providers.rate_limit_fast_fail.set(i < len(cands) - 1)
+                try:
+                    return await self._ask_model_live(task_id, messages, tgt, role, live)
+                except AppError as e:
+                    if not is_quota_error(e) or len(cands) < 2:
+                        raise
+                    secs = ai.fallback.mark(tgt, e)
+                    if i == len(cands) - 1:
+                        e.message = "Kuota semua model online (utama & cadangan) sedang habis. " + e.message
+                        raise
+                    nxt = cands[i + 1]
+                    self._event(task_id, "model_switch", {"role": role, "from_model": tgt[1], "to_model": nxt[1],
+                                                          "rest_seconds": int(secs), "reason": e.message[:300]})
+                    self._update(task_id, current_op=f"🔁 Kuota {ai.fallback.label(tgt)} habis — dilanjutkan oleh "
+                                                     f"{ai.fallback.label(nxt)}", last_activity=_now())
+                    log.info("Task %s: kuota %s habis, lanjut dengan %s", task_id, tgt[1], nxt[1])
+                    live.update(phase="loading", tokens=0, reasoning_tokens=0, first_token_s=None, tps=None, text="",
+                                started=time.time())
+                finally:
+                    ai_providers.rate_limit_fast_fail.reset(fast)
+            raise AssertionError("tidak ada model")  # tidak tercapai: daftar kandidat tidak pernah kosong
         finally:
             if self._live.get(task_id) is live:
                 self._live.pop(task_id, None)

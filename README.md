@@ -334,6 +334,19 @@ puluhan menit. Detail ada di [docs/AI_AGENT.md](docs/AI_AGENT.md).
 
 ---
 
+
+### Ganti model online otomatis saat kuota habis
+AI Pengaturan → AI Agent → **🔁 Ganti model online saat kuota habis**: nyalakan, lalu susun urutan model cadangan
+(hanya koneksi **online**, mis. Groq → Gemini → OpenRouter). Bila model online yang dipakai kehabisan kuota/token
+gratis (HTTP 429/402, pesan *quota*/*credits*), model itu diistirahatkan dan pekerjaan yang sama langsung
+dilanjutkan model berikutnya — tanpa menunggu lama:
+
+- **AI Chat**: jawaban yang belum mulai diulang di model cadangan; yang terputus di tengah dilanjutkan dari titik terakhir.
+- **AI Agent**: langkah yang gagal diulang dengan model cadangan memakai riwayat task yang sama (event `model_switch`).
+- Kuota harian/kredit diistirahatkan 1 jam, batas per menit sesuai waktu tunggu dari penyedia; langkah berikutnya
+  langsung melewati model yang masih habis. **Coba lagi semua** menghapus status itu.
+- Model lokal (llama-server) tidak pernah diganti. API: `GET`/`PUT /api/v1/ai/fallback`, `POST /api/v1/ai/fallback/reset`.
+
 ## Sandbox & instal dependensi
 Program pengguna, terminal, Git, dan LSP berjalan di **bubblewrap**:
 - `/usr` dan `/etc` read-only, `$HOME` dan `/tmp` berupa tmpfs kosong (kunci SSH dan token di Pi tidak terlihat);

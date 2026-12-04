@@ -95,7 +95,13 @@ RATE_MIN_WAIT = 1.0       # detik minimal per tunggu
 RATE_PAD = 0.5            # cadangan agar jendela per menit penyedia benar-benar lewat
 # Pemberitahuan status saat menunggu (diatur pemanggil: agent → current_op, Uji Model → log). Per-task (contextvar).
 rate_limit_note: contextvars.ContextVar[Callable[[str], None] | None] = contextvars.ContextVar("rate_limit_note", default=None)
+# True bila ada model online cadangan (ai_fallback): jangan menunggu lama saat 429, langsung lempar agar
+# pemanggil pindah ke model cadangan. Tunggu singkat (≤ RATE_FAST_WAIT dtk, sekali) tetap dilakukan.
+rate_limit_fast_fail: contextvars.ContextVar[bool] = contextvars.ContextVar("rate_limit_fast_fail", default=False)
+RATE_FAST_WAIT = 8.0
 _RETRY_IN = re.compile(r"(?:try again|retry)\s+in\s+([\d.]+)\s*(ms|s|sec|seconds?)?", re.I)
+# Format Groq: "try again in 7m12.5s" / "1h2m3s" (menit/jam; "m" BUKAN detik)
+_RETRY_HMS = re.compile(r"(?:try again|retry)\s+in\s+(?:(\d+)h)?(?:(\d+)m(?!s))?(?:([\d.]+)s)?", re.I)
 _RETRY_DELAY = re.compile(r'"retryDelay"\s*:\s*"([\d.]+)s"')
 _LIMIT_USED = re.compile(r"Limit\s+(\d+),\s*Used\s+(\d+),\s*Requested\s+(\d+)", re.I)
 
@@ -117,6 +123,9 @@ def _retry_after(resp: httpx.Response, body: str) -> float | None:
             return float(h)
         except ValueError:
             pass
+    m = _RETRY_HMS.search(body)
+    if m and (m.group(1) or m.group(2)):
+        return int(m.group(1) or 0) * 3600 + int(m.group(2) or 0) * 60 + float(m.group(3) or 0)
     m = _RETRY_IN.search(body)
     if m:
         v = float(m.group(1))
@@ -182,6 +191,9 @@ class Provider:
                     yield item
                 return
             except RateLimited as e:
+                fast = rate_limit_fast_fail.get()
+                if fast and (attempt >= 1 or e.retry_after is None or e.retry_after > RATE_FAST_WAIT):
+                    raise  # ada model cadangan: pindah sekarang daripada menunggu
                 if started or e.too_large or attempt >= RATE_RETRIES:
                     if e.too_large:
                         e.message += (" — satu permintaan sudah melebihi batas per menit penyedia; menunggu tidak "

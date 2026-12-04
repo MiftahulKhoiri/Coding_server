@@ -212,6 +212,9 @@ fun AgentModelsSection(vm: AppViewModel, hub: AiModelHubState, isAdmin: Boolean,
                 }
             }
 
+            // ---- cadangan model online (kuota habis) ----
+            OnlineFallbackSection(vm, hub, isAdmin)
+
             // ---- RAM ----
             AiSection("🧠 Pengelolaan RAM", "Batas model lokal yang boleh ada di RAM sekaligus (termasuk model chat). Bila " +
                 "penuh, model yang paling lama tidak dipakai dibongkar dulu. Pi 16 GB: 2 cukup untuk model 9B + 4B. Model yang " +
