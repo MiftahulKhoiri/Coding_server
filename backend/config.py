@@ -161,6 +161,8 @@ class Settings:
     agent_prompts_dir: Path = field(default=Path())
 
     total_memory_mb: int = 0  # terdeteksi saat start (info profil sumber daya)
+    # Nilai pengaturan sandbox/eksekusi dari env (sebelum diubah admin dari aplikasi); lihat core/runtime_settings.
+    runtime_defaults: dict = field(default_factory=dict)
 
     rate_limit_login_per_minute: int = 10
     rate_limit_api_per_minute: int = 600  # per token; tes menaikkannya karena polling cepat
@@ -256,6 +258,9 @@ def build_settings(env: dict[str, str] | None = None) -> Settings:
 
     s.ensure_dirs()
     s.secret_key = g("secret_key") or _secret_from_file(s.metadata_dir / "secret.key")
+    from backend.core.runtime_settings import apply_on_start
+
+    apply_on_start(s)  # pengaturan sandbox & eksekusi yang diubah admin utama dari aplikasi
     return s
 
 

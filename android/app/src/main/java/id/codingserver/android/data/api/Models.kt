@@ -229,6 +229,22 @@ import kotlinx.serialization.json.JsonElement
 @Serializable data class StdinRequest(val data: String = "", val eof: Boolean = false)
 @Serializable data class Artifact(val path: String, val size: Long = 0, val modified: Double = 0.0, val location: String = "")
 @Serializable data class Artifacts(val artifacts: List<Artifact> = emptyList())
+// ---------- sandbox & eksekusi (khusus admin utama) ----------
+@Serializable data class SandboxSetting(
+    val value: JsonElement? = null, val default: JsonElement? = null, val changed: Boolean = false,
+    val type: String = "int", val min: Int? = null, val max: Int? = null,
+)
+@Serializable data class SandboxStatus(
+    val sandbox_mode: String = "", val sandbox_enabled: Boolean = false, val bwrap_available: Boolean = false,
+    val preview_port: Int? = null, val total_memory_mb: Int = 0,
+)
+@Serializable data class SandboxSettings(val settings: Map<String, SandboxSetting> = emptyMap(), val status: SandboxStatus = SandboxStatus())
+/** Hanya field yang diisi (bukan null) yang dikirim & diubah. */
+@Serializable data class SandboxSettingsIn(
+    val run_timeout: Int? = null, val build_timeout: Int? = null, val install_timeout: Int? = null,
+    val memory_limit_mb: Int? = null, val sandbox_network: Boolean? = null, val install_network: Boolean? = null,
+    val terminal_network: Boolean? = null,
+)
 /** Port server web program yang LISTEN di dalam sandbox (dibuka lewat proxy origin pratinjau). */
 @Serializable data class WebPorts(val ports: List<Int> = emptyList(), val available: Boolean = false, val reason: String = "")
 @Serializable data class PreviewToken(val url: String, val port: Int? = null, val expires_at: Long = 0) {

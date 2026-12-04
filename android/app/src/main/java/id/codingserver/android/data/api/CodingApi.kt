@@ -102,6 +102,9 @@ interface CodingApi {
     @GET("api/v1/execution/{pid}") suspend fun job(@Path("pid") pid: String): Job
     @POST("api/v1/execution/{pid}/stop") suspend fun stop(@Path("pid") pid: String): Job
     @POST("api/v1/execution/{pid}/stdin") suspend fun stdin(@Path("pid") pid: String, @Body body: StdinRequest): OkResponse
+    @GET("api/v1/system/sandbox") suspend fun sandboxSettings(): SandboxSettings
+    @PUT("api/v1/system/sandbox") suspend fun saveSandboxSettings(@Body body: SandboxSettingsIn): SandboxSettings
+    @POST("api/v1/system/sandbox/reset") suspend fun resetSandboxSettings(): SandboxSettings
     @GET("api/v1/execution/{pid}/web") suspend fun webPorts(@Path("pid") pid: String): WebPorts
     @POST("api/v1/execution/{pid}/web") suspend fun webUrl(@Path("pid") pid: String, @Query("port") port: Int): PreviewToken
     @GET("api/v1/execution/artifacts/{project}") suspend fun artifacts(@Path("project") projectId: String): Artifacts

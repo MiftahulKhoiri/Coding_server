@@ -1,7 +1,7 @@
 import time
 
 from fastapi import APIRouter, Depends
-from pydantic import BaseModel, Field
+from pydantic import BaseModel, ConfigDict, Field
 
 from backend.config import VERSION
 from backend.dependencies import Services, current_user, require, services
@@ -94,3 +94,46 @@ def processes(_: dict = Depends(require("system")), svc: Services = Depends(serv
 @router.get("/audit")
 def audit(limit: int = 100, _: dict = Depends(require("system")), svc: Services = Depends(services)):
     return {"entries": svc.db.all("SELECT * FROM audit_log ORDER BY id DESC LIMIT ?", (min(limit, 1000),))}
+
+
+# ---------- pengaturan sandbox & eksekusi (khusus admin utama) ----------
+class SandboxSettingsIn(BaseModel):
+    model_config = ConfigDict(extra="forbid")  # mis. "sandbox" (mematikan sandbox) ditolak, bukan diabaikan
+    run_timeout: int | None = None
+    build_timeout: int | None = None
+    install_timeout: int | None = None
+    memory_limit_mb: int | None = None
+    sandbox_network: bool | None = None
+    install_network: bool | None = None
+    terminal_network: bool | None = None
+
+
+@router.get("/sandbox", summary="Pengaturan sandbox & eksekusi (khusus admin utama)")
+def sandbox_get(_: dict = Depends(require("system")), svc: Services = Depends(services)):
+    from backend.core import runtime_settings
+
+    return runtime_settings.state(svc.settings)
+
+
+@router.put("/sandbox", summary="Ubah pengaturan sandbox & eksekusi; berlaku langsung tanpa restart")
+def sandbox_put(body: SandboxSettingsIn, user: dict = Depends(require("system")), svc: Services = Depends(services)):
+    from backend.core import runtime_settings
+    from backend.core.exceptions import AppError
+
+    changes = body.model_dump(exclude_none=True)
+    try:
+        applied = runtime_settings.update(svc.settings, changes)
+    except ValueError as e:
+        raise AppError(str(e), code="bad_setting", status_code=422)
+    if applied:
+        svc.db.audit("sandbox.settings", user=user, target="runtime_settings", detail=applied)
+    return runtime_settings.state(svc.settings)
+
+
+@router.post("/sandbox/reset", summary="Kembalikan pengaturan sandbox & eksekusi ke nilai file konfigurasi")
+def sandbox_reset(user: dict = Depends(require("system")), svc: Services = Depends(services)):
+    from backend.core import runtime_settings
+
+    runtime_settings.reset(svc.settings)
+    svc.db.audit("sandbox.settings_reset", user=user, target="runtime_settings")
+    return runtime_settings.state(svc.settings)

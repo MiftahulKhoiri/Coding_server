@@ -356,6 +356,14 @@ gunakan fitur **Instal dependensi** (`POST /api/v1/execution/install`, tombol �
 - Perintahnya **disusun server**, dan nama paket divalidasi (tidak bisa disisipi opsi seperti `--index-url` atau path).
 - Setelah `.venv` ada, ▶ Jalankan dan uji Python **otomatis memakai `.venv` proyek**.
 
+### Mengatur sandbox dari aplikasi (khusus admin utama)
+Pengaturan → **6 · Sandbox & eksekusi** hanya muncul untuk akun admin utama (root; hak `system`), dan server juga
+menolak akun lain (`403`). Yang bisa diubah: batas waktu program/build/instal, batas RAM per program, serta internet
+untuk program, instal dependensi, dan terminal. Perubahan **berlaku langsung tanpa restart**, disimpan di
+`workspace/metadata/runtime_settings.json` (menimpa `coding_server.env`, tetap dipakai setelah restart), dan dicatat
+di audit log. **Kembalikan bawaan** menghapus file itu. Mematikan sandbox (`CS_SANDBOX=none`) sengaja tidak bisa dari
+aplikasi. API: `GET`/`PUT /api/v1/system/sandbox`, `POST /api/v1/system/sandbox/reset`.
+
 ### Membuka server web dari sandbox (Flask, FastAPI, http.server, …)
 Karena sandbox tanpa jaringan, `app.run(host="0.0.0.0", port=5000)` hanya hidup **di dalam** sandbox:
 `http://<IP-Pi>:5000` tidak bisa dibuka (Flask hanya menampilkan `127.0.0.1`). Cara membukanya:
@@ -370,7 +378,7 @@ tautan memakai token milik pemilik job (berlaku 1 jam) dan otomatis mati saat pr
 `GET /api/v1/execution/{id}/web` (port terbuka) dan `POST /api/v1/execution/{id}/web?port=5000` (buat URL).
 
 - Server ikut dihentikan saat `CS_RUN_TIMEOUT` (bawaan 60 dtk) habis. Untuk uji lebih lama, isi **timeout** di
-  run profile (maks. 10× `CS_RUN_TIMEOUT`) atau naikkan `CS_RUN_TIMEOUT`.
+  run profile (maks. 10× `CS_RUN_TIMEOUT`) atau naikkan batas waktu program di Pengaturan → Sandbox & eksekusi.
 - Aplikasi dilayani di root origin pratinjau, jadi path absolut (`/static/…`, redirect ke `/login`) tetap jalan.
   WebSocket (mis. hot reload Vite) belum diteruskan.
 - Bila `CS_SANDBOX_NETWORK=true` atau `CS_SANDBOX=none`, program memakai jaringan host: buka langsung `http://<IP-Pi>:<port>`.
