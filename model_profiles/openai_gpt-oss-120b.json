@@ -1,0 +1,123 @@
+{
+  "model": "openai/gpt-oss-120b",
+  "family": "umum",
+  "thinking_supported": null,
+  "source": "kalibrasi",
+  "status": "ok",
+  "active": true,
+  "kegunaan": [
+    "chat_umum",
+    "penjelasan_coding",
+    "perencana",
+    "peninjau",
+    "spesialis_coding",
+    "pelaksana_coding"
+  ],
+  "catatan": "Kalibrasi 07 Dec 2026: kualitas = varian B (Resmi tanpa berpikir, skor 90.0, 9 dtk/kasus); cepat = varian B (Resmi tanpa berpikir, skor 90.0, 9 dtk/kasus).",
+  "prompt_tambahan": "",
+  "preset": {
+    "kualitas": {
+      "temperature": 0.7,
+      "top_p": 0.95,
+      "top_k": null,
+      "min_p": null,
+      "presence_penalty": null,
+      "repeat_penalty": null,
+      "thinking": false,
+      "max_tokens": 2048
+    },
+    "cepat": {
+      "temperature": 0.7,
+      "top_p": 0.95,
+      "top_k": null,
+      "min_p": null,
+      "presence_penalty": null,
+      "repeat_penalty": null,
+      "thinking": false,
+      "max_tokens": 2048
+    }
+  },
+  "kalibrasi": {
+    "tanggal": 1796605194.4717104,
+    "run_id": "caad48d4cdcf",
+    "pilihan": {
+      "kualitas": "B",
+      "cepat": "B"
+    },
+    "varian": [
+      {
+        "key": "A",
+        "label": "Resmi + berpikir",
+        "params": {
+          "temperature": 0.7,
+          "top_p": 0.95,
+          "top_k": null,
+          "min_p": null,
+          "presence_penalty": null,
+          "repeat_penalty": null,
+          "thinking": true,
+          "max_tokens": 4096
+        },
+        "score": 76.7,
+        "avg_seconds": 3.2,
+        "format_ok": 6,
+        "total": 6,
+        "passed": 4,
+        "avg_tps": 87.05,
+        "thinking_tokens": 425
+      },
+      {
+        "key": "B",
+        "label": "Resmi tanpa berpikir",
+        "params": {
+          "temperature": 0.7,
+          "top_p": 0.95,
+          "top_k": null,
+          "min_p": null,
+          "presence_penalty": null,
+          "repeat_penalty": null,
+          "thinking": false,
+          "max_tokens": 2048
+        },
+        "score": 90.0,
+        "avg_seconds": 9.0,
+        "format_ok": 6,
+        "total": 6,
+        "passed": 5,
+        "avg_tps": 44.54,
+        "thinking_tokens": 996
+      },
+      {
+        "key": "C",
+        "label": "Suhu rendah tanpa berpikir",
+        "params": {
+          "temperature": 0.2,
+          "top_p": 0.95,
+          "top_k": null,
+          "min_p": null,
+          "presence_penalty": null,
+          "repeat_penalty": null,
+          "thinking": false,
+          "max_tokens": 2048
+        },
+        "score": 76.7,
+        "avg_seconds": 8.9,
+        "format_ok": 6,
+        "total": 6,
+        "passed": 4,
+        "avg_tps": 91.41,
+        "thinking_tokens": 928
+      }
+    ],
+    "saran": []
+  },
+  "updated_at": 1796605194.471804,
+  "kegunaan_label": [
+    "Chat umum",
+    "Penjelasan kode / tanya-jawab teknis",
+    "Perencana (memahami tugas & menyusun rencana)",
+    "Peninjau hasil kerja agent",
+    "Spesialis coding (tugas kode sulit)",
+    "Pelaksana coding (edit file, build, test)"
+  ]
+}
