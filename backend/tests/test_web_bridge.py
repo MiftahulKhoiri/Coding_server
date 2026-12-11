@@ -106,6 +106,29 @@ def test_web_proxy_end_to_end(client, auth, fake_web_job):
     assert httpx.get(base + "/__cs_web/abc", timeout=10).status_code in (401, 403)
 
 
+def test_web_proxy_body_limit_and_session_bound_token(client, project, fake_web_job, monkeypatch):
+    """Body di atas batas ditolak 413; tautan Buka web & pratinjau ikut mati setelah sesi pembuatnya logout."""
+    job = fake_web_job
+    sess = client.post("/api/v1/auth/login", json={"username": "admin", "password": "admin-pass-123"}).json()
+    h = {"Authorization": f"Bearer {sess['access_token']}"}
+    t = client.post(f"/api/v1/execution/{job.id}/web", params={"port": 5000}, headers=h).json()
+    pv = client.post("/api/v1/preview/token", params={"project_id": project}, headers=h)
+    base = f"http://127.0.0.1:{t['port']}"
+    with httpx.Client(base_url=base, timeout=10) as c:
+        assert c.get(t["url"], follow_redirects=False).status_code == 303
+        monkeypatch.setattr(client.app.state.services.settings, "web_proxy_max_body_mb", 0)
+        assert c.post("/kirim", content=b"lebih dari nol byte").status_code == 413
+        monkeypatch.undo()
+        assert c.post("/kirim", content=b"ok").text == "echo:ok"
+        assert client.post("/api/v1/auth/logout", headers=h).status_code == 200
+        assert c.get("/").status_code == 401  # cookie lama tidak berlaku lagi
+    with httpx.Client(base_url=base, timeout=10) as c2:
+        assert c2.get(t["url"], follow_redirects=False).status_code == 401
+    assert pv.status_code == 200, pv.text
+    url = pv.json()["url"]
+    assert httpx.get(f"http://127.0.0.1:{pv.json()['port']}{url}", timeout=10).status_code == 401
+
+
 def _netns_ok() -> bool:
     if not shutil.which("unshare"):
         return False

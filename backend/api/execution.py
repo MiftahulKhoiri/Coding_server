@@ -174,7 +174,7 @@ def web_url(process_id: str, port: int = Query(..., ge=1, le=65535), user: dict 
     if not svc.settings.preview_port_active:
         raise AppError("Pratinjau web butuh port pratinjau aktif (CS_PREVIEW_PORT)", code="preview_off", status_code=503)
     tok, _, exp = create_token(svc.settings.secret_key, user_id=user["id"], username=user["username"], kind="webapp",
-                               ttl_seconds=3600, extra={"job": job.id, "port": port})
+                               ttl_seconds=3600, extra={"job": job.id, "port": port, **svc.auth.side_token_claims(user)})
     svc.db.audit("web_preview", user=user, target=f"{job.project_id}:{job.file}", detail={"process_id": job.id, "port": port})
     path = f"/__cs_web/{tok}"
     # Bentuk sama dengan /preview/token: klien membangun URL di host server + port pratinjau.

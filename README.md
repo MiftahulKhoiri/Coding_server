@@ -11,7 +11,7 @@ menguji, dan memperbaiki kode dari HP. Kodenya tersimpan dan dijalankan di Pi, d
 | Versi server | **1.20.0** (FastAPI, Python 3) |
 | Aplikasi | Android 8.0+ (Kotlin + Jetpack Compose), dibangun otomatis oleh GitHub Actions |
 | Platform uji | Raspberry Pi 5 16 GB · Raspberry Pi 3 B+ 1 GB · Debian 13 (trixie) aarch64 |
-| Port bawaan | `8800` · API `/api/v1` · dokumentasi interaktif `/docs` · pratinjau HTML `8801` |
+| Port bawaan | `8800` · API `/api/v1` · dokumentasi interaktif `/docs` (nyalakan `CS_API_DOCS=true`) · pratinjau HTML `8801` |
 | Lisensi | lihat [LICENSE](LICENSE) |
 
 ---
@@ -418,7 +418,9 @@ Setelah mengubah file ini, jalankan `./scripts/restart.sh`.
 | `CS_SANDBOX` | `auto` | `auto` · `bwrap` · `none` |
 | `CS_SANDBOX_NETWORK` | `false` | internet untuk program pengguna |
 | `CS_INSTALL_NETWORK` / `CS_INSTALL_TIMEOUT` | `true` / 900 | internet & batas waktu untuk instal dependensi |
-| `CS_TERMINAL_NETWORK` | `true` | internet di terminal |
+| `CS_TERMINAL_NETWORK` | `false` (file contoh: `true`) | internet di terminal |
+| `CS_API_DOCS` | `false` | buka `/docs`, `/redoc`, `/openapi.json` (tanpa login) |
+| `CS_WEB_PROXY_MAX_BODY_MB` | `25` | batas data yang diteruskan **Buka web** |
 | `CS_HTTP_ALLOW_PRIVATE` | `false` | HTTP client boleh ke IP lokal (192.168.x.x) |
 | `CS_BACKUP_RETENTION` | 7 | jumlah backup harian yang disimpan |
 | `CS_AI_BASE_URL` / `CS_AI_MODEL` | – | koneksi AI awal (opsional, bisa diatur dari APK) |

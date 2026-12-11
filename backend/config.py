@@ -167,6 +167,10 @@ class Settings:
     rate_limit_login_per_minute: int = 10
     rate_limit_api_per_minute: int = 600  # per token; tes menaikkannya karena polling cepat
     cors_origins: str = ""
+    # Dokumentasi interaktif /docs, /redoc, /openapi.json: bawaan MATI (memetakan seluruh API tanpa login).
+    api_docs: bool = False
+    # Batas body permintaan yang diteruskan proxy "Buka web" ke program pengguna (MB).
+    web_proxy_max_body_mb: int = 25
 
     @property
     def sandbox_enabled(self) -> bool:
@@ -244,12 +248,13 @@ def build_settings(env: dict[str, str] | None = None) -> Settings:
         "max_terminal_sessions", "http_timeout", "backup_retention", "rate_limit_login_per_minute",
         "rate_limit_api_per_minute",
         "agent_max_concurrent", "agent_max_steps", "agent_model_timeout", "agent_task_timeout",
-        "install_timeout", "session_memory_limit_mb", "lsp_max_sessions",
+        "install_timeout", "session_memory_limit_mb", "lsp_max_sessions", "web_proxy_max_body_mb",
     ):
         val = g(name)
         if val and val.strip().lower() != "auto":
             setattr(s, name, int(val))
-    for name in ("sandbox_network", "install_network", "terminal_network", "http_allow_private", "model_profiles_git"):
+    for name in ("sandbox_network", "install_network", "terminal_network", "http_allow_private", "model_profiles_git",
+                 "api_docs"):
         setattr(s, name, _bool(g(name), getattr(s, name)))
     for name in ("sandbox", "admin_username", "admin_password", "ai_base_url", "ai_model", "ai_api_key", "ai_kind", "cors_origins"):
         val = g(name)

@@ -53,6 +53,9 @@ def create_app(settings: Settings | None = None) -> FastAPI:
         version=VERSION,
         description="Multi-language development server untuk Raspberry Pi 5 dengan klien Android.",
         lifespan=lifespan,
+        docs_url="/docs" if settings.api_docs else None,
+        redoc_url="/redoc" if settings.api_docs else None,
+        openapi_url="/openapi.json" if settings.api_docs else None,
         responses={400: {"model": ErrorResponse}, 401: {"model": ErrorResponse}, 403: {"model": ErrorResponse},
                    404: {"model": ErrorResponse}, 409: {"model": ErrorResponse}, 422: {"model": ErrorResponse}},
     )
@@ -76,7 +79,8 @@ def create_app(settings: Settings | None = None) -> FastAPI:
 
     @app.get("/", include_in_schema=False)
     def root():
-        return {"name": "CODING_SERVER", "version": VERSION, "docs": "/docs", "api": API_PREFIX}
+        return {"name": "CODING_SERVER", "version": VERSION, "docs": "/docs" if settings.api_docs else None,
+                "api": API_PREFIX}
 
     return app
 

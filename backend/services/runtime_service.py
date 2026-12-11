@@ -15,6 +15,7 @@ CLI:  python -m backend.services.runtime_service list
 """
 from __future__ import annotations
 
+import hashlib
 import json
 import os
 import platform
@@ -163,19 +164,39 @@ def _get_json(url: str):
         return json.loads(r.read())
 
 
-def _download(url: str, dest: Path, log: Log) -> None:
+def _sha_from_list(text: str, filename: str) -> str | None:
+    """Cari SHA-256 untuk ``filename`` di daftar gaya ``sha256sum`` (``<hash>  <nama>``)."""
+    for line in text.splitlines():
+        parts = line.split()
+        if len(parts) >= 2 and re.fullmatch(r"[0-9a-fA-F]{64}", parts[0]) and parts[-1].lstrip("*") == filename:
+            return parts[0].lower()
+    return None
+
+
+def _download(url: str, dest: Path, log: Log, sha256: str | None = None) -> None:
+    """Unduh ``url``; bila ``sha256`` diberikan (dari daftar checksum resmi), isi file diverifikasi dan
+    unduhan yang tidak cocok ditolak sebelum diekstrak/dijalankan."""
     log(f"Mengunduh {url}")
+    h = hashlib.sha256()
     with urllib.request.urlopen(urllib.request.Request(url, headers=UA), timeout=120) as r, open(dest, "wb") as f:
         total = int(r.headers.get("Content-Length") or 0)
         done, step = 0, 10
         while chunk := r.read(1 << 16):
             f.write(chunk)
+            h.update(chunk)
             done += len(chunk)
             if total and done * 100 // total >= step:
                 log(f"  {done * 100 // total}% ({done >> 20}/{total >> 20} MB)")
                 step += 10
     if not total:
         log(f"  selesai ({dest.stat().st_size >> 20} MB)")
+    if sha256:
+        if h.hexdigest() != sha256.lower():
+            dest.unlink(missing_ok=True)
+            raise RuntimeError(f"Checksum SHA-256 tidak cocok untuk {url} — unduhan ditolak")
+        log("  checksum SHA-256 cocok ✓")
+    else:
+        log("  (penyedia tidak menerbitkan checksum; diunduh lewat HTTPS)")
 
 
 def _unpack(archive: Path, dest: Path) -> None:
@@ -236,12 +257,12 @@ def _link(name: str) -> None:
         dst.symlink_to(src)
 
 
-def _fetch_install(name: str, url: str, log: Log, suffix: str = ".tar.gz") -> None:
+def _fetch_install(name: str, url: str, log: Log, suffix: str = ".tar.gz", sha256: str | None = None) -> None:
     OPT.mkdir(parents=True, exist_ok=True)
     fd, tmp = tempfile.mkstemp(prefix=f"cs-{name}-", suffix=suffix, dir=str(OPT))
     os.close(fd)
     try:
-        _download(url, Path(tmp), log)
+        _download(url, Path(tmp), log, sha256)
         _extract_into(Path(tmp), USER_DIRS[name], log)
     finally:
         Path(tmp).unlink(missing_ok=True)
@@ -252,21 +273,34 @@ def _install_node(log: Log) -> None:
     rel = next(r for r in _get_json("https://nodejs.org/dist/index.json") if r.get("lts"))
     v = rel["version"]
     log(f"Node.js {v} (LTS {rel['lts']})")
-    _fetch_install("node", f"https://nodejs.org/dist/{v}/node-{v}-linux-{arch}.tar.gz", log)
+    fname = f"node-{v}-linux-{arch}.tar.gz"
+    sha = _sha_from_list(_get_text(f"https://nodejs.org/dist/{v}/SHASUMS256.txt"), fname)
+    _fetch_install("node", f"https://nodejs.org/dist/{v}/{fname}", log, sha256=sha)
 
 
 def _install_go(log: Log) -> None:
     arch = _arch("go")
-    v = next(r for r in _get_json("https://go.dev/dl/?mode=json") if r.get("stable"))["version"]
+    rel = next(r for r in _get_json("https://go.dev/dl/?mode=json") if r.get("stable"))
+    v = rel["version"]
     log(f"Go {v}")
-    _fetch_install("go", f"https://go.dev/dl/{v}.linux-{arch}.tar.gz", log)
+    fname = f"{v}.linux-{arch}.tar.gz"
+    sha = next((f.get("sha256") for f in rel.get("files") or [] if f.get("filename") == fname), None)
+    _fetch_install("go", f"https://go.dev/dl/{fname}", log, sha256=sha)
 
 
 def _install_jdk(log: Log) -> None:
     arch = _arch("jdk")
     log("Eclipse Temurin JDK 21")
-    _fetch_install("jdk", f"https://api.adoptium.net/v3/binary/latest/21/ga/linux/{arch}/jdk/hotspot/normal/eclipse",
-                   log)
+    url = f"https://api.adoptium.net/v3/binary/latest/21/ga/linux/{arch}/jdk/hotspot/normal/eclipse"
+    sha = None
+    try:  # metadata resmi Adoptium: tautan paket + checksum SHA-256
+        assets = _get_json(f"https://api.adoptium.net/v3/assets/latest/21/hotspot?architecture={arch}"
+                           "&image_type=jdk&os=linux&vendor=eclipse")
+        pkg = assets[0]["binary"]["package"]
+        url, sha = pkg["link"], pkg.get("checksum")
+    except Exception as e:  # noqa: BLE001 - jatuh ke tautan lama tanpa checksum
+        log(f"  metadata Adoptium tidak terbaca ({type(e).__name__}); unduh tanpa checksum")
+    _fetch_install("jdk", url, log, sha256=sha)
 
 
 def _install_php(log: Log) -> None:
@@ -305,12 +339,12 @@ def _swap_in(staging: Path, target: Path) -> None:
     shutil.rmtree(old, ignore_errors=True)
 
 
-def _source_tree(name: str, url: str, log: Log, suffix: str = ".tar.gz") -> Path:
+def _source_tree(name: str, url: str, log: Log, suffix: str = ".tar.gz", sha256: str | None = None) -> Path:
     """Unduh & ekstrak arsip sumber ke folder kerja sementara; kembalikan folder akarnya."""
     OPT.mkdir(parents=True, exist_ok=True)
     work = Path(tempfile.mkdtemp(prefix=f"cs-build-{name}-", dir=str(OPT)))
     arc = work / f"src{suffix}"
-    _download(url, arc, log)
+    _download(url, arc, log, sha256)
     (work / "src").mkdir()
     _unpack(arc, work / "src")
     arc.unlink()
@@ -368,7 +402,8 @@ def _install_rust(log: Log) -> None:
             if not t.get("available", True) or not (t.get("xz_url") or t.get("url")):
                 raise RuntimeError(f"{comp} tidak tersedia untuk {triple}")
             xz = bool(t.get("xz_url"))
-            src = _source_tree(f"rust-{comp}", t.get("xz_url") or t["url"], log, ".tar.xz" if xz else ".tar.gz")
+            src = _source_tree(f"rust-{comp}", t.get("xz_url") or t["url"], log, ".tar.xz" if xz else ".tar.gz",
+                               t.get("xz_hash") if xz else t.get("hash"))
             try:
                 _run(["sh", str(src / "install.sh"), f"--prefix={staging}", "--disable-ldconfig"], log)
             finally:
@@ -385,7 +420,8 @@ def _install_lua(log: Log) -> None:
         raise RuntimeError("Versi Lua 5.4 tidak ditemukan di lua.org/ftp")
     v = vers[-1]
     log(f"Lua {v} (kompilasi dari sumber)")
-    src = _source_tree("lua", f"https://www.lua.org/ftp/lua-{v}.tar.gz", log)
+    m = re.search(rf"lua-{re.escape(v)}\.tar\.gz.{{0,400}}?\b([0-9a-f]{{64}})\b", html, re.S)
+    src = _source_tree("lua", f"https://www.lua.org/ftp/lua-{v}.tar.gz", log, sha256=m.group(1) if m else None)
     target = USER_DIRS["lua"]
     staging = target.with_name(target.name + ".new")
     shutil.rmtree(staging, ignore_errors=True)
@@ -400,15 +436,16 @@ def _install_lua(log: Log) -> None:
 
 def _install_ruby(log: Log) -> None:
     idx = _get_text("https://cache.ruby-lang.org/pub/ruby/index.txt")
-    rows = re.findall(r"^ruby-(\d+\.\d+\.\d+)\t(\S+\.tar\.gz)\t", idx, re.M)
+    # index.txt: nama, url, sha1, sha256, sha512 (dipisah tab)
+    rows = re.findall(r"^ruby-(\d+\.\d+\.\d+)\t(\S+\.tar\.gz)\t\S+\t([0-9a-f]{64})", idx, re.M)
     if not rows:
         raise RuntimeError("Daftar rilis Ruby tidak terbaca")
-    v, url = max(rows, key=lambda r: _vkey(r[0]))
+    v, url, sha = max(rows, key=lambda r: _vkey(r[0]))
     log(f"Ruby {v} (kompilasi dari sumber; di Pi 5 sekitar 5–15 menit)")
     if not any(Path(d, "yaml.h").is_file() for d in ("/usr/include", "/usr/local/include")):
         log("PERINGATAN: libyaml-dev belum terpasang -> Ruby tanpa modul 'yaml' (psych). "
             "Pasang dulu: sudo apt install libyaml-dev, lalu instal ulang Ruby.")
-    src = _source_tree("ruby", url, log)
+    src = _source_tree("ruby", url, log, sha256=sha)
     target = USER_DIRS["ruby"]
     old = target.with_name(target.name + ".old")
     shutil.rmtree(old, ignore_errors=True)
@@ -436,7 +473,12 @@ def _install_dart(log: Log) -> None:
         log(f"Dart SDK {json.loads(_get_text(base + '/VERSION')).get('version')}")
     except Exception:  # noqa: BLE001 - versi hanya informasi
         log("Dart SDK (stabil terbaru)")
-    _fetch_install("dart", f"{base}/sdk/dartsdk-linux-{arch}-release.zip", log, suffix=".zip")
+    fname = f"dartsdk-linux-{arch}-release.zip"
+    try:
+        sha = _sha_from_list(_get_text(f"{base}/sdk/{fname}.sha256sum"), fname)
+    except Exception:  # noqa: BLE001
+        sha = None
+    _fetch_install("dart", f"{base}/sdk/{fname}", log, suffix=".zip", sha256=sha)
 
 
 def _install_zig(log: Log) -> None:
@@ -444,7 +486,8 @@ def _install_zig(log: Log) -> None:
     idx = _get_json("https://ziglang.org/download/index.json")
     v = max((k for k in idx if k != "master" and f"{arch}-linux" in idx[k]), key=_vkey)
     log(f"Zig {v}")
-    _fetch_install("zig", idx[v][f"{arch}-linux"]["tarball"], log, suffix=".tar.xz")
+    ent = idx[v][f"{arch}-linux"]
+    _fetch_install("zig", ent["tarball"], log, suffix=".tar.xz", sha256=ent.get("shasum"))
 
 
 _USER_INSTALLERS = {"node": _install_node, "go": _install_go, "jdk": _install_jdk, "php": _install_php,

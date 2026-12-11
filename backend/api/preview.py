@@ -41,7 +41,7 @@ def preview_token(project_id: str, path: str = "index.html", user: dict = Depend
                   svc: Services = Depends(services)):
     project_dir(svc, project_id, user)
     tok, _, exp = create_token(svc.settings.secret_key, user_id=user["id"], username=user["username"], kind="preview",
-                               ttl_seconds=3600, extra={"pid": project_id})
+                               ttl_seconds=3600, extra={"pid": project_id, **svc.auth.side_token_claims(user)})
     rel = svc.files.normalize(path)
     url = f"/preview/{tok}/{project_id}/{rel}"
     # port: klien membangun URL di host yang sama dengan port ini (origin terpisah); null = pakai origin API.
@@ -52,6 +52,7 @@ def _serve(svc: Services, token: str, project_id: str, path: str) -> FileRespons
     payload = decode_token(svc.settings.secret_key, token, kind="preview")
     if payload.get("pid") != project_id:
         raise Forbidden("Token pratinjau bukan untuk proyek ini")
+    svc.auth.check_side_token(payload)  # akun nonaktif / sandi diganti / logout → tautan ikut mati
     root = svc.projects.project_dir(project_id)
     p = svc.files.resolve(root, path or "index.html", must_exist=True)
     if p.is_dir():
@@ -92,7 +93,7 @@ def create_preview_app(svc: Services) -> FastAPI:
 
     @app.get("/__cs_web/{token}", include_in_schema=False)
     def web_enter(token: str):
-        decode_token(svc.settings.secret_key, token, kind="webapp")  # validasi sebelum dipasang
+        svc.auth.check_side_token(decode_token(svc.settings.secret_key, token, kind="webapp"))  # validasi dulu
         resp = RedirectResponse("/", status_code=303)
         resp.set_cookie(WEB_COOKIE, token, max_age=3600, path="/", httponly=True, samesite="lax")
         return resp
@@ -141,8 +142,9 @@ async def _proxy(svc: Services, request: Request):
         return _web_error(404, "Halaman ini hanya bisa dibuka lewat tombol <b>Buka web</b> di aplikasi.")
     try:
         payload = decode_token(svc.settings.secret_key, token, kind="webapp")
+        svc.auth.check_side_token(payload)
     except (Unauthorized, AppError):
-        return _web_error(401, "Tautan pratinjau sudah kedaluwarsa.")
+        return _web_error(401, "Tautan pratinjau sudah kedaluwarsa atau sesi sudah berakhir.")
     job = svc.execution.jobs.get(str(payload.get("job", "")))
     port = int(payload.get("port") or 0)
     if job is None or str(job.user_id) != str(payload.get("sub")) or job.status != "RUNNING" or job.bridge_dir is None:
@@ -170,8 +172,20 @@ async def _proxy(svc: Services, request: Request):
     url = f"http://127.0.0.1:{port}{request.url.path}"
     if request.url.query:
         url += "?" + request.url.query
-    # Body dibaca utuh agar Content-Length jelas (server dev seperti Werkzeug tidak selalu menerima chunked).
-    body = await request.body() if request.method not in ("GET", "HEAD") else b""
+    # Body dibaca utuh agar Content-Length jelas (server dev seperti Werkzeug tidak selalu menerima chunked),
+    # dengan batas ukuran agar unggahan besar tidak menghabiskan RAM server.
+    body = b""
+    if request.method not in ("GET", "HEAD"):
+        limit = svc.settings.web_proxy_max_body_mb * 1024 * 1024
+        declared = request.headers.get("content-length", "")
+        if declared.isdigit() and int(declared) > limit:
+            return _web_error(413, f"Data yang dikirim terlalu besar (maks. {svc.settings.web_proxy_max_body_mb} MB).")
+        buf = bytearray()
+        async for chunk in request.stream():
+            buf += chunk
+            if len(buf) > limit:
+                return _web_error(413, f"Data yang dikirim terlalu besar (maks. {svc.settings.web_proxy_max_body_mb} MB).")
+        body = bytes(buf)
     try:
         req = client.build_request(request.method, url, headers=headers, content=body or None)
         upstream = await client.send(req, stream=True)

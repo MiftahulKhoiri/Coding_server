@@ -402,6 +402,21 @@ class AuthService:
         if int(payload.get("tv", 0)) != int(row.get("token_version") or 0):
             raise Unauthorized("Sesi berakhir karena sandi sudah diganti. Silakan login lagi.", code="token_revoked")
 
+    def side_token_claims(self, user: dict) -> dict:
+        """Klaim untuk token turunan sesi (pratinjau HTML, Buka web): versi sandi & id sesi pembuatnya."""
+        row = self._get(user["id"])
+        return {"tv": int(row.get("token_version") or 0), "sid": user.get("jti") or ""}
+
+    def check_side_token(self, payload: dict) -> None:
+        """Token turunan ikut mati bila akun dinonaktifkan, sandi diganti, atau sesi pembuatnya logout."""
+        row = self.db.one("SELECT * FROM users WHERE id=?", (int(payload.get("sub") or 0),))
+        if not row or not row["is_active"]:
+            raise Unauthorized("User tidak aktif", code="inactive")
+        self._check_version(payload, row)
+        sid = payload.get("sid")
+        if sid and self.is_revoked(sid):
+            raise Unauthorized("Sesi pembuat tautan sudah keluar", code="token_revoked")
+
     def revoke(self, jti: str, exp: int) -> None:
         self.db.execute("INSERT OR IGNORE INTO revoked_tokens(jti, exp) VALUES(?,?)", (jti, exp))
         self.db.execute("DELETE FROM revoked_tokens WHERE exp < ?", (int(time.time()),))

@@ -137,7 +137,10 @@ def test_ai_proposals(client, auth, project):
 
 
 def test_openapi_contract(client):
-    spec = client.get("/openapi.json").json()
+    # /docs & /openapi.json mati secara bawaan (CS_API_DOCS=1 untuk menyalakan); skema tetap dibangun dari app.
+    assert client.get("/openapi.json").status_code == 404 and client.get("/docs").status_code == 404
+    assert client.get("/").json()["docs"] is None
+    spec = client.app.openapi()
     for path in ["/api/v1/auth/login", "/api/v1/projects", "/api/v1/files/tree", "/api/v1/execution/run",
                  "/api/v1/terminal/sessions", "/api/v1/database/query", "/api/v1/git/status", "/api/v1/system/health",
                  "/api/v1/http/request", "/api/v1/backup"]:

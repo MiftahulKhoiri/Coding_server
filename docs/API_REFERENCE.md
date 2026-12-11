@@ -1,7 +1,7 @@
 # Referensi API
 
 Basis: `http://<pi>:8800`. Semua endpoint REST berprefix **`/api/v1`**. Kontrak lengkap (request/response
-schema) tersedia sebagai **OpenAPI**: `GET /openapi.json`, UI: `/docs`. Android memakai kontrak yang sama
+schema) tersedia sebagai **OpenAPI**: `GET /openapi.json`, UI: `/docs` (mati secara bawaan; nyalakan dengan `CS_API_DOCS=true`). Android memakai kontrak yang sama
 (`android/.../data/api/CodingApi.kt`, diuji otomatis terhadap backend asli di CI).
 
 Autentikasi: header `Authorization: Bearer <access_token>`; WebSocket: query `?token=<access_token>`.
