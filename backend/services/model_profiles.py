@@ -278,25 +278,30 @@ class ModelProfiles:
         return [first, *messages[1:]]
 
     # ---------- keputusan kalibrasi ----------
-    def decide(self, model: str, variants: list[dict], run_id: str) -> dict:
-        """Pilih preset kualitas & cepat dari hasil varian; tentukan simpan otomatis atau perlu penyesuaian."""
-        done = [v for v in variants if v.get("summary")]
-        if not done:
-            return {"saved": False, "status": "perlu_penyesuaian", "saran": ["Tidak ada varian yang selesai diuji."]}
-        def ok_format(v):
-            s = v["summary"]
-            return s["format_ok"] == s["total"]
-        candidates = [v for v in done if ok_format(v)] or done
-        best = max(candidates, key=lambda v: (v["summary"]["score"], -v["summary"]["avg_seconds"]))
-        best_score = best["summary"]["score"]
-        fast_pool = [v for v in candidates if v["summary"]["score"] >= best_score - FAST_TOLERANCE]
-        fast = min(fast_pool, key=lambda v: (v["summary"]["avg_seconds"], -v["summary"]["score"]))
+    @staticmethod
+    def _format_ok(v: dict) -> bool:
+        s = v["summary"]
+        return s["format_ok"] == s["total"]
 
+    @classmethod
+    def _pick_variants(cls, done: list[dict]) -> tuple[dict, dict]:
+        """(terbaik, tercepat): tercepat = varian paling cepat yang skornya maks FAST_TOLERANCE di bawah terbaik.
+        Varian yang format JSON-nya selalu benar diutamakan."""
+        candidates = [v for v in done if cls._format_ok(v)] or done
+        best = max(candidates, key=lambda v: (v["summary"]["score"], -v["summary"]["avg_seconds"]))
+        floor = best["summary"]["score"] - FAST_TOLERANCE
+        fast = min((v for v in candidates if v["summary"]["score"] >= floor),
+                   key=lambda v: (v["summary"]["avg_seconds"], -v["summary"]["score"]))
+        return best, fast
+
+    @classmethod
+    def _advice(cls, done: list[dict], best: dict, fast: dict) -> list[str]:
         saran: list[str] = []
+        best_score = best["summary"]["score"]
         if best_score < GOOD_SCORE:
             saran.append(f"Skor terbaik {best_score} masih di bawah {GOOD_SCORE}: model ini belum cocok untuk agent "
                          "coding. Pakai untuk chat/penjelasan, atau coba prompt tambahan lalu kalibrasi ulang.")
-        if not any(ok_format(v) for v in done):
+        if not any(cls._format_ok(v) for v in done):
             saran.append("Semua varian pernah salah format JSON tool. Coba isi 'prompt tambahan', mis. "
                          "\"Balas hanya satu blok ```json dan tulis isi file di blok kode terpisah.\"")
         for v in done:
@@ -305,56 +310,70 @@ class ModelProfiles:
                              "token habis untuk berpikir — naikkan max_tokens untuk mode berpikir.")
         if fast["summary"]["avg_seconds"] > 300:
             saran.append(f"Rata-rata {int(fast['summary']['avg_seconds'])} dtk/kasus: terlalu lambat untuk Pelaksana di Pi.")
+        return saran
 
-        good = best_score >= GOOD_SCORE and ok_format(best)
-        # Kegunaan ditentukan dari skor kasus fungsi itu sendiri (bukan rata-rata semua kasus).
+    # label kegunaan -> (fungsi yang menentukan, skor minimal)
+    _PURPOSE_RULES = (("penjelasan_coding", "penjelasan", 60), ("perencana", "perencana", 80),
+                      ("peninjau", "peninjau", 75), ("spesialis_coding", "pelaksana", 80))
+    _FUNCTION_LABELS = {"penjelasan": ["penjelasan_coding"], "perencana": ["perencana"], "peninjau": ["peninjau"],
+                        "pelaksana": ["spesialis_coding", "pelaksana_coding"]}
+
+    @classmethod
+    def _purposes(cls, best: dict, fast: dict, stored: dict | None) -> tuple[list[str], list[str]]:
+        """(kegunaan, label lama yang dipertahankan). Kegunaan ditentukan dari skor kasus fungsi itu sendiri
+        (bukan rata-rata semua kasus); pada tes sebagian, label fungsi yang tidak diuji diambil dari profil lama."""
         fungsi = best["summary"].get("fungsi") or {}
+        kegunaan = ["chat_umum"] + [label for label, key, minimum in cls._PURPOSE_RULES
+                                    if fungsi.get(key, 0) >= minimum]
         fast_exec = (fast["summary"].get("fungsi") or {}).get("pelaksana", 0)
-        kegunaan = ["chat_umum"]
-        if fungsi.get("penjelasan", 0) >= 60:
-            kegunaan.append("penjelasan_coding")
-        if fungsi.get("perencana", 0) >= 80:
-            kegunaan.append("perencana")
-        if fungsi.get("peninjau", 0) >= 75:
-            kegunaan.append("peninjau")
-        if fungsi.get("pelaksana", 0) >= 80:
-            kegunaan.append("spesialis_coding")
         if fast_exec >= 60 and fast["summary"]["avg_seconds"] <= 300:
             kegunaan.append("pelaksana_coding")
-        # Tes sebagian: label fungsi yang tidak diuji dipertahankan dari profil yang sudah tersimpan.
-        partial = bool(best["summary"].get("partial"))
-        stored = self.stored(model)
         kept: list[str] = []
-        if partial and stored:
-            labels = {"penjelasan": ["penjelasan_coding"], "perencana": ["perencana"], "peninjau": ["peninjau"],
-                      "pelaksana": ["spesialis_coding", "pelaksana_coding"]}
-            untested = {x for key, names in labels.items() if key not in fungsi for x in names}
+        if best["summary"].get("partial") and stored:
+            untested = {x for key, names in cls._FUNCTION_LABELS.items() if key not in fungsi for x in names}
             kept = [x for x in stored.get("kegunaan") or [] if x in untested]
-            kegunaan += kept
-        from backend.services.model_bench import describe_functions  # impor di sini: hindari impor melingkar
-        tanggal = time.strftime("%d %b %Y", time.localtime())
-        prev = self.stored(model)
-        prof = prev or self.default(model)
-        old_preset = prev.get("preset") if prev else None
-        preset_kept = bool(partial and old_preset)
-        pilihan = {} if preset_kept else {"kualitas": best["key"], "cepat": fast["key"]}
+        return kegunaan + kept, kept
+
+    @staticmethod
+    def _settings_note(best: dict, fast: dict, preset_kept: bool, kept: list[str]) -> str:
+        b, f = best["summary"], fast["summary"]
         if preset_kept:
-            pengaturan = (f"tes sebagian, pengaturan aktif TIDAK diubah. Varian terbaik pada tes ini: {best['key']} "
-                          f"({best['label']}, skor {best_score}, {int(best['summary']['avg_seconds'])} dtk/kasus).")
+            note = (f"tes sebagian, pengaturan aktif TIDAK diubah. Varian terbaik pada tes ini: {best['key']} "
+                    f"({best['label']}, skor {b['score']}, {int(b['avg_seconds'])} dtk/kasus).")
         else:
-            pengaturan = (f"kualitas = varian {best['key']} ({best['label']}, skor {best_score}, "
-                          f"{int(best['summary']['avg_seconds'])} dtk/kasus); cepat = varian {fast['key']} ({fast['label']}, "
-                          f"skor {fast['summary']['score']}, {int(fast['summary']['avg_seconds'])} dtk/kasus).")
+            note = (f"kualitas = varian {best['key']} ({best['label']}, skor {b['score']}, "
+                    f"{int(b['avg_seconds'])} dtk/kasus); cepat = varian {fast['key']} ({fast['label']}, "
+                    f"skor {f['score']}, {int(f['avg_seconds'])} dtk/kasus).")
         if kept:
-            pengaturan += f" Label dari kalibrasi sebelumnya (tidak diuji sekarang): {', '.join(PURPOSES[k] for k in kept)}."
+            note += f" Label dari kalibrasi sebelumnya (tidak diuji sekarang): {', '.join(PURPOSES[k] for k in kept)}."
+        return note
+
+    def decide(self, model: str, variants: list[dict], run_id: str) -> dict:
+        """Pilih preset kualitas & cepat dari hasil varian; tentukan simpan otomatis atau perlu penyesuaian."""
+        from backend.services.model_bench import describe_functions  # impor di sini: hindari impor melingkar
+
+        done = [v for v in variants if v.get("summary")]
+        if not done:
+            return {"saved": False, "status": "perlu_penyesuaian", "saran": ["Tidak ada varian yang selesai diuji."]}
+        best, fast = self._pick_variants(done)
+        saran = self._advice(done, best, fast)
+        good = best["summary"]["score"] >= GOOD_SCORE and self._format_ok(best)
+        prev = self.stored(model)
+        kegunaan, kept = self._purposes(best, fast, prev)
+        partial = bool(best["summary"].get("partial"))
+        old_preset = prev.get("preset") if prev else None
+        preset_kept = bool(partial and old_preset)  # tes sebagian tidak menimpa pengaturan yang tersimpan
+        pilihan = {} if preset_kept else {"kualitas": best["key"], "cepat": fast["key"]}
+        fungsi = best["summary"].get("fungsi") or {}
+        prof = prev or self.default(model)
         prof.update({
             "status": "ok" if good else "perlu_penyesuaian",
             "kegunaan": list(dict.fromkeys(kegunaan)),
-            "catatan": (f"Kalibrasi {tanggal}: {pengaturan} "
+            "catatan": (f"Kalibrasi {time.strftime('%d %b %Y', time.localtime())}: "
+                        f"{self._settings_note(best, fast, preset_kept, kept)} "
                         f"Per fungsi: {describe_functions(fungsi) or 'belum ada fungsi yang diuji penuh'}."
                         + (f" Tes sebagian ({best['summary']['total']} kasus)." if partial else "")),
-            # tes sebagian tidak menimpa pengaturan model yang sudah tersimpan
-            "preset": old_preset if partial and old_preset else {"kualitas": best["params"], "cepat": fast["params"]},
+            "preset": old_preset if preset_kept else {"kualitas": best["params"], "cepat": fast["params"]},
             "kalibrasi": {
                 "tanggal": time.time(), "run_id": run_id, "pilihan": pilihan,
                 "varian": [{"key": v["key"], "label": v["label"], "params": v["params"],
