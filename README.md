@@ -8,7 +8,7 @@ menguji, dan memperbaiki kode dari HP. Kodenya tersimpan dan dijalankan di Pi, d
 
 | | |
 |---|---|
-| Versi server | **1.21.0** (FastAPI, Python 3) |
+| Versi server | **1.22.0** (FastAPI, Python 3) |
 | Aplikasi | Android 8.0+ (Kotlin + Jetpack Compose), dibangun otomatis oleh GitHub Actions |
 | Platform uji | Raspberry Pi 5 16 GB · Raspberry Pi 3 B+ 1 GB · Debian 13 (trixie) aarch64 |
 | Port bawaan | `8800` · API `/api/v1` · dokumentasi interaktif `/docs` (nyalakan `CS_API_DOCS=true`) · pratinjau HTML `8801` |
@@ -504,7 +504,7 @@ cd android && echo "sdk.dir=$HOME/android-sdk" > local.properties
 cd web_editor && npm ci && npm run build && npm test   # uji API editor di Chromium headless
 ```
 
-APK resmi (API 35, tanda tangan rilis) dibuat oleh GitHub Actions setiap push ke `main` lalu diterbitkan sebagai
+APK resmi (compileSdk 36, targetSdk 35, tanda tangan rilis) dibuat oleh GitHub Actions setiap push ke `main` lalu diterbitkan sebagai
 `android-latest`. Detail ada di [docs/ANDROID.md](docs/ANDROID.md) dan [docs/TESTING.md](docs/TESTING.md).
 
 ---

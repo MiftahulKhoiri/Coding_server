@@ -2,7 +2,6 @@ import java.util.Properties
 
 plugins {
     alias(libs.plugins.android.application)
-    alias(libs.plugins.kotlin.android)
     alias(libs.plugins.kotlin.compose)
     alias(libs.plugins.kotlin.serialization)
 }
@@ -23,13 +22,15 @@ val releaseSigning = Properties().apply {
     }
 }
 
-// Build lokal di Raspberry Pi (ARM64): aapt2 Debian belum bisa membaca android.jar API 35,
-// jadi pemeriksaan lokal memakai API 34 (-Pcodingserver.localArm64). APK resmi dibuat CI (API 35).
+// Build lokal di Raspberry Pi (ARM64): aapt2 Debian belum bisa membaca android.jar API 35+,
+// jadi pemeriksaan lokal memakai API 34 (-Pcodingserver.localArm64). APK resmi dibuat CI (API 36).
+// Kotlin dikompilasi oleh AGP 9 (built-in Kotlin): plugin org.jetbrains.kotlin.android tidak dipakai lagi;
+// jvmTarget mengikuti compileOptions (Java 17).
 val localArm64 = providers.gradleProperty("codingserver.localArm64").isPresent
 
 android {
     namespace = "id.codingserver.android"
-    compileSdk = if (localArm64) 34 else 35
+    compileSdk = if (localArm64) 34 else 36
 
     defaultConfig {
         applicationId = "id.codingserver.android"
@@ -77,9 +78,6 @@ android {
     compileOptions {
         sourceCompatibility = JavaVersion.VERSION_17
         targetCompatibility = JavaVersion.VERSION_17
-    }
-    kotlinOptions {
-        jvmTarget = "17"
     }
     buildFeatures {
         compose = true
@@ -148,16 +146,15 @@ val buildWebEditorAssets = tasks.register("buildWebEditorAssets") {
         // Empty or tiny files are not valid editor assets even if they exist.
         if (!editorHtml.isFile || editorHtml.length() < 10_000 ||
             !terminalHtml.isFile || terminalHtml.length() < 10_000) {
+            // Gradle 9 menghapus Project.exec: jalankan npm langsung dengan ProcessBuilder.
+            fun npm(vararg args: String) {
+                val code = ProcessBuilder("npm", *args).directory(webEditorDir).inheritIO().start().waitFor()
+                if (code != 0) throw GradleException("npm ${args.joinToString(" ")} gagal (exit $code)")
+            }
             if (!webEditorDir.resolve("node_modules/esbuild").exists()) {
-                exec {
-                    workingDir(webEditorDir)
-                    commandLine("npm", "ci", "--no-audit", "--no-fund")
-                }
+                npm("ci", "--no-audit", "--no-fund")
             }
-            exec {
-                workingDir(webEditorDir)
-                commandLine("npm", "run", "build")
-            }
+            npm("run", "build")
         }
         if (!editorHtml.isFile || editorHtml.length() < 10_000 ||
             !terminalHtml.isFile || terminalHtml.length() < 10_000) {

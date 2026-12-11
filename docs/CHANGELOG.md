@@ -1,5 +1,30 @@
 # Changelog
 
+## 1.22.0 — 2026-12-12
+Upgrade besar toolchain Android & terminal, dan perapian dua fungsi paling kompleks yang tersisa.
+
+### Android
+- **AGP 9.5.3 + Gradle 9.6.0** dengan **Kotlin bawaan AGP** (plugin `org.jetbrains.kotlin.android` dihapus,
+  `kotlinOptions` diganti default `compileOptions` Java 17); Kotlin 2.4.21. `Project.exec` (dihapus di Gradle 9)
+  diganti `ProcessBuilder` untuk membangun aset editor.
+- **compileSdk 36** (targetSdk tetap 35). Pustaka terbaru: core 1.19, activity 1.13, Compose BOM 2026.12
+  (Material3 1.5: `ExposedDropdownMenuAnchorType`), **lifecycle 2.11**, **navigation 2.10**, webkit 1.18,
+  datastore 1.3, splashscreen 1.2, kotlinx-serialization 1.11, coroutines 1.11.
+- **Aplikasi tidak lagi crash saat renderer WebView mati** (Android membunuhnya saat RAM HP penuh): editor &
+  terminal dibuat ulang otomatis (`onRenderProcessGone`); file aman karena simpan otomatis.
+- APK rilis lebih kecil: ±4,5 MB → ±3,4 MB.
+- Ditahan (versi mayor, tidak diminta): OkHttp 5, Retrofit 3.
+
+### Terminal & editor web
+- **xterm.js 6** + addon-fit 0.11, **esbuild 0.28**.
+- Uji terminal baru di Chromium headless (8 kasus: koneksi, resize, output & warna ANSI, tombol, tema, fit,
+  putus) — total 27 uji editor+terminal. `CS_TERM.text()` membaca isi buffer terminal.
+
+### Backend
+- `ModelProfiles.decide` dipecah (kompleksitas 47 → 17) dan `test_results.parse` dipisah per framework
+  (34 → di bawah 10 per fungsi), tanpa mengubah perilaku (dibuktikan output lama = baru untuk 5 framework);
+  tes pengurai baru.
+
 ## 1.21.0 — 2026-12-11
 Fitur sejak 1.20.0 plus perbaikan hasil audit 11 Des 2026 (laporan: dokumen proyek `AUDIT_2026-12-11.md`).
 

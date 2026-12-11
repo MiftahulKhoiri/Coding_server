@@ -1,5 +1,6 @@
 package id.codingserver.android.ui.editor
 
+import id.codingserver.android.ui.common.recoverFromRenderProcessGone
 import android.annotation.SuppressLint
 import android.content.Context
 import android.os.Handler
@@ -166,6 +167,9 @@ class EditorController(context: Context) {
         webViewClient = object : WebViewClient() {
             // Editor tidak boleh membuka halaman lain.
             override fun shouldOverrideUrlLoading(view: WebView?, request: android.webkit.WebResourceRequest?) = true
+
+            override fun onRenderProcessGone(view: WebView, detail: android.webkit.RenderProcessGoneDetail?) =
+                view.recoverFromRenderProcessGone("editor", detail)
 
             // Paksa teks editor terlihat walau CSS bundel gagal termuat (mencegah editor putih/kosong).
             override fun onPageFinished(view: WebView?, url: String?) {

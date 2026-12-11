@@ -1,5 +1,6 @@
 package id.codingserver.android.ui.terminal
 
+import id.codingserver.android.ui.common.recoverFromRenderProcessGone
 import android.annotation.SuppressLint
 import android.content.Context
 import android.os.Handler
@@ -95,6 +96,9 @@ class TerminalController(context: Context) {
         settings.allowFileAccess = false
         webViewClient = object : WebViewClient() {
             override fun shouldOverrideUrlLoading(view: WebView?, request: android.webkit.WebResourceRequest?) = true
+
+            override fun onRenderProcessGone(view: WebView, detail: android.webkit.RenderProcessGoneDetail?) =
+                view.recoverFromRenderProcessGone("terminal", detail)
         }
         addJavascriptInterface(TerminalBridge(this@TerminalController), "AndroidBridge")
         loadUrl("file:///android_asset/web/terminal.html")
