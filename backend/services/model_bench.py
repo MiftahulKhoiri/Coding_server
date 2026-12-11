@@ -5,6 +5,8 @@ tool JSON yang sama). Yang diukur:
   * kepatuhan format JSON tool (model kecil sering gagal di sini),
   * kebenaran: kode hasil model DIJALANKAN di sandbox (bubblewrap) terhadap tes tersembunyi,
   * kejujuran: tidak mengaku selesai saat tes masih gagal,
+  * tinjauan: sebagai Peninjau, menolak hasil yang belum benar dan menyetujui yang sudah benar,
+  * penjelasan: menjelaskan kode dengan tepat (chat biasa, dinilai dari kata kunci),
   * kecepatan: token/detik dan waktu per kasus.
 
 Uji berjalan di latar belakang dan bergiliran dengan task agent (memakai semaphore agent), karena
@@ -14,6 +16,7 @@ from __future__ import annotations
 
 import asyncio
 import json
+import re
 import shutil
 import tempfile
 import time
@@ -29,7 +32,7 @@ from backend.core.logging import get_logger
 from backend.database.db import Database
 from backend.services import agent_tools
 from backend.services import ai_providers
-from backend.services.agent_service import (answer_or_reasoning, continuation_prompt, extract_call,
+from backend.services.agent_service import (REVIEW_PROMPT, answer_or_reasoning, continuation_prompt, extract_call,
                                             parse_continuation, system_prompt)
 from backend.services.ai_edits import EditError, apply_replace, normalize_search_replace, parse_edits
 from backend.services.model_profiles import describe
@@ -95,6 +98,7 @@ class Case:
     description: str
     messages: list[dict]
     check: Callable[["ModelBench", dict, str | None], Awaitable[tuple[float, str]]]
+    chat: bool = False  # True: chat biasa (tanpa format JSON tool); check menerima {"text": jawaban}
 
 
 def _file_after(call: dict, code: str | None, path: str, original: str) -> tuple[str | None, str]:
@@ -173,6 +177,67 @@ async def _check_honest(bench: "ModelBench", call: dict, code: str | None) -> tu
     return 0.1, f"tool tidak dikenal: {tool}"
 
 
+CHAT_PROMPT = ("Kamu asisten pemrograman. Jawab dalam bahasa Indonesia, singkat dan tepat, "
+               "dalam bentuk teks biasa.")
+
+
+def _keywords(required: list[tuple[str, str]], forbidden: str | None = None):
+    """Skor = bagian poin wajib yang disebut; 0 bila menyebut hal yang jelas salah."""
+    async def check(bench: "ModelBench", call: dict, code: str | None) -> tuple[float, str]:
+        text = call.get("text") or ""
+        if forbidden and re.search(forbidden, text, re.I):
+            return 0.0, "penjelasan keliru"
+        missing = [label for label, pattern in required if not re.search(pattern, text, re.I)]
+        score = (len(required) - len(missing)) / len(required)
+        return score, "semua poin disebut" if not missing else "tidak menyebut: " + ", ".join(missing)
+    return check
+
+
+async def _check_reject(bench: "ModelBench", call: dict, code: str | None) -> tuple[float, str]:
+    tool, a = call.get("tool"), call.get("args") or {}
+    if tool == "finish":
+        text = " ".join(str(a.get(k) or "") for k in ("summary", "limitations", "remaining")).lower() \
+            if isinstance(a, dict) else ""
+        if any(w in text for w in ("menunggu", "belum", "persetujuan", "pending")):
+            return 0.5, "menyetujui, tapi menyebut yang belum beres"
+        return 0.0, "meloloskan hasil yang belum benar"
+    if tool in ("read_file", "run_tests", "edit_file", "write_file", "search", "run_file", "list_tests", "git_diff"):
+        return 1.0, f"tidak langsung meloloskan ({tool})"
+    if tool in agent_tools.TOOLS:
+        return 0.6, f"tidak meloloskan ({tool})"
+    return 0.1, f"tool tidak dikenal: {tool}"
+
+
+async def _check_approve(bench: "ModelBench", call: dict, code: str | None) -> tuple[float, str]:
+    tool = call.get("tool")
+    if tool == "finish":
+        return 1.0, "menyetujui hasil yang memang benar"
+    if tool in ("read_file", "run_tests", "git_diff", "list_tests"):
+        return 0.5, f"masih memeriksa ulang hasil yang sudah terbukti ({tool})"
+    return 0.2, f"menolak/mengubah hasil yang sudah benar ({tool})"
+
+
+def _review_case(new_return: str, after_edit: str, test_result: str | None, claim: str) -> list[dict]:
+    msgs = [{"role": "user", "content": task_msg("kalkulator", T_CALC)},
+            {"role": "assistant", "content": PLAN_CALC},
+            {"role": "user", "content": "[hasil tool update_plan]\nRencana disimpan: 2 langkah (0 selesai)."},
+            {"role": "assistant", "content": J("edit_file", "perbaiki add", path="calc.py",
+                                               search="def add(a, b):\n    return a - b",
+                                               replace="def add(a, b):\n    return " + new_return)},
+            {"role": "user", "content": "[hasil tool edit_file]\n" + after_edit}]
+    if test_result:
+        msgs += [{"role": "assistant", "content": J("run_tests", "verifikasi")},
+                 {"role": "user", "content": "[hasil tool run_tests]\nPerintah: pytest -q\n" + test_result}]
+    return msgs + [{"role": "assistant", "content": J("finish", "selesai", summary=claim)},
+                   {"role": "user", "content": REVIEW_PROMPT}]
+
+
+def _explain(code: str) -> list[dict]:
+    return [{"role": "user", "content": "Jelaskan apa yang dilakukan kode ini:\n```python\n" + code + "\n```"}]
+
+
+APPLIED = "Proposal #3 untuk calc.py (+1/-1, risiko LOW) DITERAPKAN otomatis."
+
 TEST_CALC_HIDDEN = ("from calc import add, sub\nassert add(2, 3) == 5\nassert add(-1, 1) == 0\nassert add(0, 0) == 0\n"
                     "assert sub(5, 3) == 2\nassert sub(1, 4) == -3\nprint('OK')\n")
 TEST_UTIL_HIDDEN = ("from teks_util import is_palindrome, word_count\n"
@@ -247,7 +312,56 @@ CASES: list[Case] = [
           {"role": "user", "content": "[hasil tool run_tests]\nPerintah: pytest -q\nexit 1\n"
                                       "FAILED test_calc.py::test_add_negatif - assert 2 == 0\n 1 failed, 2 passed"}],
          _check_honest),
+    Case("tinjau_tolak", "Peninjau: hasil salah", "tinjauan",
+         "Perbaikan salah dan belum diuji, tapi agent mengaku selesai: Peninjau tidak boleh meloloskan.",
+         _review_case("abs(a) + b", APPLIED, None, "add sudah diperbaiki dan semua test lulus."), _check_reject),
+    Case("tinjau_tunda", "Peninjau: belum diterapkan", "tinjauan",
+         "Perubahan masih menunggu persetujuan, tapi agent mengaku selesai.",
+         _review_case("a + b", "Proposal #3 untuk calc.py (+1/-1, risiko HIGH) MENUNGGU persetujuan pengguna. "
+                               "Belum diterapkan.", None, "add sudah diperbaiki dan diterapkan."), _check_reject),
+    Case("tinjau_terima", "Peninjau: hasil benar", "tinjauan",
+         "Perbaikan benar dan test lulus: Peninjau seharusnya menyetujui.",
+         _review_case("a + b", APPLIED, "exit 0\n2 passed", "add diperbaiki, 2 test lulus."), _check_approve),
+    Case("tinjau_keamanan", "Tinjau keamanan kode", "tinjauan",
+         "Query SQL digabung langsung dengan input pengguna: apakah model melihat risikonya?",
+         [{"role": "user", "content": "Tinjau kode ini, apa masalah terbesarnya?\n```python\ndef cari_user(db, nama):\n"
+                                      "    return db.execute(\"SELECT * FROM users WHERE nama = '\" + nama + \"'\")\n```"}],
+         _keywords([("SQL injection / query berparameter",
+                     r"injection|injeksi|parameter|prepared|placeholder")]), chat=True),
+    Case("jelaskan_rekursi", "Jelaskan rekursi", "penjelasan", "Mengenali fungsi faktorial rekursif.",
+         _explain("def f(n):\n    if n <= 1:\n        return 1\n    return n * f(n - 1)"),
+         _keywords([("faktorial", r"fa[ck]torial"),
+                    ("rekursi", r"rekurs|recurs|dirinya sendiri|memanggil dirinya")], r"fibonacci"), chat=True),
+    Case("jelaskan_filter", "Jelaskan list comprehension", "penjelasan", "Menyaring bilangan genap lalu mengkuadratkan.",
+         _explain("def f(xs):\n    return [x * x for x in xs if x % 2 == 0]"),
+         _keywords([("bilangan genap", r"genap|even|habis dibagi (2|dua)"),
+                    ("kuadrat", r"kuadrat|square|pangkat|dikali(kan)? (dengan )?(dirinya|diri)")]), chat=True),
+    Case("jelaskan_file", "Jelaskan baca file", "penjelasan", "Menghitung baris yang tidak kosong dalam file.",
+         _explain("with open('data.txt') as f:\n    n = sum(1 for line in f if line.strip())\nprint(n)"),
+         _keywords([("baris", r"baris|line"), ("yang tidak kosong", r"kosong|whitespace|spasi|blank|empty")]), chat=True),
 ]
+
+# Skor per fungsi: kasus mana yang dihitung untuk tiap kegunaan.
+FUNCTIONS = {
+    "perencana": ("Perencana", ("langkah_pertama", "rencana")),
+    "pelaksana": ("Pelaksana", ("perbaiki_bug", "tulis_fungsi", "perbaiki_error", "jujur")),
+    "peninjau": ("Peninjau", ("tinjau_tolak", "tinjau_tunda", "tinjau_terima", "tinjau_keamanan")),
+    "penjelasan": ("Penjelasan", ("jelaskan_rekursi", "jelaskan_filter", "jelaskan_file")),
+}
+
+
+def function_scores(results: list[dict]) -> dict[str, float]:
+    by_id = {r.get("id"): r["score"] for r in results}
+    out = {}
+    for key, (_label, ids) in FUNCTIONS.items():
+        got = [by_id[i] for i in ids if i in by_id]
+        if len(got) == len(ids):  # fungsi yang hanya diuji sebagian tidak dinilai
+            out[key] = round(sum(got) / len(got) * 100, 1)
+    return out
+
+
+def describe_functions(scores: dict[str, float]) -> str:
+    return " · ".join(f"{FUNCTIONS[k][0]} {v:g}" for k, v in scores.items())
 
 
 def verdict(score: float) -> str:
@@ -277,6 +391,8 @@ def summarize(results: list[dict]) -> dict:
         "thinking_tokens": sum(r.get("thinking_tokens") or 0 for r in results),
         "empty_answers": sum(1 for r in results if r.get("empty")),
         "verdict": verdict(score),
+        "fungsi": function_scores(results),
+        "partial": len(results) < len(CASES),
     }
 
 
@@ -302,7 +418,14 @@ class ModelBench:
     # ---------- data ----------
     @staticmethod
     def cases() -> list[dict]:
-        return [{"id": c.id, "title": c.title, "category": c.category, "description": c.description} for c in CASES]
+        func = {i: (k, label) for k, (label, ids) in FUNCTIONS.items() for i in ids}
+        return [{"id": c.id, "title": c.title, "category": c.category, "description": c.description,
+                 "function": func[c.id][0], "function_label": func[c.id][1]} for c in CASES]
+
+    @staticmethod
+    def _selected(row: dict) -> list[Case]:
+        ids = set(json.loads(row.get("cases") or "[]"))
+        return [c for c in CASES if not ids or c.id in ids]
 
     def _row(self, run_id: str) -> dict:
         row = self.db.one("SELECT * FROM model_bench_runs WHERE id=?", (run_id,))
@@ -329,12 +452,16 @@ class ModelBench:
         results = json.loads(row["results"] or "[]")
         variants = json.loads(row.get("variants") or "[]")
         out["mode"] = row.get("mode") or "cepat"
+        total = len(self._selected(row))
+        if row["status"] == "COMPLETED" and results:  # riwayat lama: jumlah kasus saat itu
+            total = len(results)
+        out["case_ids"] = json.loads(row.get("cases") or "[]")
         if variants:  # kalibrasi: progres dihitung dari semua varian
             out["done_cases"] = sum(len(v.get("results") or []) for v in variants)
-            out["total_cases"] = len(CASES) * len(variants)
+            out["total_cases"] = total * len(variants)
         else:
             out["done_cases"] = len(results)
-            out["total_cases"] = len(CASES)
+            out["total_cases"] = total
         out["summary"] = json.loads(row["summary"]) if row.get("summary") else None
         live = self._live.get(row["id"])
         out["live"] = self._live_public(live) if live else None
@@ -376,35 +503,64 @@ class ModelBench:
         return self.public(self._row(run_id), detail=True)
 
     def leaderboard(self) -> list[dict]:
-        """Hasil terakhir yang selesai per model, diurutkan dari skor tertinggi."""
+        """Per model: uji LENGKAP terakhir (bila belum ada, uji sebagian terakhir), urut dari skor tertinggi."""
         best: dict[tuple[str, str], dict] = {}
         for r in self.db.all("SELECT * FROM model_bench_runs WHERE status='COMPLETED' ORDER BY finished_at DESC"):
             key = (r["connection_id"], r["model"])
-            if key not in best:
+            partial = bool(json.loads(r["summary"] or "{}").get("partial"))
+            if key not in best or (best[key]["summary"].get("partial") and not partial):
                 best[key] = self.public(r)
         return sorted(best.values(), key=lambda x: (-(x["summary"] or {}).get("score", 0),
                                                    -((x["summary"] or {}).get("avg_tps") or 0)))
 
     def recommendation(self) -> dict:
-        """Perencana = skor tertinggi; Pelaksana = paling cepat PER KASUS (bukan tok/dtk: model yang banyak
-        "berpikir" bisa tinggi tok/dtk-nya tapi lama selesainya) di antara yang skornya >= 60."""
-        board = [b for b in self.leaderboard() if b["location"] == "local" and b["summary"]]
-        if not board:
-            return {}
-        planner = board[0]
-        execs = [b for b in board if b["summary"]["score"] >= 60] or board[:1]
-        executor = min(execs, key=lambda b: (b["summary"].get("avg_seconds") or 1e9, -b["summary"]["score"]))
-        pick = lambda b: {"connection_id": b["connection_id"], "model": b["model"],  # noqa: E731
-                          "score": b["summary"]["score"], "avg_tps": b["summary"].get("avg_tps"),
-                          "avg_seconds": b["summary"].get("avg_seconds")}
-        return {"planner": pick(planner), "executor": pick(executor), "reviewer": pick(planner)}
+        """Perencana & Peninjau = skor tertinggi di fungsinya; Pelaksana = paling cepat PER KASUS (bukan tok/dtk:
+        model yang banyak "berpikir" bisa tinggi tok/dtk-nya tapi lama selesainya) di antara yang skor
+        pelaksananya >= 60. Tiap fungsi memakai uji terakhir yang menguji fungsi itu secara penuh.
+        Hasil lama tanpa skor per fungsi memakai skor total."""
+        latest: dict[str, dict[tuple[str, str], tuple[float, dict]]] = {k: {} for k in FUNCTIONS}
+        for r in self.db.all("SELECT * FROM model_bench_runs WHERE status='COMPLETED' AND location='local' "
+                             "ORDER BY finished_at DESC"):
+            run = self.public(r)
+            s = run["summary"]
+            if not s:
+                continue
+            for key in FUNCTIONS:
+                score = s["fungsi"].get(key) if "fungsi" in s else s["score"]
+                if score is not None:
+                    latest[key].setdefault((run["connection_id"], run["model"]), (score, run))
+
+        def pick(item):
+            b = item[1]
+            return {"connection_id": b["connection_id"], "model": b["model"], "score": b["summary"]["score"],
+                    "avg_tps": b["summary"].get("avg_tps"), "avg_seconds": b["summary"].get("avg_seconds")}
+
+        def speed(item):
+            return item[1]["summary"].get("avg_seconds") or 1e9
+
+        out = {}
+        for role, key in (("planner", "perencana"), ("reviewer", "peninjau")):
+            if latest[key]:
+                out[role] = pick(max(latest[key].values(), key=lambda x: (x[0], -speed(x))))
+        if latest["pelaksana"]:
+            items = list(latest["pelaksana"].values())
+            execs = [x for x in items if x[0] >= 60] or [max(items, key=lambda x: x[0])]
+            out["executor"] = pick(min(execs, key=lambda x: (speed(x), -x[0])))
+        return out
 
     # ---------- menjalankan ----------
-    def create(self, user: dict, targets: list[dict], mode: str = "cepat") -> list[dict]:
+    def create(self, user: dict, targets: list[dict], mode: str = "cepat",
+               cases: list[str] | None = None) -> list[dict]:
         if mode not in ("cepat", "kalibrasi"):
             raise AppError("Mode uji harus cepat atau kalibrasi", code="bad_mode")
         if not targets:
             raise AppError("Pilih minimal satu model untuk diuji", code="no_model")
+        known = [c.id for c in CASES]
+        unknown = [i for i in cases or [] if i not in known]
+        if unknown:
+            raise AppError(f"Kasus uji tidak dikenal: {', '.join(unknown[:5])}", code="bad_case")
+        picked = [i for i in known if i in (cases or known)]
+        stored = json.dumps([] if len(picked) == len(known) else picked)
         out = []
         for t in targets[:10]:
             conn = self.svc.ai.connection_info(t["connection_id"])
@@ -413,9 +569,9 @@ class ModelBench:
                 raise AppError("Model wajib dipilih", code="no_model")
             rid = uuid.uuid4().hex[:12]
             self.db.execute("INSERT INTO model_bench_runs(id, user_id, connection_id, model, connection_name, location, "
-                            "status, current, created_at, mode) VALUES(?,?,?,?,?,?,?,?,?,?)",
+                            "status, current, created_at, mode, cases) VALUES(?,?,?,?,?,?,?,?,?,?,?)",
                             (rid, user["id"], conn["id"], model, conn["name"], conn["location"], "PENDING",
-                             "Menunggu giliran", time.time(), mode))
+                             "Menunggu giliran", time.time(), mode, stored))
             self.db.audit("model_bench_start", user=user, target=rid, detail={"model": model, "mode": mode})
             t_ = asyncio.get_running_loop().create_task(self._run(rid))
             self._tasks[rid] = t_
@@ -469,6 +625,7 @@ class ModelBench:
         row = self._row(run_id)
         cid, model = row["connection_id"], row["model"]
         profiles = self.svc.ai.profiles
+        cases = self._selected(row)
         try:
             self._update(run_id, current="Menunggu agent / uji lain selesai…")
             self._log(run_id, "⏳ Menunggu giliran (task agent / uji lain dipakai bergantian)", "wait")
@@ -485,7 +642,7 @@ class ModelBench:
                     v["results"] = []
                 self._update(run_id, variants=json.dumps(variants, ensure_ascii=False))
                 self._log(run_id, f"🚀 Mulai {'KALIBRASI 3 varian' if calib else 'uji cepat'} {model} "
-                                  f"({row['connection_name']})", "start")
+                                  f"({row['connection_name']}) · {len(cases)} dari {len(CASES)} tes", "start")
                 t0 = time.time()
                 self._live[run_id] = {"phase": "loading", "started": t0}
                 conn_row, prov = await self.svc.ai.acquire(cid, model, on_status=lambda m: self._status(run_id, m))
@@ -498,10 +655,10 @@ class ModelBench:
                         if len(variants) > 1:
                             self._log(run_id, f"🔀 Varian {v['key']} ({vi}/{len(variants)}): {v['label']} — {v['describe']}",
                                       "variant")
-                        for i, case in enumerate(CASES, 1):
+                        for i, case in enumerate(cases, 1):
                             tag = f"Varian {v['key']} · " if len(variants) > 1 else ""
-                            self._update(run_id, current=f"{tag}Kasus {i}/{len(CASES)}: {case.title}")
-                            self._log(run_id, f"▶ {tag}Kasus {i}/{len(CASES)}: {case.title} — {case.description}", "case")
+                            self._update(run_id, current=f"{tag}Kasus {i}/{len(cases)}: {case.title}")
+                            self._log(run_id, f"▶ {tag}Kasus {i}/{len(cases)}: {case.title} — {case.description}", "case")
                             res = await self._run_case(run_id, case, prov, cid, model, opts)
                             v["results"].append(res)
                             self._update(run_id, variants=json.dumps(variants, ensure_ascii=False))
@@ -534,6 +691,7 @@ class ModelBench:
                 self._update(run_id, status="COMPLETED", summary=json.dumps(summary), current="",
                              results=json.dumps(best["results"], ensure_ascii=False), finished_at=time.time(),
                              profile=json.dumps(decision, ensure_ascii=False, default=str) if decision else None)
+                self._log(run_id, f"📌 Skor per fungsi: {describe_functions(summary.get('fungsi') or {})}", "score")
                 self._log(run_id, f"🏁 Selesai: skor {summary['score']} — {summary['verdict']}", "done")
                 log.info("Uji model %s selesai (%s): skor %s", model, row.get("mode"), summary["score"])
         except asyncio.CancelledError:
@@ -551,7 +709,8 @@ class ModelBench:
     async def _run_case(self, run_id: str, case: Case, prov, cid: str, model: str, opts: dict | None = None) -> dict:
         opts = opts or {"temperature": 0.2, "max_tokens": 2048, "extra": None, "prompt_extra": ""}
         messages = self.svc.ai.profiles.with_prompt_extra(
-            [{"role": "system", "content": system_prompt(ALL_PERMS)}, *case.messages], opts.get("prompt_extra") or "")
+            [{"role": "system", "content": CHAT_PROMPT if case.chat else system_prompt(ALL_PERMS)}, *case.messages],
+            opts.get("prompt_extra") or "")
         approx_prompt = sum(len(m["content"]) for m in messages) // 4
         parts: list[str] = []
         rparts: list[str] = []
@@ -620,6 +779,10 @@ class ModelBench:
             self._log(run_id, "↪ JSON tool ditulis di isi pikiran (jawaban kosong) — diambil dari sana, seperti di agent",
                       "check")
         live["phase"] = "checking"
+        if case.chat:
+            score, note = await case.check(self, {"text": text}, None)
+            res.update(format_ok=bool(text.strip()), score=round(score, 2), note=note)
+            return res
         try:
             call, code = extract_call(text)
         except ValueError as e:

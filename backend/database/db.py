@@ -42,6 +42,7 @@ MIGRATIONS: dict[str, list[tuple[str, str]]] = {
         ("log", "TEXT NOT NULL DEFAULT '[]'"),  # log proses Uji Model (tahap, token, hasil sandbox)
         ("mode", "TEXT NOT NULL DEFAULT 'cepat'"),  # cepat (profil saat ini) | kalibrasi (3 varian)
         ("variants", "TEXT NOT NULL DEFAULT '[]'"),  # hasil per varian pengaturan
+        ("cases", "TEXT NOT NULL DEFAULT '[]'"),  # id kasus uji yang dipilih ([] = semua)
         ("profile", "TEXT"),  # keputusan kalibrasi: disimpan otomatis / draf perlu penyesuaian
     ],
 }

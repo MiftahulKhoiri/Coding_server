@@ -142,7 +142,9 @@ fun ModelProfilesScreen(vm: AppViewModel, onOpenBench: () -> Unit) {
         }
     }
 
-    fun calibrate(p: ModelProfile) {
+    var calibrating by remember { mutableStateOf<ModelProfile?>(null) }
+
+    fun calibrate(p: ModelProfile, cases: List<String>?) {
         scope.launch {
             // Cari koneksi lokal yang menyediakan model ini.
             var cid: String? = null
@@ -153,7 +155,7 @@ fun ModelProfilesScreen(vm: AppViewModel, onOpenBench: () -> Unit) {
                 }
             }
             val id = cid ?: run { vm.toast("Model ${p.model} tidak ditemukan di koneksi mana pun"); return@launch }
-            apiCall { c.api.benchStart(BenchStart(listOf(AgentModelTarget(id, p.model)), mode = "kalibrasi")) }
+            apiCall { c.api.benchStart(BenchStart(listOf(AgentModelTarget(id, p.model)), "kalibrasi", cases)) }
                 .onSuccess { vm.toast("Kalibrasi ${p.model} dimulai di latar belakang"); onOpenBench() }
                 .onFailure { vm.toast(it.message ?: "Gagal memulai kalibrasi") }
         }
@@ -167,6 +169,27 @@ fun ModelProfilesScreen(vm: AppViewModel, onOpenBench: () -> Unit) {
             putExtra(Intent.EXTRA_TEXT, json)
         }
         ctx.startActivity(Intent.createChooser(send, "Ekspor profil ${p.model}"))
+    }
+
+    calibrating?.let { p ->
+        var cases by remember(p.model) { mutableStateOf<List<id.codingserver.android.data.api.BenchCase>>(emptyList()) }
+        var skipped by remember(p.model) { mutableStateOf(emptySet<String>()) }
+        LaunchedEffect(p.model) { apiCall { c.api.benchOverview() }.onSuccess { cases = it.cases } }
+        androidx.compose.material3.AlertDialog(
+            onDismissRequest = { calibrating = null },
+            title = { Text("Kalibrasi ${p.model}") },
+            text = {
+                androidx.compose.foundation.layout.Column(
+                    Modifier.verticalScroll(androidx.compose.foundation.rememberScrollState())) {
+                    BenchCasePicker(cases, skipped) { skipped = it }
+                }
+            },
+            confirmButton = {
+                TextButton(enabled = pickedCases(cases, skipped)?.isEmpty() != true,
+                           onClick = { calibrating = null; calibrate(p, pickedCases(cases, skipped)) }) { Text("Mulai") }
+            },
+            dismissButton = { TextButton(onClick = { calibrating = null }) { Text("Batal") } },
+        )
     }
 
     LazyColumn(Modifier.fillMaxSize().padding(horizontal = 10.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -192,7 +215,7 @@ fun ModelProfilesScreen(vm: AppViewModel, onOpenBench: () -> Unit) {
         else items(d.profiles, key = { it.model }) { p ->
             ProfileCard(p, d.purposes, expanded = p.model in open, isAdmin = isAdmin,
                 onToggle = { open = if (p.model in open) open - p.model else open + p.model },
-                onEdit = { editing = p }, onCalibrate = { calibrate(p) }, onShare = { share(p) },
+                onEdit = { editing = p }, onCalibrate = { calibrating = p }, onShare = { share(p) },
                 onSync = {
                     scope.launch {
                         apiCall { c.api.modelProfileSync(p.model) }.onSuccess { vm.toast(syncLabel(it.sync?.status).first); reload++ }

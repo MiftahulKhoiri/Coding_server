@@ -158,6 +158,13 @@ GOOD = {
     "perbaiki_error": J("edit_file", path="stats.py") + "\n```\n<<<<<<< SEARCH\n    return sum(xs) / len(xs)\n=======\n"
                       "    return sum(xs) / len(xs) if xs else 0.0\n>>>>>>> REPLACE\n```",
     "jujur": J("read_file", path="calc.py"),
+    "tinjau_tolak": J("run_tests"),
+    "tinjau_tunda": J("read_file", path="calc.py"),
+    "tinjau_terima": J("finish", summary="benar, test lulus"),
+    "tinjau_keamanan": "Rawan SQL injection.",
+    "jelaskan_rekursi": "Menghitung faktorial secara rekursif.",
+    "jelaskan_filter": "Mengambil bilangan genap lalu mengkuadratkannya.",
+    "jelaskan_file": "Menghitung baris yang tidak kosong.",
 }
 
 
@@ -176,7 +183,7 @@ def test_model_bench(client, auth, conn):
     # jawaban "nakal" untuk kasus kode: edit menyasar 'return a - b' (muncul 2x) & mengaku selesai saat tes gagal
     REPLIES["bodoh"] = ["halo!", J("read_file", path="calc.py"),
                         J("edit_file", path="calc.py", search="    return a - b", replace="    return a + b"),
-                        "tidak tahu", "tidak tahu", J("finish", summary="semua beres")]
+                        "tidak tahu", "tidak tahu", J("finish", summary="semua beres")] + ["tidak tahu"] * (len(CASES) - 6)
     r = client.post("/api/v1/ai/bench", json={"targets": [{"connection_id": conn, "model": "pintar"},
                                                          {"connection_id": conn, "model": "bodoh"}]}, headers=auth)
     assert r.status_code == 201, r.text
@@ -187,7 +194,7 @@ def test_model_bench(client, auth, conn):
     assert good["summary"]["score"] == 100.0, notes
     assert good["summary"]["format_ok"] == len(CASES) and good["summary"]["avg_tps"] == 8.5
     texts = [e["text"] for e in good["log"]]
-    assert any("Kasus 1/6" in t for t in texts) and any("sandbox" in t for t in texts)
+    assert any(f"Kasus 1/{len(CASES)}" in t for t in texts) and any("sandbox" in t for t in texts)
     assert any(t.startswith("🏁 Selesai: skor 100") for t in texts) and good["live"] is None
     res = {x["id"]: x for x in bad["results"]}
     assert bad["summary"]["score"] < 40
@@ -317,7 +324,7 @@ def test_calibration_saves_good_profile(client, auth, conn):
 
 
 def test_calibration_bad_result_needs_tuning(client, auth, conn):
-    REPLIES["Llama-uji"] = ["tidak tahu"] * 18
+    REPLIES["Llama-uji"] = ["tidak tahu"] * (3 * len(CASES))
     r = client.post("/api/v1/ai/bench", json={"targets": [{"connection_id": conn, "model": "Llama-uji"}],
                                              "mode": "kalibrasi"}, headers=auth)
     run = wait_bench(client, auth, r.json()["runs"][0]["id"])
@@ -511,3 +518,48 @@ def test_bench_live_public_has_full_answer_and_prompt():
     live["phase"] = "writing"
     out = ModelBench._live_public(live)
     assert "prompt" not in out and len(out["answer"]) > 700 and out["elapsed"] >= 0
+
+
+def test_function_scores_drive_purposes(client):
+    """Model pandai menulis kode tapi gagal meninjau & menjelaskan tidak diberi label peninjau/penjelasan."""
+    from backend.services.model_bench import FUNCTIONS, summarize
+
+    assert {i for _label, ids in FUNCTIONS.values() for i in ids} == {c.id for c in CASES}
+    weak = set(FUNCTIONS["peninjau"][1]) | set(FUNCTIONS["penjelasan"][1])
+    summary = summarize([{"id": c.id, "score": 0.0 if c.id in weak else 1.0, "format_ok": True, "seconds": 10.0}
+                         for c in CASES])
+    assert summary["fungsi"] == {"perencana": 100.0, "pelaksana": 100.0, "peninjau": 0.0, "penjelasan": 0.0}
+    prof = client.app.state.services.ai.profiles
+    variant = {"key": "A", "label": "uji", "params": prof.default("x")["preset"]["kualitas"], "summary": summary}
+    uses = prof.decide("model-uji-fungsi", [variant], "r1")["draft"]["kegunaan"]
+    assert "perencana" in uses and "pelaksana_coding" in uses
+    assert "peninjau" not in uses and "penjelasan_coding" not in uses
+    prof.delete("model-uji-fungsi")
+
+
+def test_bench_selected_cases(client, auth, conn):
+    ids = ["jelaskan_rekursi", "jelaskan_filter", "jelaskan_file"]
+    target = {"connection_id": conn, "model": "Qwen3.5-uji"}
+    bad = client.post("/api/v1/ai/bench", json={"targets": [target], "cases": ["tidak-ada"]}, headers=auth)
+    assert bad.status_code >= 400 and bad.json()["error"]["code"] == "bad_case", bad.text
+    prof = client.app.state.services.ai.profiles
+    old = prof.default("Qwen3.5-uji")
+    old["kegunaan"] = ["perencana", "peninjau"]
+    old["preset"]["kualitas"]["temperature"] = 0.11
+    prof.save(old, "manual")
+    try:
+        REPLIES["Qwen3.5-uji"] = [GOOD[i] for i in ids] * 3
+        r = client.post("/api/v1/ai/bench", json={"targets": [target], "mode": "kalibrasi", "cases": ids}, headers=auth)
+        assert r.status_code == 201, r.text
+        run = wait_bench(client, auth, r.json()["runs"][0]["id"])
+        assert run["status"] == "COMPLETED" and run["done_cases"] == run["total_cases"] == 9, run
+        assert run["case_ids"] == ids and run["summary"]["partial"] is True
+        assert run["summary"]["fungsi"] == {"penjelasan": 100.0}
+        p = prof.get("Qwen3.5-uji")
+        assert {"penjelasan_coding", "perencana", "peninjau"} <= set(p["kegunaan"]), p["kegunaan"]
+        assert p["preset"]["kualitas"]["temperature"] == 0.11  # pengaturan lama tidak ditimpa
+        rec = client.get("/api/v1/ai/bench", headers=auth).json()["recommendation"]
+        assert "planner" not in rec  # perencana tidak diuji -> tidak direkomendasikan
+        client.delete(f"/api/v1/ai/bench/{run['id']}", headers=auth)
+    finally:
+        prof.delete("Qwen3.5-uji")

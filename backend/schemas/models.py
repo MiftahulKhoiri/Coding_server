@@ -472,6 +472,7 @@ class ContextRemoteIn(BaseModel):
 class ModelBenchIn(BaseModel):
     targets: list[AgentModelTarget] = Field(min_length=1, max_length=10)
     mode: Literal["cepat", "kalibrasi"] = "cepat"
+    cases: list[str] | None = Field(default=None, max_length=100)  # id kasus uji; kosong = semua
 
 
 class ModelPresetIn(BaseModel):

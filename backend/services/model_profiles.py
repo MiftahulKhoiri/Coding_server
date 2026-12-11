@@ -304,28 +304,49 @@ class ModelProfiles:
             saran.append(f"Rata-rata {int(fast['summary']['avg_seconds'])} dtk/kasus: terlalu lambat untuk Pelaksana di Pi.")
 
         good = best_score >= GOOD_SCORE and ok_format(best)
+        # Kegunaan ditentukan dari skor kasus fungsi itu sendiri (bukan rata-rata semua kasus).
+        fungsi = best["summary"].get("fungsi") or {}
+        fast_exec = (fast["summary"].get("fungsi") or {}).get("pelaksana", 0)
         kegunaan = ["chat_umum"]
-        if best_score >= 60:
+        if fungsi.get("penjelasan", 0) >= 60:
             kegunaan.append("penjelasan_coding")
-        if best_score >= 80:
-            kegunaan += ["perencana", "peninjau", "spesialis_coding"]
-        if fast["summary"]["score"] >= 60 and fast["summary"]["avg_seconds"] <= 300:
+        if fungsi.get("perencana", 0) >= 80:
+            kegunaan.append("perencana")
+        if fungsi.get("peninjau", 0) >= 75:
+            kegunaan.append("peninjau")
+        if fungsi.get("pelaksana", 0) >= 80:
+            kegunaan.append("spesialis_coding")
+        if fast_exec >= 60 and fast["summary"]["avg_seconds"] <= 300:
             kegunaan.append("pelaksana_coding")
+        # Tes sebagian: label fungsi yang tidak diuji dipertahankan dari profil yang sudah tersimpan.
+        partial = bool(best["summary"].get("partial"))
+        stored = self.stored(model)
+        if partial and stored:
+            labels = {"penjelasan": ["penjelasan_coding"], "perencana": ["perencana"], "peninjau": ["peninjau"],
+                      "pelaksana": ["spesialis_coding", "pelaksana_coding"]}
+            untested = {x for key, names in labels.items() if key not in fungsi for x in names}
+            kegunaan += [x for x in stored.get("kegunaan") or [] if x in untested]
+        from backend.services.model_bench import describe_functions  # impor di sini: hindari impor melingkar
         tanggal = time.strftime("%d %b %Y", time.localtime())
         prev = self.stored(model)
         prof = prev or self.default(model)
+        old_preset = prev.get("preset") if prev else None
         prof.update({
             "status": "ok" if good else "perlu_penyesuaian",
             "kegunaan": list(dict.fromkeys(kegunaan)),
             "catatan": (f"Kalibrasi {tanggal}: kualitas = varian {best['key']} ({best['label']}, skor {best_score}, "
                         f"{int(best['summary']['avg_seconds'])} dtk/kasus); cepat = varian {fast['key']} ({fast['label']}, "
-                        f"skor {fast['summary']['score']}, {int(fast['summary']['avg_seconds'])} dtk/kasus)."),
-            "preset": {"kualitas": best["params"], "cepat": fast["params"]},
+                        f"skor {fast['summary']['score']}, {int(fast['summary']['avg_seconds'])} dtk/kasus). "
+                        f"Per fungsi: {describe_functions(fungsi) or 'belum ada fungsi yang diuji penuh'}."
+                        + (f" Tes sebagian ({best['summary']['total']} kasus)." if partial else "")),
+            # tes sebagian tidak menimpa pengaturan model yang sudah tersimpan
+            "preset": old_preset if partial and old_preset else {"kualitas": best["params"], "cepat": fast["params"]},
             "kalibrasi": {
                 "tanggal": time.time(), "run_id": run_id, "pilihan": {"kualitas": best["key"], "cepat": fast["key"]},
                 "varian": [{"key": v["key"], "label": v["label"], "params": v["params"],
                             **{k: v["summary"].get(k) for k in ("score", "avg_seconds", "format_ok", "total", "passed",
-                                                                 "avg_tps", "thinking_tokens")}} for v in done],
+                                                                 "avg_tps", "thinking_tokens", "fungsi")}}
+                           for v in done],
                 "saran": saran,
             },
         })

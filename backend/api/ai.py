@@ -175,7 +175,7 @@ def bench_list(_: dict = Depends(require("read")), svc: Services = Depends(servi
 
 @router.post("/bench", status_code=201, summary="Mulai Uji Model (berjalan di latar belakang, bergiliran)")
 async def bench_start(body: ModelBenchIn, user: dict = Depends(require("ai_manage")), svc: Services = Depends(services)):
-    return {"runs": svc.bench.create(user, [t.model_dump() for t in body.targets], body.mode)}
+    return {"runs": svc.bench.create(user, [t.model_dump() for t in body.targets], body.mode, body.cases)}
 
 
 @router.get("/bench/{run_id}", summary="Detail Uji Model: hasil per kasus")

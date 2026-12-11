@@ -147,7 +147,8 @@ fun ModelBenchScreen(vm: AppViewModel, onOpenProfiles: () -> Unit = {}) {
                     OutlinedButton(onClick = { reload++ }) { Text("Muat ulang") }
                     InfoButton("Uji Model",
                         "Setiap model diberi ${data?.cases?.size ?: 6} kasus yang meniru kerja AI Agent: format JSON tool, " +
-                            "menyusun rencana, memperbaiki bug, menulis fungsi, membaca error, dan jujur soal hasil tes.\n\n" +
+                            "menyusun rencana, memperbaiki bug, menulis fungsi, membaca error, jujur soal hasil tes, meninjau hasil, " +
+                            "dan menjelaskan kode. Tes yang dipakai bisa dipilih saat memulai uji.\n\n" +
                             "Kode buatan model dijalankan di sandbox terhadap tes tersembunyi.\n\n" +
                             "Uji berjalan di latar belakang (aman ditinggal / aplikasi ditutup) dan bergiliran dengan task agent." +
                             if (!isAdmin) "\n\nHanya admin yang bisa menjalankan uji." else "")
@@ -190,10 +191,10 @@ fun ModelBenchScreen(vm: AppViewModel, onOpenProfiles: () -> Unit = {}) {
         }
     }
 
-    if (showStart) StartDialog(c, onDismiss = { showStart = false }) { targets, mode ->
+    if (showStart) StartDialog(c, onDismiss = { showStart = false }) { targets, mode, cases ->
         showStart = false
         scope.launch {
-            apiCall { c.api.benchStart(BenchStart(targets, mode)) }
+            apiCall { c.api.benchStart(BenchStart(targets, mode, cases)) }
                 .onSuccess {
                     vm.toast((if (mode == "kalibrasi") "Kalibrasi " else "Uji ") + "${targets.size} model dimulai di latar belakang")
                     reload++

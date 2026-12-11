@@ -79,7 +79,9 @@ import kotlinx.serialization.json.JsonObject
 
 /** Dialog Laboratorium Model: memulai uji/kalibrasi dan melihat detail hasil per kasus. */
 @Composable
-internal fun StartDialog(c: ApiClient, onDismiss: () -> Unit, onStart: (List<AgentModelTarget>, String) -> Unit) {
+internal fun StartDialog(c: ApiClient, onDismiss: () -> Unit, onStart: (List<AgentModelTarget>, String, List<String>?) -> Unit) {
+    var cases by remember { mutableStateOf<List<id.codingserver.android.data.api.BenchCase>>(emptyList()) }
+    var skipped by remember { mutableStateOf(emptySet<String>()) }
     var mode by remember { mutableStateOf("kalibrasi") }
     var conns by remember { mutableStateOf<List<AIConnection>>(emptyList()) }
     val models = remember { mutableStateListOf<Pair<AIConnection, String>>() }
@@ -87,6 +89,7 @@ internal fun StartDialog(c: ApiClient, onDismiss: () -> Unit, onStart: (List<Age
     var loading by remember { mutableStateOf(true) }
     var showOnline by remember { mutableStateOf(false) }
     LaunchedEffect(Unit) {
+        apiCall { c.api.benchOverview() }.onSuccess { cases = it.cases }
         apiCall { c.api.aiConnections() }.onSuccess { conns = it.connections }
         for (cn in conns) apiCall { c.api.aiModels(cn.id) }.onSuccess { list -> list.models.forEach { models.add(cn to it.id) } }
         loading = false
@@ -105,6 +108,7 @@ internal fun StartDialog(c: ApiClient, onDismiss: () -> Unit, onStart: (List<Age
                         "profil disimpan otomatis ke server & GitHub; bila belum, kamu dapat saran penyesuaian. " +
                         "Butuh waktu ±3× uji cepat.\n\nUji cepat: menguji profil yang berlaku sekarang (1 varian).")
                 }
+                BenchCasePicker(cases, skipped) { skipped = it }
                 Row(verticalAlignment = Alignment.CenterVertically) {
                     Text("Centang model yang mau diuji", style = MaterialTheme.typography.labelMedium, modifier = Modifier.weight(1f))
                     InfoButton("Cara kerja uji", "Model lokal diuji satu per satu (dimuat bergantian ke RAM Pi). Tiap model bisa " +
@@ -130,7 +134,10 @@ internal fun StartDialog(c: ApiClient, onDismiss: () -> Unit, onStart: (List<Age
                 }
             }
         },
-        confirmButton = { TextButton(enabled = chosen.isNotEmpty(), onClick = { onStart(chosen.toList(), mode) }) { Text("Mulai (${chosen.size})") } },
+        confirmButton = {
+            TextButton(enabled = chosen.isNotEmpty() && pickedCases(cases, skipped)?.isEmpty() != true,
+                       onClick = { onStart(chosen.toList(), mode, pickedCases(cases, skipped)) }) { Text("Mulai (${chosen.size})") }
+        },
         dismissButton = { TextButton(onClick = onDismiss) { Text("Batal") } },
     )
 }

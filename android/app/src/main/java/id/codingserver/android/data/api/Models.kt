@@ -491,14 +491,18 @@ import kotlinx.serialization.json.JsonElement
     val answer: String = "", val prompt: String = "",
 )
 @Serializable data class BenchLogEntry(val ts: Double = 0.0, val kind: String = "", val text: String = "")
-@Serializable data class BenchCase(val id: String, val title: String = "", val category: String = "", val description: String = "")
+@Serializable data class BenchCase(
+    val id: String, val title: String = "", val category: String = "", val description: String = "",
+    val function: String = "", val function_label: String = "",
+)
 @Serializable data class BenchPick(val connection_id: String, val model: String, val score: Double = 0.0, val avg_tps: Double? = null)
 @Serializable data class BenchRecommendation(val planner: BenchPick? = null, val executor: BenchPick? = null, val reviewer: BenchPick? = null)
 @Serializable data class BenchOverview(
     val runs: List<BenchRun> = emptyList(), val leaderboard: List<BenchRun> = emptyList(),
     val recommendation: BenchRecommendation = BenchRecommendation(), val cases: List<BenchCase> = emptyList(),
 )
-@Serializable data class BenchStart(val targets: List<AgentModelTarget>, val mode: String = "cepat")
+/** [cases] = id tes yang dipakai; null = semua. */
+@Serializable data class BenchStart(val targets: List<AgentModelTarget>, val mode: String = "cepat", val cases: List<String>? = null)
 @Serializable data class BenchRuns(val runs: List<BenchRun> = emptyList())
 
 @Serializable data class AISelected(val connection_id: String? = null, val model: String? = null)
