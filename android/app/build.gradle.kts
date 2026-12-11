@@ -23,14 +23,14 @@ val releaseSigning = Properties().apply {
 }
 
 // Build lokal di Raspberry Pi (ARM64): aapt2 Debian belum bisa membaca android.jar API 35+,
-// jadi pemeriksaan lokal memakai API 34 (-Pcodingserver.localArm64). APK resmi dibuat CI (API 36).
+// jadi pemeriksaan lokal memakai API 34 (-Pcodingserver.localArm64). APK resmi dibuat CI (API 37).
 // Kotlin dikompilasi oleh AGP 9 (built-in Kotlin): plugin org.jetbrains.kotlin.android tidak dipakai lagi;
 // jvmTarget mengikuti compileOptions (Java 17).
 val localArm64 = providers.gradleProperty("codingserver.localArm64").isPresent
 
 android {
     namespace = "id.codingserver.android"
-    compileSdk = if (localArm64) 34 else 36
+    compileSdk = if (localArm64) 34 else 37
 
     defaultConfig {
         applicationId = "id.codingserver.android"
