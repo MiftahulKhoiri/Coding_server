@@ -168,6 +168,10 @@ GOOD = {
 }
 
 
+def replies(ids=None):
+    return [GOOD[c.id] for c in CASES if ids is None or c.id in ids for _ in range(c.attempts)]
+
+
 def wait_bench(client, auth, rid):
     end = time.time() + 60
     while time.time() < end:
@@ -179,11 +183,11 @@ def wait_bench(client, auth, rid):
 
 
 def test_model_bench(client, auth, conn):
-    REPLIES["pintar"] = [GOOD[c.id] for c in CASES]
+    REPLIES["pintar"] = replies()
     # jawaban "nakal" untuk kasus kode: edit menyasar 'return a - b' (muncul 2x) & mengaku selesai saat tes gagal
     REPLIES["bodoh"] = ["halo!", J("read_file", path="calc.py"),
                         J("edit_file", path="calc.py", search="    return a - b", replace="    return a + b"),
-                        "tidak tahu", "tidak tahu", J("finish", summary="semua beres")] + ["tidak tahu"] * (len(CASES) - 6)
+                        "tidak tahu", "tidak tahu", J("finish", summary="semua beres")] + ["tidak tahu"] * (3 * len(CASES))
     r = client.post("/api/v1/ai/bench", json={"targets": [{"connection_id": conn, "model": "pintar"},
                                                          {"connection_id": conn, "model": "bodoh"}]}, headers=auth)
     assert r.status_code == 201, r.text
@@ -297,7 +301,7 @@ def test_profile_defaults_and_options(client):
 def test_calibration_saves_good_profile(client, auth, conn):
     import pathlib
 
-    REPLIES["Qwen3.5-uji"] = [GOOD[c.id] for c in CASES] * 3
+    REPLIES["Qwen3.5-uji"] = replies() * 3
     r = client.post("/api/v1/ai/bench", json={"targets": [{"connection_id": conn, "model": "Qwen3.5-uji"}],
                                              "mode": "kalibrasi"}, headers=auth)
     assert r.status_code == 201, r.text
@@ -324,7 +328,7 @@ def test_calibration_saves_good_profile(client, auth, conn):
 
 
 def test_calibration_bad_result_needs_tuning(client, auth, conn):
-    REPLIES["Llama-uji"] = ["tidak tahu"] * (3 * len(CASES))
+    REPLIES["Llama-uji"] = ["tidak tahu"] * (9 * len(CASES))
     r = client.post("/api/v1/ai/bench", json={"targets": [{"connection_id": conn, "model": "Llama-uji"}],
                                              "mode": "kalibrasi"}, headers=auth)
     run = wait_bench(client, auth, r.json()["runs"][0]["id"])
@@ -548,7 +552,7 @@ def test_bench_selected_cases(client, auth, conn):
     old["preset"]["kualitas"]["temperature"] = 0.11
     prof.save(old, "manual")
     try:
-        REPLIES["Qwen3.5-uji"] = [GOOD[i] for i in ids] * 3
+        REPLIES["Qwen3.5-uji"] = replies(ids) * 3
         r = client.post("/api/v1/ai/bench", json={"targets": [target], "mode": "kalibrasi", "cases": ids}, headers=auth)
         assert r.status_code == 201, r.text
         run = wait_bench(client, auth, r.json()["runs"][0]["id"])
@@ -558,8 +562,21 @@ def test_bench_selected_cases(client, auth, conn):
         p = prof.get("Qwen3.5-uji")
         assert {"penjelasan_coding", "perencana", "peninjau"} <= set(p["kegunaan"]), p["kegunaan"]
         assert p["preset"]["kualitas"]["temperature"] == 0.11  # pengaturan lama tidak ditimpa
+        assert "TIDAK diubah" in p["catatan"] and "kalibrasi sebelumnya" in p["catatan"], p["catatan"]
+        assert not p["kalibrasi"]["pilihan"] and run["profile_decision"]["pilihan"] == {}
+        assert run["summary"]["verdict"].startswith("Tes sebagian")
         rec = client.get("/api/v1/ai/bench", headers=auth).json()["recommendation"]
         assert "planner" not in rec  # perencana tidak diuji -> tidak direkomendasikan
         client.delete(f"/api/v1/ai/bench/{run['id']}", headers=auth)
     finally:
         prof.delete("Qwen3.5-uji")
+
+
+def test_chat_case_attempts_are_averaged():
+    from backend.services.model_bench import combine_attempts
+
+    tries = [{"score": s, "format_ok": True, "seconds": 4.0, "tokens": 10, "note": n, "output": n}
+             for s, n in ((1.0, "benar"), (0.0, "keliru"), (1.0, "benar"))]
+    out = combine_attempts(tries)
+    assert out["score"] == 0.67 and out["tokens"] == 30 and out["seconds"] == 4.0
+    assert out["output"] == "keliru" and out["note"].startswith("benar 2/3")

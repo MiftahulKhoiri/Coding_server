@@ -10,7 +10,7 @@
     "penjelasan_coding",
     "pelaksana_coding"
   ],
-  "catatan": "Kalibrasi 11 Dec 2026: kualitas = varian C (Suhu rendah tanpa berpikir, skor 100.0, 4 dtk/kasus); cepat = varian C (Suhu rendah tanpa berpikir, skor 100.0, 4 dtk/kasus). Per fungsi: Penjelasan 100. Tes sebagian (3 kasus).",
+  "catatan": "Kalibrasi 11 Dec 2026: tes sebagian (hanya 3 soal penjelasan, sekali jalan), pengaturan aktif TIDAK diubah. Varian terbaik pada tes ini: C (Suhu rendah tanpa berpikir). Label Pelaksana coding berasal dari kalibrasi 26 Nov 2026 (skor 65), tidak diuji ulang.",
   "prompt_tambahan": "",
   "preset": {
     "kualitas": {
@@ -37,10 +37,7 @@
   "kalibrasi": {
     "tanggal": 1796994567.508335,
     "run_id": "4bdef45d3c2a",
-    "pilihan": {
-      "kualitas": "C",
-      "cepat": "C"
-    },
+    "pilihan": {},
     "varian": [
       {
         "key": "A",

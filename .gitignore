@@ -36,3 +36,5 @@ android/captures/
 .DS_Store
 .idea/
 .vscode/
+.coverage
+htmlcov/

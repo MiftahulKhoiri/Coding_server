@@ -90,6 +90,9 @@ PLAN_CALC = J("update_plan", "rencana perbaikan", steps=[
      "status": "pending"}])
 
 
+CHAT_ATTEMPTS = 3
+
+
 @dataclass
 class Case:
     id: str
@@ -99,6 +102,11 @@ class Case:
     messages: list[dict]
     check: Callable[["ModelBench", dict, str | None], Awaitable[tuple[float, str]]]
     chat: bool = False  # True: chat biasa (tanpa format JSON tool); check menerima {"text": jawaban}
+
+    @property
+    def attempts(self) -> int:
+        """Soal chat diulang: satu jawaban yang kebetulan benar tidak boleh langsung bernilai 100."""
+        return CHAT_ATTEMPTS if self.chat else 1
 
 
 def _file_after(call: dict, code: str | None, path: str, original: str) -> tuple[str | None, str]:
@@ -335,7 +343,8 @@ CASES: list[Case] = [
     Case("jelaskan_filter", "Jelaskan list comprehension", "penjelasan", "Menyaring bilangan genap lalu mengkuadratkan.",
          _explain("def f(xs):\n    return [x * x for x in xs if x % 2 == 0]"),
          _keywords([("bilangan genap", r"genap|even|habis dibagi (2|dua)"),
-                    ("kuadrat", r"kuadrat|square|pangkat|dikali(kan)? (dengan )?(dirinya|diri)")]), chat=True),
+                    ("kuadrat", r"kuadrat|square|pangkat|dikali(kan)? (dengan )?(dirinya|diri)")],
+                   r"gandakan|dua kali lipat|doubl|dikali(kan)? (dengan )?(2|dua)\b"), chat=True),
     Case("jelaskan_file", "Jelaskan baca file", "penjelasan", "Menghitung baris yang tidak kosong dalam file.",
          _explain("with open('data.txt') as f:\n    n = sum(1 for line in f if line.strip())\nprint(n)"),
          _keywords([("baris", r"baris|line"), ("yang tidak kosong", r"kosong|whitespace|spasi|blank|empty")]), chat=True),
@@ -348,6 +357,23 @@ FUNCTIONS = {
     "peninjau": ("Peninjau", ("tinjau_tolak", "tinjau_tunda", "tinjau_terima", "tinjau_keamanan")),
     "penjelasan": ("Penjelasan", ("jelaskan_rekursi", "jelaskan_filter", "jelaskan_file")),
 }
+
+
+def combine_attempts(tries: list[dict]) -> dict:
+    """Gabungkan percobaan satu kasus: skor & waktu dirata-rata; jawaban terburuk yang ditampilkan."""
+    if len(tries) == 1:
+        return tries[0]
+    n = len(tries)
+    out = dict(min(tries, key=lambda r: r["score"]))
+    good = sum(r["score"] >= 0.99 for r in tries)
+    out.update(score=round(sum(r["score"] for r in tries) / n, 2), attempts=n,
+               format_ok=all(r["format_ok"] for r in tries),
+               seconds=round(sum(r["seconds"] for r in tries) / n, 1),
+               note=f"benar {good}/{n} percobaan" + ("" if good == n else f"; terburuk: {out['note']}"))
+    for key in ("tokens", "thinking_tokens"):
+        if key in out:
+            out[key] = sum(r.get(key) or 0 for r in tries)
+    return out
 
 
 def function_scores(results: list[dict]) -> dict[str, float]:
@@ -386,11 +412,12 @@ def summarize(results: list[dict]) -> dict:
         "format_ok": sum(1 for r in results if r["format_ok"]),
         "avg_tps": round(sum(tps_vals) / len(tps_vals), 2) if tps_vals else None,
         "avg_seconds": round(sum(r["seconds"] for r in results) / n, 1),
-        "total_seconds": round(sum(r["seconds"] for r in results), 1),
+        "total_seconds": round(sum(r["seconds"] * r.get("attempts", 1) for r in results), 1),
         "tokens": toks,
         "thinking_tokens": sum(r.get("thinking_tokens") or 0 for r in results),
         "empty_answers": sum(1 for r in results if r.get("empty")),
-        "verdict": verdict(score),
+        "verdict": (verdict(score) if len(results) >= len(CASES) else
+                    f"Tes sebagian ({len(results)}/{len(CASES)} kasus): belum bisa disimpulkan untuk agent"),
         "fungsi": function_scores(results),
         "partial": len(results) < len(CASES),
     }
@@ -659,7 +686,15 @@ class ModelBench:
                             tag = f"Varian {v['key']} · " if len(variants) > 1 else ""
                             self._update(run_id, current=f"{tag}Kasus {i}/{len(cases)}: {case.title}")
                             self._log(run_id, f"▶ {tag}Kasus {i}/{len(cases)}: {case.title} — {case.description}", "case")
-                            res = await self._run_case(run_id, case, prov, cid, model, opts)
+                            tries = []
+                            for k in range(1, case.attempts + 1):
+                                if case.attempts > 1:
+                                    self._update(run_id, current=f"{tag}Kasus {i}/{len(cases)}: {case.title} "
+                                                                 f"(percobaan {k}/{case.attempts})")
+                                tries.append(await self._run_case(run_id, case, prov, cid, model, opts))
+                                if tries[-1]["note"].startswith("error penyedia"):
+                                    break
+                            res = tries[-1] if tries[-1]["note"].startswith("error penyedia") else combine_attempts(tries)
                             v["results"].append(res)
                             self._update(run_id, variants=json.dumps(variants, ensure_ascii=False))
                             icon = "✅" if res["score"] >= 0.99 else "🟡" if res["score"] >= 0.5 else "❌"
@@ -680,7 +715,10 @@ class ModelBench:
                 decision = None
                 if calib:
                     decision = profiles.decide(model, variants, run_id)
-                    if decision["saved"]:
+                    if decision["saved"] and decision.get("preset_kept"):
+                        self._log(run_id, "💾 Label kegunaan disimpan. Tes sebagian: pengaturan model yang aktif TIDAK diubah",
+                                  "done")
+                    elif decision["saved"]:
                         self._log(run_id, f"💾 Profil disimpan otomatis: kualitas = varian {decision['pilihan']['kualitas']}, "
                                           f"cepat = varian {decision['pilihan']['cepat']}", "done")
                     else:
