@@ -7,7 +7,7 @@ Upgrade besar toolchain Android & terminal, dan perapian dua fungsi paling kompl
 - **AGP 9.5.3 + Gradle 9.6.0** dengan **Kotlin bawaan AGP** (plugin `org.jetbrains.kotlin.android` dihapus,
   `kotlinOptions` diganti default `compileOptions` Java 17); Kotlin 2.4.21. `Project.exec` (dihapus di Gradle 9)
   diganti `ProcessBuilder` untuk membangun aset editor.
-- **compileSdk 37** (dibutuhkan Compose 1.13, Material3 1.5, core 1.19, lifecycle 2.11, navigation 2.10; targetSdk tetap 35). Pustaka terbaru: core 1.19, activity 1.13, Compose BOM 2026.12
+- **compileSdk 37.1** (`release(37) { minorApiLevel = 1 }`; dibutuhkan Compose 1.13, Material3 1.5, core 1.19, lifecycle 2.11, navigation 2.10; targetSdk tetap 35). Pustaka terbaru: core 1.19, activity 1.13, Compose BOM 2026.12
   (Material3 1.5: `ExposedDropdownMenuAnchorType`), **lifecycle 2.11**, **navigation 2.10**, webkit 1.18,
   datastore 1.3, splashscreen 1.2, kotlinx-serialization 1.11, coroutines 1.11.
 - **Aplikasi tidak lagi crash saat renderer WebView mati** (Android membunuhnya saat RAM HP penuh): editor &

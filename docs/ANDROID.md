@@ -53,4 +53,4 @@ echo "sdk.dir=$HOME/android-sdk" > local.properties
 # uji kontrak ke server lokal:
 CS_SERVER_URL=http://127.0.0.1:8800 CS_ADMIN_PASSWORD=... ./gradlew ... testDebugUnitTest
 ```
-`localArm64` memakai compileSdk 34 karena aapt2 ARM64 Debian belum membaca android.jar API 35+; APK resmi tetap dari CI (compileSdk 37). Toolchain: AGP 9.5 (Kotlin bawaan AGP, tanpa plugin `kotlin-android`), Gradle 9.6, Kotlin 2.4, JDK 17+.
+`localArm64` memakai compileSdk 34 karena aapt2 ARM64 Debian belum membaca android.jar API 35+; APK resmi tetap dari CI (compileSdk 37.1). Toolchain: AGP 9.5 (Kotlin bawaan AGP, tanpa plugin `kotlin-android`), Gradle 9.6, Kotlin 2.4, JDK 17+.
