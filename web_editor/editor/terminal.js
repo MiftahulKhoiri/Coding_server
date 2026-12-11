@@ -207,6 +207,17 @@ window.CS_TERM = {
   },
   setFontSize(px) { this.setOptions({ fontSize: px }); },
   clear() { term.clear(); },
+  /** Isi buffer aktif sebagai teks polos (baris kosong di akhir dibuang). */
+  text() {
+    const b = term.buffer.active, out = [];
+    for (let i = 0; i < b.length; i++) { const l = b.getLine(i); if (l) out.push(l.translateToString(true)); }
+    return out.join("\n").replace(/\n+$/, "");
+  },
+  /** Warna palet huruf (0–255) pada sel baris/kolom buffer; -1 = warna bawaan. Untuk uji. */
+  fgAt(row, col) {
+    const cell = term.buffer.active.getLine(row)?.getCell(col);
+    return cell && cell.isFgPalette() ? cell.getFgColor() : -1;
+  },
   focus() { term.focus(); },
   fit() { lastSize = ""; resize(); },
 };
