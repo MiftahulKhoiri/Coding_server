@@ -105,12 +105,15 @@ fun TerminalSettingsDialog(p: TerminalPrefs, onChange: (TerminalPrefs) -> Unit, 
                 SwitchRow("Kursor berkedip", p.cursorBlink) { onChange(p.copy(cursorBlink = it)) }
 
                 HorizontalDivider()
-                SwitchRow("Baris tombol khusus", p.showKeys,
-                          "ESC, TAB, ^C, ^D, panah, dan tombol ⌨ untuk memunculkan/menyembunyikan keyboard.") {
+                SwitchRow("Tombol tambahan (gaya Termux)", p.showKeys,
+                          "Dua baris tetap: ESC / — HOME ↑ END PGUP dan ⇆(TAB) CTRL ALT ← ↓ → PGDN.\n\n" +
+                          "CTRL dan ALT sekali pakai: ketuk CTRL lalu ketik huruf di keyboard (CTRL lalu c = Ctrl+C, " +
+                          "CTRL lalu d = keluar). Tombol yang aktif disorot dan mati sendiri setelah dipakai. " +
+                          "Panah & PgUp/PgDn diulang selama ditahan. Tombol ⌨ di bar atas memunculkan/menyembunyikan keyboard.") {
                     onChange(p.copy(showKeys = it))
                 }
-                SwitchRow("Tombol tambahan", p.extraKeys,
-                          "Baris kedua: ^A (awal baris), ^E (akhir baris), ^R (cari riwayat), ^U/^W (hapus), PgUp/PgDn, dan simbol \$ * ' \" ; : = _.") {
+                SwitchRow("Baris pintasan ekstra", p.extraKeys,
+                          "Baris tambahan yang bisa digeser: ^C ^D ^Z ^L ^A ^E ^R ^U ^W dan simbol | ~ && > \$ * ' \" ; : = _.") {
                     onChange(p.copy(extraKeys = it))
                 }
                 SwitchRow("Ketuk = keyboard muncul", p.tapKeyboard,

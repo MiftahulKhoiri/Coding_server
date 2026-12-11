@@ -21,6 +21,8 @@ import androidx.compose.foundation.layout.isImeVisible
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material.icons.filled.Keyboard
+import androidx.compose.material.icons.filled.KeyboardHide
 import androidx.compose.material.icons.filled.Menu
 import androidx.compose.material.icons.filled.Settings
 import androidx.compose.runtime.DisposableEffect
@@ -72,12 +74,17 @@ class TerminalBridge(private val c: TerminalController) {
     @JavascriptInterface fun onTap() { if (c.tapKeyboard) c.showKeyboard() }
     /** Ukuran huruf diubah dengan cubit dua jari: simpan ke pengaturan. */
     @JavascriptInterface fun onFontSize(px: Int) { c.onFontSizeChanged?.invoke(px) }
+    /** CTRL/ALT sekali pakai sudah terpakai oleh tombol berikutnya: matikan sorotan tombol. */
+    @JavascriptInterface fun onModifiers(ctrl: Boolean, alt: Boolean) { c.ctrl.value = ctrl; c.alt.value = alt }
 }
 
 /** WebView xterm.js yang bertahan selama Activity; terhubung ke /ws/terminal/{id}. */
 @SuppressLint("SetJavaScriptEnabled")
 class TerminalController(context: Context) {
     val status = MutableStateFlow("disconnected")
+    /** CTRL/ALT sekali pakai (gaya Termux) dari baris tombol tambahan. */
+    val ctrl = MutableStateFlow(false)
+    val alt = MutableStateFlow(false)
     val ready = MutableStateFlow(false)
     var sessionId: String? = null
         private set
@@ -113,6 +120,13 @@ class TerminalController(context: Context) {
     fun key(k: String) = js("CS_TERM.sendKey(${q(k)})")
     fun text(t: String) = js("CS_TERM.sendText(${q(t)})")
     fun fontSize(px: Int) = js("CS_TERM.setFontSize($px)")
+    private fun syncModifiers() = js("CS_TERM.setModifiers({ctrl:${ctrl.value},alt:${alt.value}})")
+    fun toggleCtrl() { ctrl.value = !ctrl.value; syncModifiers() }
+    fun toggleAlt() { alt.value = !alt.value; syncModifiers() }
+    /** Tombol khusus (UP, HOME, PGDN, TAB, ESC …) dengan CTRL/ALT yang aktif. */
+    fun press(k: String) { ctrl.value = false; alt.value = false; js("CS_TERM.press(${q(k)})") }
+    /** Teks dari baris tombol (mis. "/", "-") dengan CTRL/ALT yang aktif. */
+    fun pressText(t: String) { ctrl.value = false; alt.value = false; js("CS_TERM.pressText(${q(t)})") }
 
     /** Terapkan pengaturan tampilan ke xterm.js. */
     fun apply(p: TerminalPrefs) {
@@ -224,6 +238,11 @@ fun TerminalScreen(vm: AppViewModel, term: TerminalController, onMenu: () -> Uni
             }
             Box(Modifier.size(8.dp).clip(RoundedCornerShape(50)).background(dot))
             Text(label, style = MaterialTheme.typography.labelSmall, modifier = Modifier.padding(start = 4.dp))
+            IconButton(onClick = { if (imeVisible) term.hideKeyboard() else term.showKeyboard() },
+                       modifier = Modifier.size(36.dp)) {
+                Icon(if (imeVisible) Icons.Default.KeyboardHide else Icons.Default.Keyboard,
+                     if (imeVisible) "Sembunyikan keyboard" else "Tampilkan keyboard", Modifier.size(20.dp))
+            }
             IconButton(onClick = { showSettings = true }, modifier = Modifier.size(36.dp)) {
                 Icon(Icons.Default.Settings, "Pengaturan tampilan terminal", Modifier.size(20.dp))
             }
@@ -233,26 +252,18 @@ fun TerminalScreen(vm: AppViewModel, term: TerminalController, onMenu: () -> Uni
         Box(Modifier.weight(1f).fillMaxWidth().onSizeChanged { term.fit() }) {
             AndroidView(factory = { term.detach(); term.webView }, modifier = Modifier.fillMaxSize())
         }
-        // ---- baris tombol khusus (ringkas) ----
+        // ---- baris pintasan ekstra (opsional, bisa digeser): ^C ^D … dan simbol ----
         if (prefs.extraKeys) Row(Modifier.fillMaxWidth().background(MaterialTheme.colorScheme.surfaceVariant)
-                .horizontalScroll(rememberScrollState()).padding(start = 4.dp, end = 4.dp, top = 3.dp),
-            horizontalArrangement = Arrangement.spacedBy(4.dp), verticalAlignment = Alignment.CenterVertically) {
-            listOf("CTRL_A" to "^A", "CTRL_E" to "^E", "CTRL_R" to "^R", "CTRL_U" to "^U", "CTRL_W" to "^W",
-                   "PGUP" to "PgUp", "PGDN" to "PgDn").forEach { (k, l) -> KeyButton(l) { term.key(k); term.focus() } }
-            listOf("$", "*", "'", "\"", ";", ":", "=", "_").forEach { t -> KeyButton(t) { term.text(t); term.focus() } }
-        }
-        if (prefs.showKeys) Row(Modifier.fillMaxWidth().background(MaterialTheme.colorScheme.surfaceVariant)
                 .horizontalScroll(rememberScrollState()).padding(horizontal = 4.dp, vertical = 3.dp),
             horizontalArrangement = Arrangement.spacedBy(4.dp), verticalAlignment = Alignment.CenterVertically) {
-            KeyButton(if (imeVisible) "⌨ ▼" else "⌨ ▲", highlight = true) {
-                if (imeVisible) term.hideKeyboard() else term.showKeyboard()
-            }
-            listOf("ESC" to "ESC", "TAB" to "TAB", "CTRL_C" to "^C", "CTRL_D" to "^D", "CTRL_Z" to "^Z", "CTRL_L" to "^L",
-                   "UP" to "↑", "DOWN" to "↓", "LEFT" to "←", "RIGHT" to "→", "HOME" to "HOME", "END" to "END").forEach { (k, l) ->
-                KeyButton(l) { term.key(k); term.focus() }
-            }
-            listOf("|", "/", "-", "~", "&&", ">").forEach { t -> KeyButton(t) { term.text(t); term.focus() } }
+            listOf("CTRL_C" to "^C", "CTRL_D" to "^D", "CTRL_Z" to "^Z", "CTRL_L" to "^L", "CTRL_A" to "^A",
+                   "CTRL_E" to "^E", "CTRL_R" to "^R", "CTRL_U" to "^U", "CTRL_W" to "^W")
+                .forEach { (k, l) -> KeyButton(l) { term.key(k); term.focus() } }
+            listOf("|", "~", "&&", ">", "$", "*", "'", "\"", ";", ":", "=", "_")
+                .forEach { t -> KeyButton(t) { term.pressText(t); term.focus() } }
         }
+        // ---- tombol tambahan gaya Termux: 2 baris × 7 (ESC / — HOME ↑ END PGUP · ⇆ CTRL ALT ← ↓ → PGDN) ----
+        if (prefs.showKeys) TermuxKeys(term, prefs.theme)
     }
     if (showSettings) TerminalSettingsDialog(prefs, onChange = { vm.setTerminalPrefs(it) }, onDismiss = { showSettings = false })
 }

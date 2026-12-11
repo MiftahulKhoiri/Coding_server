@@ -1,5 +1,19 @@
 # Changelog
 
+## 1.22.1 — 2026-12-12
+### Terminal (APK)
+- **Tombol tambahan gaya Termux**: 2 baris tetap × 7 tombol, lebar sama, tanpa geser —
+  `ESC / — HOME ↑ END PGUP` dan `⇆(TAB) CTRL ALT ← ↓ → PGDN`; warna mengikuti tema terminal; keyboard tetap
+  keyboard bawaan HP.
+- **CTRL & ALT sekali pakai** seperti Termux: ketuk CTRL lalu ketik huruf di keyboard HP (CTRL lalu c = Ctrl+C);
+  tombol aktif disorot dan mati sendiri setelah dipakai. Berlaku juga untuk tombol di baris (CTRL+← =
+  `ESC[1;5D`, ALT+huruf = ESC+huruf, CTRL+/ = `^_`).
+- Panah & PgUp/PgDn **diulang selama ditahan**; getaran halus saat tombol disentuh.
+- Panah memakai **mode kursor aplikasi** bila program memintanya (vim, less, htop: `ESC O A`).
+- Tombol ⌨ pindah ke bar atas; baris lama (^C ^D ^Z ^L ^A ^E ^R ^U ^W + simbol) tetap ada sebagai
+  "Baris pintasan ekstra" (opsional, bisa digeser).
+- Uji: 4 kasus terminal baru di Chromium (total 31/31) + unit test tata letak tombol.
+
 ## 1.22.0 — 2026-12-12
 Upgrade besar toolchain Android & terminal, dan perapian dua fungsi paling kompleks yang tersisa.
 

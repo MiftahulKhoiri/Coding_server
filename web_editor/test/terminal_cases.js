@@ -60,6 +60,47 @@ const CASES = {
     const r = SENT.filter((m) => m.type === "resize").pop();
     return (r && r.cols >= 10) || "tidak ada resize: " + JSON.stringify(SENT);
   },
+  "CTRL sekali pakai: CTRL lalu ketik c = Ctrl+C": () => {
+    SENT.length = 0;
+    const seen = [];
+    window.AndroidBridge = window.AndroidBridge || {};
+    CS_TERM.setModifiers({ ctrl: true });
+    CS_TERM.input("c");
+    CS_TERM.input("c");  // modifier sudah mati: c biasa
+    const d = SENT.filter((m) => m.type === "input").map((m) => m.data);
+    return (JSON.stringify(d) === JSON.stringify(["\x03", "c"]) && !CS_TERM.modifiers().ctrl) || JSON.stringify(d);
+  },
+  "ALT + huruf = ESC + huruf; CTRL+/ dan CTRL+-": () => {
+    SENT.length = 0;
+    CS_TERM.setModifiers({ alt: true }); CS_TERM.input("x");
+    CS_TERM.setModifiers({ ctrl: true }); CS_TERM.pressText("/");
+    CS_TERM.setModifiers({ ctrl: true }); CS_TERM.pressText("-");
+    CS_TERM.pressText("-");
+    const d = SENT.filter((m) => m.type === "input").map((m) => m.data);
+    return JSON.stringify(d) === JSON.stringify(["\x1bx", "\x1f", "\x1f", "-"]) || JSON.stringify(d);
+  },
+  "tombol panah/HOME/PGDN dengan & tanpa modifier": () => {
+    SENT.length = 0;
+    CS_TERM.press("UP"); CS_TERM.press("HOME"); CS_TERM.press("PGDN"); CS_TERM.press("TAB"); CS_TERM.press("ESC");
+    CS_TERM.setModifiers({ ctrl: true }); CS_TERM.press("LEFT");
+    CS_TERM.setModifiers({ alt: true }); CS_TERM.press("RIGHT");
+    CS_TERM.setModifiers({ ctrl: true, alt: true }); CS_TERM.press("PGUP");
+    CS_TERM.press("DOWN");
+    const d = SENT.filter((m) => m.type === "input").map((m) => m.data);
+    const want = ["\x1b[A", "\x1b[H", "\x1b[6~", "\t", "\x1b", "\x1b[1;5D", "\x1b[1;3C", "\x1b[5;7~", "\x1b[B"];
+    return JSON.stringify(d) === JSON.stringify(want) || JSON.stringify(d);
+  },
+  "mode kursor aplikasi (vim/less): panah = ESC O A": async () => {
+    SENT.length = 0;
+    emit({ type: "output", data: "\x1b[?1h" });  // DECCKM aktif
+    await until(() => false, 300);
+    CS_TERM.press("UP");
+    emit({ type: "output", data: "\x1b[?1l" });
+    await until(() => false, 300);
+    CS_TERM.press("UP");
+    const d = SENT.filter((m) => m.type === "input").map((m) => m.data);
+    return JSON.stringify(d) === JSON.stringify(["\x1bOA", "\x1b[A"]) || JSON.stringify(d);
+  },
   "clear & disconnect": () => {
     CS_TERM.clear();
     CS_TERM.disconnect();

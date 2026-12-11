@@ -159,7 +159,51 @@ host.addEventListener("touchend", (e) => {
   touchStart = null;
 }, { passive: true, capture: true });
 
-term.onData((d) => send({ type: "input", data: d }));
+// ---- tombol tambahan gaya Termux: CTRL/ALT sekali pakai ----
+// Ketuk CTRL lalu ketik "c" di keyboard HP -> Ctrl+C. Modifier berlaku untuk SATU tombol berikutnya
+// (dari keyboard HP maupun baris tombol), lalu mati sendiri; Kotlin diberi tahu agar sorotan tombol hilang.
+const mods = { ctrl: false, alt: false };
+function clearMods() {
+  if (!mods.ctrl && !mods.alt) return;
+  mods.ctrl = mods.alt = false;
+  bridge.onModifiers && bridge.onModifiers(false, false);
+}
+const CTRL_SYM = { "@": "\x00", " ": "\x00", "2": "\x00", "[": "\x1b", "3": "\x1b", "\\": "\x1c", "4": "\x1c",
+  "]": "\x1d", "5": "\x1d", "^": "\x1e", "6": "\x1e", "_": "\x1f", "-": "\x1f", "/": "\x1f", "7": "\x1f",
+  "?": "\x7f", "8": "\x7f" };
+function ctrlChar(ch) {
+  const c = ch.toLowerCase();
+  if (c >= "a" && c <= "z") return String.fromCharCode(c.charCodeAt(0) - 96);
+  return CTRL_SYM[c] ?? ch;
+}
+/** Terapkan CTRL/ALT yang aktif ke teks ketikan (satu karakter), lalu matikan modifier. */
+function withMods(d) {
+  if (!mods.ctrl && !mods.alt) return d;
+  let out = d;
+  if (mods.ctrl && [...d].length === 1) out = ctrlChar(d);
+  if (mods.alt) out = "\x1b" + out;
+  clearMods();
+  return out;
+}
+// Tombol khusus. Dengan modifier memakai kode xterm: ESC[1;<m>A (m = 1 + 2·ALT + 4·CTRL).
+const CSI_KEYS = { UP: "A", DOWN: "B", RIGHT: "C", LEFT: "D", HOME: "H", END: "F" };
+const TILDE_KEYS = { PGUP: 5, PGDN: 6, INS: 2, DEL: 3 };
+function keySeq(k) {
+  const m = 1 + (mods.alt ? 2 : 0) + (mods.ctrl ? 4 : 0);
+  if (k in CSI_KEYS) {
+    if (m > 1) return `\x1b[1;${m}${CSI_KEYS[k]}`;
+    // mode kursor aplikasi (vim, less, htop): ESC O A, bukan ESC [ A
+    return (term.modes && term.modes.applicationCursorKeysMode ? "\x1bO" : "\x1b[") + CSI_KEYS[k];
+  }
+  if (k in TILDE_KEYS) return m > 1 ? `\x1b[${TILDE_KEYS[k]};${m}~` : `\x1b[${TILDE_KEYS[k]}~`;
+  if (k === "TAB") return mods.alt ? "\x1b\t" : "\t";
+  if (k === "ESC") return "\x1b";
+  if (k === "BKSP") return mods.alt ? "\x1b\x7f" : "\x7f";
+  if (k === "ENTER") return "\r";
+  return null;
+}
+
+term.onData((d) => send({ type: "input", data: withMods(d) }));
 
 function applyTheme(name) {
   const th = THEMES[name] || THEMES.dark;
@@ -193,6 +237,19 @@ window.CS_TERM = {
     if (map[k]) send({ type: "input", data: map[k] });
   },
   signal(s) { send({ type: "signal", signal: s }); },
+  /** Modifier sekali pakai dari baris tombol: {ctrl, alt}. */
+  setModifiers(m) { mods.ctrl = !!(m && m.ctrl); mods.alt = !!(m && m.alt); },
+  modifiers() { return { ctrl: mods.ctrl, alt: mods.alt }; },
+  /** Tombol khusus dari baris tombol (UP, HOME, PGDN, TAB, ESC, …), memakai CTRL/ALT yang aktif. */
+  press(k) {
+    const seq = keySeq(k);
+    clearMods();
+    if (seq) send({ type: "input", data: seq });
+  },
+  /** Teks dari baris tombol (mis. "/", "-") — CTRL/ALT yang aktif ikut diterapkan. */
+  pressText(t) { send({ type: "input", data: withMods(t) }); },
+  /** Masukkan teks seolah diketik di keyboard (lewat jalur onData, termasuk modifier). Untuk uji. */
+  input(t) { term.input(t, true); },
   /** Pengaturan tampilan: {fontSize, lineHeight, theme, cursorStyle, cursorBlink, scrollback, fontFamily}. */
   setOptions(o) {
     if (o.fontSize) term.options.fontSize = Math.max(8, Math.min(28, Number(o.fontSize)));
