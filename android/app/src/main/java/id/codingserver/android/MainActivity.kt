@@ -12,7 +12,6 @@ import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
-import androidx.compose.ui.platform.LocalContext
 import androidx.lifecycle.lifecycleScope
 import id.codingserver.android.data.update.UpdateChecker
 import android.os.Bundle
@@ -212,7 +211,7 @@ private fun App(vm: AppViewModel, editor: EditorController, terminal: TerminalCo
     val entry by nav.currentBackStackEntryAsState()
     val route = entry?.destination?.route
     val update by UpdateChecker.available.collectAsState()
-    val activity = LocalContext.current as? android.app.Activity
+    val activity = androidx.activity.compose.LocalActivity.current
     var exitDialog by remember { mutableStateOf(false) }
     var exitWork by remember { mutableStateOf<List<String>>(emptyList()) }
 

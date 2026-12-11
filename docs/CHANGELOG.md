@@ -1,5 +1,49 @@
 # Changelog
 
+## 1.21.0 — 2026-12-11
+Fitur sejak 1.20.0 plus perbaikan hasil audit 11 Des 2026 (laporan: dokumen proyek `AUDIT_2026-12-11.md`).
+
+### Ditambah (4–11 Des)
+- **Layar Live** untuk AI Agent, AI Chat, dan Uji Model: editor & terminal real-time, animasi berpikir.
+- **Buka web**: server web program (Flask, FastAPI, http.server) dari sandbox dibuka lewat APK (proxy di port
+  pratinjau, sandbox tetap tanpa jaringan).
+- **Pengaturan sandbox & eksekusi dari APK**, khusus admin utama; berlaku tanpa restart.
+- **Ganti model online otomatis saat kuota habis** (AI Chat & AI Agent), daftar cadangan bebas panjangnya.
+- **Uji Model**: skor per fungsi (perencana, pelaksana, peninjau, penjelasan), kasus tinjau & jelaskan kode,
+  pilih tes sendiri untuk uji/kalibrasi, soal chat diulang 3× (skor dirata-rata), tes sebagian tidak menimpa
+  pengaturan model aktif.
+
+### Diperbaiki (audit)
+- **AI Agent tidak lagi gagal pada 413 "Request too large"** (batas token/menit Groq): riwayat & `max_tokens`
+  dipangkas agar muat; bila batas terlalu kecil, pindah ke model cadangan.
+- **Koneksi ke model putus sesaat**: langkah dicoba ulang (5/15/30 dtk); bila tetap putus, task **dijeda**
+  (bisa dilanjutkan) alih-alih gagal. Uji Model juga mencoba ulang.
+- **Uji Model tidak berhenti total** saat penyedia menolak jawaban model (gpt-oss memanggil tool di soal chat):
+  kasus itu dihitung gagal, uji berlanjut.
+- **Push profil model ke GitHub**: gagal (jaringan) → dicoba lagi otomatis 1/5/30 mnt; pesan jelas bila
+  kredensial belum diatur atau GitHub lebih baru.
+- Log `server.log` tidak lagi dipenuhi polling: GET berhasil & cepat dicatat di level DEBUG.
+
+### Keamanan
+- Tautan **pratinjau HTML & Buka web** ikut mati saat sesi pembuatnya logout, sandi diganti, atau akun
+  dinonaktifkan (sebelumnya tetap berlaku sampai 1 jam).
+- Proxy **Buka web** membatasi ukuran data yang diteruskan (`CS_WEB_PROXY_MAX_BODY_MB`, bawaan 25).
+- **`/docs`, `/redoc`, `/openapi.json` mati secara bawaan** (`CS_API_DOCS=true` untuk menyalakan).
+- **Unduhan runtime & alat editor diverifikasi SHA-256** dari daftar checksum resmi (Node.js, Go, JDK, Rust,
+  Lua, Ruby, Dart, Zig, lua-language-server, StyLua, zls); unduhan yang tidak cocok ditolak sebelum diekstrak.
+- APK: token login kini dienkripsi langsung dengan kunci **Android Keystore (AES-256-GCM)**, menggantikan
+  `security-crypto` yang deprecated (**login ulang satu kali** setelah pembaruan); data aplikasi dikecualikan dari
+  cadangan cloud & transfer perangkat; ExifInterface AndroidX.
+- CI: APK bertanda tangan debug tidak pernah diterbitkan ke rilis `android-latest`.
+
+### Perawatan
+- `ruff` dengan konfigurasi proyek (`ruff.toml`) + langkah lint di CI; temuan diperbaiki.
+- `AgentService._loop` dipecah menjadi helper (kompleksitas 69 → 44) tanpa mengubah perilaku.
+- Tes baru: batas TPM, koneksi putus/jeda, penolakan penyedia di Uji Model, push ulang profil, token turunan
+  sesi, batas body proxy, checksum runtime, editor_tools.
+- Dependensi Android (Kotlin 2.1.21, Compose BOM 2025.06, core 1.16, activity 1.10, webkit 1.14, datastore 1.1.7; lifecycle/navigation tetap 2.8 karena lint lifecycle 2.9 butuh AGP lebih baru) dan editor
+  CodeMirror diperbarui; skrip shell bersih dari peringatan shellcheck.
+
 ## 1.20.0 — 2026-12-03
 Portabilitas: CODING_SERVER menyesuaikan diri dengan mesin tempat dipasang (Pi, PC, VPS) dan memberi tahu apa
 yang tidak bisa jalan di mesin itu beserta cara memperbaikinya.

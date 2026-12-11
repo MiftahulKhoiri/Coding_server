@@ -1,6 +1,6 @@
-# PROJECT_STATUS — CODING_SERVER 1.20.0
+# PROJECT_STATUS — CODING_SERVER 1.21.0
 
-Terakhir diperbarui: 2 Des 2026. Status berdasarkan uji nyata di Raspberry Pi 5 (aarch64), CI GitHub, dan
+Terakhir diperbarui: 11 Des 2026. Status berdasarkan uji nyata di Raspberry Pi 5 (aarch64), CI GitHub, dan
 pemakaian APK oleh pemilik proyek di HP.
 
 **Status proyek: SELESAI.** 1.6.0 menyempurnakan fungsi utama aplikasi: **Code Editor sebagai IDE** (lihat
@@ -35,6 +35,14 @@ sandbox **bubblewrap aktif** · `llama-server` (systemd sistem, mode router, `--
 | Dokumentasi | ✅ | README.md (final) + docs/ (18 file) + CHANGELOG 1.5.0 |
 
 `*` = mekanisme agent teruji; keberhasilan menyelesaikan tugas besar bergantung pada kemampuan model lokal.
+
+## Hasil uji aktual (11 Des 2026, 1.21.0) — audit menyeluruh
+- **Pi 5**: 323 tes backend lulus, 0 gagal; cakupan tes 86%; `ruff` bersih; shellcheck bersih.
+- **Editor**: 19/19 uji Chromium headless lulus (CodeMirror diperbarui).
+- **Android**: 49 unit test lulus, lint 0 error, APK rilis (R8) ter-build lokal di Pi (ARM64); dependensi diperbarui; token di Android Keystore.
+- **Keamanan**: pip-audit & npm audit 0 kerentanan; gitleaks 180+ commit bersih; bandit & semgrep tanpa temuan nyata.
+- Perbaikan berasal dari log produksi: 413 batas TPM Groq, koneksi putus, penolakan tool_use_failed di Uji Model,
+  push profil yang gagal. Rincian: docs/CHANGELOG.md (1.21.0).
 
 ## Hasil uji aktual (2 Des 2026, 1.14.0)
 - **Pi 5**: 265 tes backend lulus, 0 dilewati — termasuk LSP asli 17 bahasa (rust-analyzer, dart, zls,

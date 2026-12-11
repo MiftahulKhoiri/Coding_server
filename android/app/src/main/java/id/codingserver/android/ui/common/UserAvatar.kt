@@ -30,7 +30,7 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
-import android.media.ExifInterface
+import androidx.exifinterface.media.ExifInterface
 import id.codingserver.android.data.api.ApiClient
 import id.codingserver.android.data.api.UserOut
 import id.codingserver.android.data.api.apiCall

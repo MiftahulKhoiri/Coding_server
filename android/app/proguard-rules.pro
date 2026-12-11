@@ -19,7 +19,7 @@
 -dontwarn org.conscrypt.**
 -dontwarn org.bouncycastle.**
 -dontwarn org.openjsse.**
-# Tink (dipakai androidx.security:security-crypto) mereferensikan anotasi compile-time saja.
+# Anotasi compile-time yang direferensikan pustaka pihak ketiga (aman diabaikan).
 -dontwarn com.google.errorprone.annotations.**
 -dontwarn javax.annotation.**
 -dontwarn com.google.j2objc.annotations.**
