@@ -13,18 +13,18 @@
     "spesialis_coding",
     "pelaksana_coding"
   ],
-  "catatan": "Kalibrasi 07 Dec 2026: kualitas = varian C (Suhu rendah tanpa berpikir, skor 100.0, 110 dtk/kasus); cepat = varian C (Suhu rendah tanpa berpikir, skor 100.0, 110 dtk/kasus).",
+  "catatan": "Kalibrasi 11 Dec 2026: kualitas = varian A (Resmi + berpikir, skor 100.0, 261 dtk/kasus); cepat = varian C (Suhu rendah tanpa berpikir, skor 99.2, 82 dtk/kasus). Per fungsi: Perencana 100 · Pelaksana 100 · Peninjau 100 · Penjelasan 100.",
   "prompt_tambahan": "",
   "preset": {
     "kualitas": {
-      "temperature": 0.2,
-      "top_p": 0.8,
+      "temperature": 0.6,
+      "top_p": 0.95,
       "top_k": 20,
       "min_p": 0.0,
-      "presence_penalty": 1.5,
+      "presence_penalty": 0.0,
       "repeat_penalty": null,
-      "thinking": false,
-      "max_tokens": 2048
+      "thinking": true,
+      "max_tokens": 4096
     },
     "cepat": {
       "temperature": 0.2,
@@ -38,10 +38,10 @@
     }
   },
   "kalibrasi": {
-    "tanggal": 1796609202.6413808,
-    "run_id": "18bde81bd13f",
+    "tanggal": 1796986779.171784,
+    "run_id": "c678262b05f2",
     "pilihan": {
-      "kualitas": "C",
+      "kualitas": "A",
       "cepat": "C"
     },
     "varian": [
@@ -59,12 +59,18 @@
           "max_tokens": 4096
         },
         "score": 100.0,
-        "avg_seconds": 159.8,
-        "format_ok": 6,
-        "total": 6,
-        "passed": 6,
-        "avg_tps": 1.86,
-        "thinking_tokens": 441
+        "avg_seconds": 261.1,
+        "format_ok": 13,
+        "total": 13,
+        "passed": 13,
+        "avg_tps": 1.74,
+        "thinking_tokens": 4302,
+        "fungsi": {
+          "perencana": 100.0,
+          "pelaksana": 100.0,
+          "peninjau": 100.0,
+          "penjelasan": 100.0
+        }
       },
       {
         "key": "B",
@@ -79,13 +85,19 @@
           "thinking": false,
           "max_tokens": 2048
         },
-        "score": 75.0,
-        "avg_seconds": 114.5,
-        "format_ok": 6,
-        "total": 6,
-        "passed": 4,
-        "avg_tps": 1.8,
-        "thinking_tokens": 0
+        "score": 96.2,
+        "avg_seconds": 96.0,
+        "format_ok": 13,
+        "total": 13,
+        "passed": 12,
+        "avg_tps": 1.74,
+        "thinking_tokens": 0,
+        "fungsi": {
+          "perencana": 100.0,
+          "pelaksana": 100.0,
+          "peninjau": 87.5,
+          "penjelasan": 100.0
+        }
       },
       {
         "key": "C",
@@ -100,18 +112,24 @@
           "thinking": false,
           "max_tokens": 2048
         },
-        "score": 100.0,
-        "avg_seconds": 110.9,
-        "format_ok": 6,
-        "total": 6,
-        "passed": 6,
-        "avg_tps": 1.81,
-        "thinking_tokens": 0
+        "score": 99.2,
+        "avg_seconds": 82.5,
+        "format_ok": 13,
+        "total": 13,
+        "passed": 12,
+        "avg_tps": 1.71,
+        "thinking_tokens": 0,
+        "fungsi": {
+          "perencana": 100.0,
+          "pelaksana": 97.5,
+          "peninjau": 100.0,
+          "penjelasan": 100.0
+        }
       }
     ],
     "saran": []
   },
-  "updated_at": 1796609202.6414812,
+  "updated_at": 1796986779.1718535,
   "kegunaan_label": [
     "Chat umum",
     "Penjelasan kode / tanya-jawab teknis",
