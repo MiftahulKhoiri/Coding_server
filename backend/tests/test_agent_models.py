@@ -24,6 +24,9 @@ async def _handler(request: httpx.Request) -> httpx.Response:
     BODIES.append(body)
     q = REPLIES.get(body["model"]) or []
     text = q.pop(0) if q else DEFAULT
+    if text == "__TOOLFAIL__":  # Groq + gpt-oss: model memanggil tool di soal chat → penyedia menolak (400)
+        return httpx.Response(400, json={"error": {"message": "Tool choice is none, but model called a tool",
+                                                   "type": "invalid_request_error", "code": "tool_use_failed"}})
     chunks = [{"choices": [{"delta": {"content": text}}]},
               {"choices": [], "timings": {"predicted_n": 40, "predicted_per_second": 8.5, "prompt_n": 900}}]
     sse = "".join(f"data: {json.dumps(c)}\n\n" for c in chunks) + "data: [DONE]\n\n"
@@ -580,3 +583,16 @@ def test_chat_case_attempts_are_averaged():
     out = combine_attempts(tries)
     assert out["score"] == 0.67 and out["tokens"] == 30 and out["seconds"] == 4.0
     assert out["output"] == "keliru" and out["note"].startswith("benar 2/3")
+
+
+def test_bench_continues_when_provider_rejects_model_output(client, auth, conn):
+    """gpt-oss di Groq memanggil tool di soal chat (400 tool_use_failed): kasus itu gagal, uji TIDAK dihentikan."""
+    ids = ["jelaskan_rekursi", "jelaskan_filter", "jelaskan_file"]
+    REPLIES["Qwen3.5-uji"] = ["__TOOLFAIL__"] + replies(ids) * 3
+    r = client.post("/api/v1/ai/bench", json={"targets": [{"connection_id": conn, "model": "Qwen3.5-uji"}],
+                                              "cases": ids}, headers=auth)
+    run = wait_bench(client, auth, r.json()["runs"][0]["id"])
+    assert run["status"] == "COMPLETED" and run["done_cases"] == run["total_cases"] == 3, run
+    first = run["results"][0]
+    assert first["score"] < 1 and "ditolak penyedia" in first["note"], first
+    client.delete(f"/api/v1/ai/bench/{run['id']}", headers=auth)

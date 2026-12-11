@@ -91,6 +91,10 @@ PLAN_CALC = J("update_plan", "rencana perbaikan", steps=[
 
 
 CHAT_ATTEMPTS = 3
+TRANSIENT_WAITS = (5.0, 15.0)  # coba ulang satu kasus saat koneksi ke model putus sesaat
+# Penyedia menolak keluaran model (bukan server mati): kasus dihitung gagal, uji berlanjut.
+_MODEL_FAULT = re.compile(r"tool_use_failed|tool choice is none|called a tool|output_parse_failed|"
+                          r"failed to call a function|failed_generation", re.I)
 
 
 @dataclass
@@ -790,12 +794,29 @@ class ModelBench:
                "thinking_tokens": 0, "empty": False}
         note_tok = ai_providers.rate_limit_note.set(lambda m: self._log(run_id, m, "wait"))
         try:
-            await asyncio.wait_for(collect(), self.s.agent_model_timeout)
+            for attempt in range(len(TRANSIENT_WAITS) + 1):
+                try:
+                    await asyncio.wait_for(collect(), self.s.agent_model_timeout)
+                    break
+                except AppError as e:
+                    if parts or not ai_providers.is_transient(e) or attempt >= len(TRANSIENT_WAITS):
+                        raise
+                    self._log(run_id, f"⚠ Koneksi ke model terganggu, coba lagi dalam {int(TRANSIENT_WAITS[attempt])} dtk",
+                              "wait")
+                    rparts.clear()
+                    await asyncio.sleep(TRANSIENT_WAITS[attempt])
         except asyncio.TimeoutError:
             res.update(seconds=round(time.time() - started, 1), note=f"tidak menjawab dalam {self.s.agent_model_timeout} dtk")
             self._log(run_id, f"⏱ {res['note']}", "error")
             return res
         except AppError as e:
+            if _MODEL_FAULT.search(e.message or ""):
+                # Penyedia menolak JAWABAN model (mis. gpt-oss di Groq memanggil tool di soal chat): itu kesalahan
+                # model pada kasus ini, bukan server mati → kasus bernilai 0 dan uji berlanjut.
+                res.update(seconds=round(time.time() - started, 1),
+                           note=f"jawaban model ditolak penyedia (memanggil tool / format rusak): {e.message[:200]}")
+                self._log(run_id, f"❌ {res['note']}", "error")
+                return res
             res.update(seconds=round(time.time() - started, 1), note=f"error penyedia: {e.message}")
             self._log(run_id, f"⚠ {res['note']}", "error")
             return res
