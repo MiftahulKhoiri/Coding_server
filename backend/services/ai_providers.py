@@ -104,16 +104,43 @@ _RETRY_IN = re.compile(r"(?:try again|retry)\s+in\s+([\d.]+)\s*(ms|s|sec|seconds
 _RETRY_HMS = re.compile(r"(?:try again|retry)\s+in\s+(?:(\d+)h)?(?:(\d+)m(?!s))?(?:([\d.]+)s)?", re.I)
 _RETRY_DELAY = re.compile(r'"retryDelay"\s*:\s*"([\d.]+)s"')
 _LIMIT_USED = re.compile(r"Limit\s+(\d+),\s*Used\s+(\d+),\s*Requested\s+(\d+)", re.I)
+# Groq 413: "... tokens per minute (TPM): Limit 6000, Requested 7340, please reduce your message size"
+_LIMIT_REQ = re.compile(r"Limit\s+(\d+)(?:,\s*Used\s+\d+)?,\s*Requested\s+(\d+)", re.I)
+TRANSIENT_CODES = ("ai_unreachable",)
 
 
 class RateLimited(AppError):
     """Penyedia menjawab 429 (kuota per menit). retry_after: detik yang diminta penyedia (None = tidak disebut);
-    too_large: satu permintaan saja sudah melebihi batas per menit → menunggu tidak akan menolong."""
+    too_large: satu permintaan saja sudah melebihi batas per menit → menunggu tidak akan menolong;
+    limit_tokens: batas token per menit dari pesan penyedia (None = tidak disebut)."""
 
-    def __init__(self, message: str, retry_after: float | None, too_large: bool = False):
+    def __init__(self, message: str, retry_after: float | None, too_large: bool = False,
+                 limit_tokens: int | None = None):
         super().__init__(message, code="ai_rate_limit", status_code=502)
         self.retry_after = retry_after
         self.too_large = too_large
+        self.limit_tokens = limit_tokens
+
+
+class RequestTooLarge(AppError):
+    """Penyedia menjawab 413: satu permintaan (prompt + max_tokens) melebihi batas token penyedia.
+    Agent memangkas riwayat agar muat di ``limit_tokens``; bila tetap tidak muat, pindah ke model cadangan."""
+
+    too_large = True
+
+    def __init__(self, message: str, limit_tokens: int | None):
+        super().__init__(message, code="ai_too_large", status_code=502)
+        self.limit_tokens = limit_tokens
+
+
+def is_transient(e: BaseException) -> bool:
+    """Gangguan sesaat (koneksi putus, server penyedia 5xx) yang layak dicoba ulang tanpa mengubah permintaan."""
+    if not isinstance(e, AppError) or isinstance(e, (RateLimited, RequestTooLarge)):
+        return False
+    if e.code in TRANSIENT_CODES:
+        return True
+    m = re.search(r"menjawab (5\d\d)", e.message or "")
+    return bool(m) and m.group(1) in ("500", "502", "503", "504", "529")
 
 
 def _retry_after(resp: httpx.Response, body: str) -> float | None:
@@ -145,7 +172,11 @@ def _err(resp: httpx.Response, body: str) -> AppError:
     if resp.status_code == 429:
         lu = _LIMIT_USED.search(msg)
         too_large = bool(lu and int(lu.group(3)) > int(lu.group(1)))
-        return RateLimited(f"Penyedia AI menjawab 429: {msg}", _retry_after(resp, body), too_large)
+        return RateLimited(f"Penyedia AI menjawab 429: {msg}", _retry_after(resp, body), too_large,
+                           int(lu.group(1)) if lu else None)
+    if resp.status_code == 413:
+        lr = _LIMIT_REQ.search(msg)
+        return RequestTooLarge(f"Penyedia AI menjawab 413: {msg}", int(lr.group(1)) if lr else None)
     code = "ai_auth" if resp.status_code in (401, 403) else "ai_error"
     return AppError(f"Penyedia AI menjawab {resp.status_code}: {msg}", code=code, status_code=502)
 

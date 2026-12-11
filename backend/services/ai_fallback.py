@@ -18,7 +18,7 @@ import time
 
 from backend.core.exceptions import AppError, NotFound
 from backend.core.logging import get_logger
-from backend.services.ai_providers import RateLimited
+from backend.services.ai_providers import RateLimited, RequestTooLarge
 
 log = get_logger("ai_fallback")
 
@@ -35,7 +35,7 @@ CONTINUE_PROMPT = ("Jawabanmu sebelumnya terputus karena batas penyedia. Lanjutk
 
 def is_quota_error(e: BaseException) -> bool:
     """Error yang layak dipindah ke model lain (kuota/token habis), bukan error kode/permintaan biasa."""
-    if isinstance(e, RateLimited):
+    if isinstance(e, (RateLimited, RequestTooLarge)):
         return True
     if not isinstance(e, AppError):
         return False

@@ -14,6 +14,8 @@ SEEN: list[dict] = []
 DELAY = {"s": 0.0}
 CTX_FAIL = {"n": 0}
 RATE_429 = {"n": 0}  # jumlah permintaan berikutnya yang dijawab 429 (batas per menit penyedia online)
+TPM_413 = {"n": 0, "limit": 6000}  # permintaan berikutnya ditolak 413 "Request too large" (batas token/menit Groq)
+DROP = {"n": 0}  # permintaan berikutnya gagal tersambung (koneksi putus sesaat)
 SLOW_FROM = {"n": None, "s": 30.0}  # permintaan chat ke-n dst. dibuat lambat (model "berpikir" lama)  # jumlah permintaan berikutnya yang ditolak "konteks terlampaui" (seperti llama-server)
 
 
@@ -28,6 +30,16 @@ async def _handler(request: httpx.Request) -> httpx.Response:
     if request.url.host == "habis.agent":  # penyedia online gratis: kuota harian habis
         return httpx.Response(429, json={"error": {"message": "Rate limit reached on tokens per day (TPD). "
                                                               "Please try again in 9m30s."}})
+    if DROP["n"] > 0:
+        DROP["n"] -= 1
+        raise httpx.ConnectError("koneksi putus (uji)", request=request)
+    if TPM_413["n"] > 0:
+        TPM_413["n"] -= 1
+        SEEN.append({"rejected": True, **json.loads(request.content)})
+        return httpx.Response(413, json={"error": {"message": (
+            "Request too large for model `coder` in organization `org_x` service tier `on_demand` on tokens per "
+            f"minute (TPM): Limit {TPM_413['limit']}, Requested 9000, please reduce your message size and try again."),
+            "type": "tokens", "code": "rate_limit_exceeded"}})
     if RATE_429["n"] > 0:
         RATE_429["n"] -= 1
         return httpx.Response(429, json={"error": {"message": "Rate limit reached ... Please try again in 0.01s."}})
@@ -51,6 +63,9 @@ def fake(monkeypatch):
     DELAY["s"] = 0.0
     CTX_FAIL["n"] = 0
     RATE_429["n"] = 0
+    TPM_413["n"] = 0
+    TPM_413["limit"] = 6000
+    DROP["n"] = 0
     SLOW_FROM["n"] = None
     AgentService._ctx_tokens.clear()
     # Skrip tes lama tidak menyertakan putaran tinjau-diff; tes khusus menyalakannya lagi.
@@ -656,3 +671,67 @@ def test_agent_switches_online_model_when_quota_runs_out(client, auth, project):
         client.post("/api/v1/ai/unload", headers=auth)
         for cid in ids:
             client.delete(f"/api/v1/ai/connections/{cid}", headers=auth)
+
+
+def test_provider_errors_classified():
+    """413 batas token/menit dikenali beserta limitnya; koneksi putus & 5xx = gangguan sesaat."""
+    from backend.core.exceptions import AppError
+    from backend.services.ai_fallback import is_quota_error
+
+    req = httpx.Request("POST", "http://x/v1/chat/completions")
+    e = ai_providers._err(httpx.Response(413, request=req), json.dumps({"error": {"message":
+        "Request too large for model `m` on tokens per minute (TPM): Limit 6000, Requested 7340, please reduce"}}))
+    assert isinstance(e, ai_providers.RequestTooLarge) and e.limit_tokens == 6000 and e.too_large
+    assert is_quota_error(e) and not ai_providers.is_transient(e)
+    assert ai_providers.is_transient(AppError("Koneksi ke penyedia AI terputus: x", code="ai_unreachable"))
+    assert ai_providers.is_transient(AppError("Penyedia AI menjawab 503: overloaded", code="ai_error"))
+    assert not ai_providers.is_transient(AppError("Penyedia AI menjawab 400: bad", code="ai_error"))
+    assert not ai_providers.is_transient(ai_providers.RateLimited("Penyedia AI menjawab 429: x", 1))
+
+
+def test_agent_trims_to_provider_tpm_limit(client, auth, project, model):
+    """Groq 413 'Request too large' (TPM 6000): riwayat & max_tokens dipangkas agar muat, task tetap selesai."""
+    SCRIPT.extend([J("list_dir"), J("finish", summary="ok setelah dipangkas ke batas TPM")])
+    TPM_413["n"] = 1
+    tid = client.post("/api/v1/agent/tasks", json={"project_id": project, "description": "cek batas tpm"},
+                      headers=auth).json()["id"]
+    t = wait_status(client, auth, tid, {"COMPLETED", "FAILED"})
+    assert t["status"] == "COMPLETED", t
+    ev = client.get(f"/api/v1/agent/tasks/{tid}/events", headers=auth).json()["events"]
+    trims = [e["data"] for e in ev if e["kind"] == "context_trim"]
+    assert trims and trims[0]["n_ctx"] == int(6000 * 0.85)
+    assert SEEN[0].get("rejected") and not SEEN[1].get("rejected")
+    assert SEEN[1]["max_tokens"] <= int(6000 * 0.85) // 3
+
+
+def test_agent_tpm_limit_too_small_fails_clearly(client, auth, project, model):
+    """Batas TPM terlalu kecil untuk agent dan tidak ada cadangan: task gagal dengan pesan 413 yang jelas."""
+    TPM_413["n"], TPM_413["limit"] = 1, 1000
+    tid = client.post("/api/v1/agent/tasks", json={"project_id": project, "description": "x"}, headers=auth).json()["id"]
+    t = wait_status(client, auth, tid, {"COMPLETED", "FAILED", "PAUSED"})
+    assert t["status"] == "FAILED" and "413" in t["error"], t
+
+
+def test_agent_retries_transient_connection_drop(client, auth, project, model, monkeypatch):
+    """Koneksi ke model putus sesaat: langkah dicoba ulang dan task selesai (dulu langsung FAILED)."""
+    from backend.services import agent_service
+    monkeypatch.setattr(agent_service, "TRANSIENT_WAITS", (0.05, 0.05))
+    DROP["n"] = 2
+    SCRIPT.extend([J("list_dir"), J("finish", summary="ok setelah koneksi pulih")])
+    tid = client.post("/api/v1/agent/tasks", json={"project_id": project, "description": "x"}, headers=auth).json()["id"]
+    t = wait_status(client, auth, tid, {"COMPLETED", "FAILED", "PAUSED"})
+    assert t["status"] == "COMPLETED", t
+
+
+def test_agent_pauses_when_connection_stays_down(client, auth, project, model, monkeypatch):
+    """Koneksi tetap putus setelah semua coba ulang: task DIJEDA (bisa dilanjutkan), bukan gagal."""
+    from backend.services import agent_service
+    monkeypatch.setattr(agent_service, "TRANSIENT_WAITS", (0.05,))
+    DROP["n"] = 2
+    tid = client.post("/api/v1/agent/tasks", json={"project_id": project, "description": "x"}, headers=auth).json()["id"]
+    t = wait_status(client, auth, tid, {"COMPLETED", "FAILED", "PAUSED"})
+    assert t["status"] == "PAUSED" and "Lanjutkan" in t["current_op"], t
+    SCRIPT.extend([J("finish", summary="dilanjutkan")])
+    assert client.post(f"/api/v1/agent/tasks/{tid}/resume", headers=auth).status_code == 200
+    t = wait_status(client, auth, tid, {"COMPLETED", "FAILED"})
+    assert t["status"] == "COMPLETED", t

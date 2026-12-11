@@ -37,6 +37,8 @@ CHARS_PER_TOKEN = 3       # perkiraan aman untuk kode/teks campuran (Qwen ±3,5�
 _CTX_ERR = re.compile(r"exceeds? the (?:available )?context|context size|context length", re.I)
 _CTX_SIZE = re.compile(r"context (?:size|length)\D{0,20}(\d{3,7})", re.I)
 KEEP_RECENT = 6           # hasil tool terakhir yang tidak dipangkas
+TPM_MIN_TOKENS = 2500     # batas token/menit penyedia di bawah ini tidak cukup untuk agent → pakai model cadangan
+TRANSIENT_WAITS = (5.0, 15.0, 30.0)  # jeda coba ulang saat koneksi ke model putus sesaat
 MAX_PARSE_FAILS = 3
 FREE_PLAN_UPDATES = 8      # update_plan yang tidak dihitung sebagai langkah
 ESCALATE_AFTER_PARSE = 2  # balasan salah format berturut-turut sebelum eskalasi ke model yang lebih kuat
@@ -815,7 +817,7 @@ class AgentService:
                 live["model"] = tgt[1]
                 fast = ai_providers.rate_limit_fast_fail.set(i < len(cands) - 1)
                 try:
-                    return await self._ask_model_live(task_id, messages, tgt, role, live)
+                    return await self._ask_model_retry(task_id, messages, tgt, role, live)
                 except AppError as e:
                     if not is_quota_error(e) or len(cands) < 2:
                         raise
@@ -837,6 +839,26 @@ class AgentService:
         finally:
             if self._live.get(task_id) is live:
                 self._live.pop(task_id, None)
+
+    async def _ask_model_retry(self, task_id: str, messages: list[dict], target: tuple[str, str], role: str,
+                               live: dict) -> tuple[str, str, dict]:
+        """Satu langkah model; gangguan sesaat (koneksi putus, 5xx) dicoba ulang dengan jeda bertahap."""
+        for attempt in range(len(TRANSIENT_WAITS) + 1):
+            try:
+                return await self._ask_model_live(task_id, messages, target, role, live)
+            except AppError as e:
+                if not ai_providers.is_transient(e) or attempt >= len(TRANSIENT_WAITS):
+                    raise
+                wait = TRANSIENT_WAITS[attempt]
+                log.info("Task %s: gangguan model %s (%s), coba lagi %d/%d dalam %.0f dtk",
+                         task_id, target[1], e.message[:120], attempt + 1, len(TRANSIENT_WAITS), wait)
+                self._update(task_id, current_op=f"⚠️ Koneksi ke model terganggu — coba lagi "
+                                                 f"{attempt + 1}/{len(TRANSIENT_WAITS)} dalam {int(wait)} dtk",
+                             last_activity=_now())
+                live.update(phase="loading", tokens=0, reasoning_tokens=0, first_token_s=None, tps=None, text="",
+                            started=time.time())
+                await asyncio.sleep(wait)
+        raise AssertionError("tidak tercapai")
 
     async def _ask_model_live(self, task_id: str, messages: list[dict], target: tuple[str, str], role: str,
                               live: dict) -> tuple[str, str, dict]:
@@ -907,13 +929,23 @@ class AgentService:
                 await asyncio.wait_for(collect(), self.s.agent_model_timeout)
             except AppError as e:
                 m = _CTX_ERR.search(e.message or "")
-                if not m or parts:
+                lim = getattr(e, "limit_tokens", None) if getattr(e, "too_large", False) else None
+                if parts or not (m or lim):
                     raise
-                # Konteks model terlampaui: catat ukurannya, pangkas riwayat lebih kuat, coba sekali lagi.
                 sent = sum(len(str(x.get("content") or "")) for x in messages)
-                size = _CTX_SIZE.search(e.message or "")
-                known = int(size.group(1)) if size else max(2048, int(sent / CHARS_PER_TOKEN * 0.8))
-                self._ctx_tokens[model] = min(self._ctx_tokens.get(model, known), known)
+                if lim:
+                    # Batas token per menit penyedia online (mis. Groq 413 "Request too large"): satu permintaan
+                    # (prompt + max_tokens) harus muat di bawah batas itu. Terlalu kecil → model cadangan.
+                    cap = int(lim * 0.85)
+                    if cap < TPM_MIN_TOKENS:
+                        raise
+                    max_tok = min(int(max_tok or 2048), max(512, cap // 3))
+                    self._ctx_tokens[model] = min(self._ctx_tokens.get(model, cap), cap)
+                else:
+                    # Konteks model terlampaui: catat ukurannya, pangkas riwayat lebih kuat, coba sekali lagi.
+                    size = _CTX_SIZE.search(e.message or "")
+                    known = int(size.group(1)) if size else max(2048, int(sent / CHARS_PER_TOKEN * 0.8))
+                    self._ctx_tokens[model] = min(self._ctx_tokens.get(model, known), known)
                 budget = min(int(sent * 0.7), self._budget(model, int(max_tok or 2048)))
                 messages = self._compact(messages, budget)
                 live["approx_prompt_tokens"] = sum(len(str(x.get("content") or "")) for x in messages) // 4
@@ -980,6 +1012,14 @@ class AgentService:
                 self._event(task_id, "status", {"status": "CANCELLED", "message": "Dibatalkan"})
             raise
         except AppError as e:
+            if ai_providers.is_transient(e) or (isinstance(e, ai_providers.RateLimited) and not e.too_large):
+                # Koneksi/penyedia masih terganggu setelah dicoba ulang: jeda (checkpoint tetap), bukan gagal.
+                log.warning("Task agen %s dijeda otomatis: %s", task_id, e.message)
+                self._live.pop(task_id, None)
+                msg = f"Dijeda otomatis: {e.message[:200]} — ketuk Lanjutkan setelah koneksi pulih"
+                self._set_stage(task_id, "PAUSED", msg)
+                self._event(task_id, "status", {"status": "PAUSED", "message": msg})
+                return
             log.warning("Task agen %s gagal: %s", task_id, e.message)
             self._fail(task_id, e.message)
         except Exception as e:  # jangan biarkan task menggantung tanpa status
@@ -1056,7 +1096,11 @@ class AgentService:
                         self._save_checkpoint(task_id, messages, extra())
                         continue
                     self._save_checkpoint(task_id, messages, extra())
-                    raise AppError(f"Model {target[1]} gagal: {msg}", code="ai_error")
+                    if isinstance(e, ai_providers.RateLimited):
+                        raise
+                    raise AppError(f"Model {target[1]} gagal: {msg}",
+                                   code=e.code if isinstance(e, AppError) and ai_providers.is_transient(e)
+                                   else "ai_error")
                 steps_used += 1
                 self._update(task_id, steps_used=steps_used, model=model, connection_id=target[0])
                 messages.append({"role": "assistant", "content": text})
