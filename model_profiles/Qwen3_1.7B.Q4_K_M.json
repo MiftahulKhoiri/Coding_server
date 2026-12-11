@@ -10,7 +10,7 @@
     "penjelasan_coding",
     "pelaksana_coding"
   ],
-  "catatan": "Kalibrasi 26 Nov 2026: kualitas = varian A (Resmi + berpikir, skor 65.0, 104 dtk/kasus); cepat = varian A (Resmi + berpikir, skor 65.0, 104 dtk/kasus).",
+  "catatan": "Kalibrasi 11 Dec 2026: kualitas = varian C (Suhu rendah tanpa berpikir, skor 100.0, 4 dtk/kasus); cepat = varian C (Suhu rendah tanpa berpikir, skor 100.0, 4 dtk/kasus). Per fungsi: Penjelasan 100. Tes sebagian (3 kasus).",
   "prompt_tambahan": "",
   "preset": {
     "kualitas": {
@@ -35,11 +35,11 @@
     }
   },
   "kalibrasi": {
-    "tanggal": 1795688015.9142277,
-    "run_id": "a2fe9d32fc31",
+    "tanggal": 1796994567.508335,
+    "run_id": "4bdef45d3c2a",
     "pilihan": {
-      "kualitas": "A",
-      "cepat": "A"
+      "kualitas": "C",
+      "cepat": "C"
     },
     "varian": [
       {
@@ -55,13 +55,16 @@
           "thinking": true,
           "max_tokens": 4096
         },
-        "score": 65.0,
-        "avg_seconds": 104.9,
-        "format_ok": 6,
-        "total": 6,
+        "score": 100.0,
+        "avg_seconds": 39.9,
+        "format_ok": 3,
+        "total": 3,
         "passed": 3,
-        "avg_tps": 5.83,
-        "thinking_tokens": 2998
+        "avg_tps": 8.94,
+        "thinking_tokens": 908,
+        "fungsi": {
+          "penjelasan": 100.0
+        }
       },
       {
         "key": "B",
@@ -76,13 +79,16 @@
           "thinking": false,
           "max_tokens": 2048
         },
-        "score": 48.3,
-        "avg_seconds": 19.7,
-        "format_ok": 6,
-        "total": 6,
+        "score": 66.7,
+        "avg_seconds": 5.7,
+        "format_ok": 3,
+        "total": 3,
         "passed": 2,
-        "avg_tps": 6.29,
-        "thinking_tokens": 0
+        "avg_tps": 9.2,
+        "thinking_tokens": 0,
+        "fungsi": {
+          "penjelasan": 66.7
+        }
       },
       {
         "key": "C",
@@ -97,18 +103,21 @@
           "thinking": false,
           "max_tokens": 2048
         },
-        "score": 45.8,
-        "avg_seconds": 17.0,
-        "format_ok": 6,
-        "total": 6,
-        "passed": 2,
-        "avg_tps": 6.29,
-        "thinking_tokens": 0
+        "score": 100.0,
+        "avg_seconds": 4.8,
+        "format_ok": 3,
+        "total": 3,
+        "passed": 3,
+        "avg_tps": 9.25,
+        "thinking_tokens": 0,
+        "fungsi": {
+          "penjelasan": 100.0
+        }
       }
     ],
     "saran": []
   },
-  "updated_at": 1795688015.914293,
+  "updated_at": 1796994567.508395,
   "kegunaan_label": [
     "Chat umum",
     "Penjelasan kode / tanya-jawab teknis",
