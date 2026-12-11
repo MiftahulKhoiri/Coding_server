@@ -111,9 +111,14 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
+          # APK bertanda tangan debug TIDAK pernah diterbitkan: HP yang sudah memasang APK rilis akan menolak
+          # pembaruannya ("tanda tangan beda"). Tanpa secret, APK hanya tersedia sebagai artifact build.
+          if [ "$SIGNING" != "release" ]; then
+            echo "::error::APK tidak diterbitkan: secret ANDROID_KEYSTORE_PASSWORD belum diisi (APK debug hanya di artifact)."
+            exit 1
+          fi
           gh release delete android-latest --yes --cleanup-tag || true
           NOTE="APK otomatis dari commit ${{ github.sha }}. Instal di HP Android 8.0 ke atas. Aplikasi memeriksa pembaruan dari rilis ini (Pengaturan > Periksa pembaruan)."
-          if [ "$SIGNING" = "debug" ]; then NOTE="$NOTE PERINGATAN: ditandatangani kunci debug karena secret ANDROID_KEYSTORE_PASSWORD belum diisi."; fi
           gh release create android-latest "$RUNNER_TEMP/CodingServer.apk" \
             --title "Coding Server Android (build #${{ github.run_number }})" \
             --notes "$NOTE" \

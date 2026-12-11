@@ -37,5 +37,7 @@ jobs:
       - run: pip install -r requirements-dev.txt -c constraints.txt
       - name: Status engine
         run: python scripts/health_check.py --engines --url ""
+      - name: Lint (ruff)
+        run: ruff check backend scripts
       - name: Pytest
         run: python -m pytest -q -p no:logging backend/tests
