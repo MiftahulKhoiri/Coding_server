@@ -596,3 +596,40 @@ def test_bench_continues_when_provider_rejects_model_output(client, auth, conn):
     first = run["results"][0]
     assert first["score"] < 1 and "ditolak penyedia" in first["note"], first
     client.delete(f"/api/v1/ai/bench/{run['id']}", headers=auth)
+
+
+def test_profile_git_push_retries_after_failure(client, tmp_path, monkeypatch):
+    """Push gagal (remote tidak terjangkau): status 'tertunda' + coba lagi otomatis; setelah pulih profil ter-push."""
+    import subprocess
+    import types
+
+    from backend.services import model_profiles
+    from backend.services.model_profiles import ModelProfiles
+
+    def git(*a, cwd):
+        return subprocess.run(["git", *a], cwd=cwd, check=True, capture_output=True, text=True).stdout
+
+    remote, repo = tmp_path / "remote.git", tmp_path / "repo"
+    git("init", "-q", "--bare", "-b", "main", str(remote), cwd=tmp_path)
+    git("clone", "-q", str(remote), str(repo), cwd=tmp_path)
+    git("config", "user.email", "t@t", cwd=repo); git("config", "user.name", "t", cwd=repo)
+    (repo / "a.txt").write_text("x\n"); git("add", ".", cwd=repo); git("commit", "-qm", "awal", cwd=repo)
+    git("push", "-q", "origin", "HEAD:main", cwd=repo)
+    hidden = tmp_path / "hilang.git"
+    remote.rename(hidden)  # jaringan "putus": remote tidak ada
+    monkeypatch.setattr(model_profiles, "PUSH_RETRY_WAITS", (0.3,))
+    settings = types.SimpleNamespace(base_dir=repo, model_profiles_dir=repo / "model_profiles", model_profiles_git=True)
+    prof = ModelProfiles(settings, client.app.state.services.db)
+
+    async def go():
+        prof.save(prof.default("Qwen3.5-4B-uji"), "manual", sync=False)
+        return await prof.sync("Qwen3.5-4B-uji", "uji coba ulang")
+
+    st = client.portal.call(go)
+    assert st["status"] == "tertunda" and "dicoba lagi" in st["message"], st
+    hidden.rename(remote)  # jaringan pulih
+    end = time.time() + 10
+    while (prof.sync_status("Qwen3.5-4B-uji") or {}).get("status") != "ok":
+        assert time.time() < end, prof.sync_status("Qwen3.5-4B-uji")
+        time.sleep(0.1)
+    assert "uji coba ulang" in git("log", "--format=%s", "main", cwd=remote)

@@ -8,6 +8,8 @@
   Hasil yang bagus disimpan otomatis; yang belum bagus menjadi draf "perlu penyesuaian" + saran.
 * Setiap kali profil disimpan, file di-commit & di-push ke GitHub (bila server berada di repo git) agar
   tidak hilang. Status sinkron disimpan di DB (bukan di file, supaya file tetap bersih setelah commit).
+  Push yang gagal (jaringan putus) dicoba lagi otomatis; kredensial yang belum diatur dilaporkan dengan jelas.
+  Matikan dengan CS_MODEL_PROFILES_GIT=0 (mis. di mesin uji yang tidak boleh push).
 """
 from __future__ import annotations
 
@@ -35,6 +37,7 @@ PURPOSES = {
 PRESET_KEYS = ("temperature", "top_p", "top_k", "min_p", "presence_penalty", "repeat_penalty", "thinking", "max_tokens")
 GOOD_SCORE = 60          # skor minimal agar hasil kalibrasi disimpan otomatis
 FAST_TOLERANCE = 5       # preset "cepat" boleh sampai 5 poin di bawah skor terbaik
+PUSH_RETRY_WAITS = (60, 300, 1800)  # push profil yang gagal (jaringan putus) dicoba lagi otomatis
 
 
 def _p(temperature, top_p, top_k=None, min_p=None, presence=None, repeat=None, thinking=None, max_tokens=2048) -> dict:
@@ -422,10 +425,34 @@ class ModelProfiles:
             if code and "nothing" not in out and "no changes" not in out:
                 self._set_sync(model, "gagal", f"git commit: {out}")
                 return self.sync_status(model)
+        return await self._push(model)
+
+    async def _push(self, model: str, attempt: int = 0) -> dict | None:
+        """Push commit profil. Gagal → status 'tertunda' dan dicoba lagi otomatis (1 mnt, 5 mnt, 30 mnt):
+        commit lokal yang belum ter-push ikut terkirim pada push berikutnya, jadi tidak ada profil yang hilang."""
+        async with self._git_lock:
             code, out = await self._git("push", "-q", "origin", "HEAD", timeout=120)
-            if code:
-                self._set_sync(model, "gagal", "Tersimpan di server, belum ter-push ke GitHub: " + out)
-                log.warning("Push profil %s gagal: %s", model, out)
-            else:
-                self._set_sync(model, "ok", "Tersimpan di server & GitHub")
+        if not code:
+            self._set_sync(model, "ok", "Tersimpan di server & GitHub")
+            return self.sync_status(model)
+        hint = ""
+        if re.search(r"could not read Username|Authentication failed|terminal prompts disabled", out):
+            hint = " Kredensial GitHub belum diatur di mesin server (mis. `gh auth login`)."
+        elif re.search(r"rejected|non-fast-forward|fetch first", out):
+            hint = " GitHub lebih baru dari server: perbarui server (git pull) lalu simpan profil lagi."
+        if attempt < len(PUSH_RETRY_WAITS) and not hint.startswith(" GitHub lebih baru"):
+            wait = PUSH_RETRY_WAITS[attempt]
+            self._set_sync(model, "tertunda", f"Tersimpan di server; push ke GitHub dicoba lagi dalam {wait // 60} mnt."
+                                              f"{hint} ({out[:150]})")
+            log.warning("Push profil %s gagal (coba lagi %d dtk): %s", model, wait, out)
+            asyncio.get_running_loop().create_task(self._push_later(model, attempt + 1, wait))
+        else:
+            self._set_sync(model, "gagal", f"Tersimpan di server, belum ter-push ke GitHub.{hint} ({out[:150]})")
+            log.warning("Push profil %s gagal: %s", model, out)
         return self.sync_status(model)
+
+    async def _push_later(self, model: str, attempt: int, wait: float) -> None:
+        await asyncio.sleep(wait)
+        st = self.sync_status(model) or {}
+        if st.get("status") == "tertunda":  # sudah ter-push oleh simpanan lain → lewati
+            await self._push(model, attempt)
