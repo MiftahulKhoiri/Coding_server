@@ -1042,15 +1042,7 @@ class AgentService:
         svc.projects.get(row["project_id"], user)  # akses proyek masih sah?
         ai_perms = intersect_for_ai(user["perms"])
         ck = json.loads(row["checkpoint"]) if row.get("checkpoint") else {}
-        ast = ck.get("agent_state") or {}
-        task = {"id": task_id, "project_id": row["project_id"], "auto_apply": bool(row["auto_apply"]),
-                "_plan": json.loads(row.get("plan") or "[]"), "_runs": ck.get("runs", []),
-                # status peran/eskalasi/peninjauan (ikut checkpoint agar bertahan saat dijeda/restart)
-                "_esc_role": ast.get("esc_role"), "_esc_left": int(ast.get("esc_left") or 0),
-                "_reviews": int(ast.get("reviews") or 0), "_review_pending": bool(ast.get("review_pending")),
-                "_fail_runs": int(ast.get("fail_runs") or 0), "_free_plans": int(ast.get("free_plans") or 0),
-                "_diff_reviews": int(ast.get("diff_reviews") or 0),
-                "_diff_reviewed_at": int(ast.get("diff_reviewed_at") or 0)}
+        task = self._task_state(task_id, row, ck)
         messages = self._messages(row, ai_perms)
         steps_used = row["steps_used"]
         parse_fails = 0
@@ -1063,11 +1055,7 @@ class AgentService:
         fail_limit = max(1, int(svc.ai.agent_models().get("escalate_after_failures") or 2))
 
         def extra(pc: dict | None = None) -> dict:
-            return {"runs": task["_runs"], "pending_call": pc, "agent_state": {
-                "esc_role": task["_esc_role"], "esc_left": task["_esc_left"], "reviews": task["_reviews"],
-                "review_pending": task["_review_pending"], "fail_runs": task["_fail_runs"],
-                "free_plans": task["_free_plans"], "diff_reviews": task["_diff_reviews"],
-                "diff_reviewed_at": task["_diff_reviewed_at"]}}
+            return self._checkpoint_extra(task, pc)
 
         while True:
             if task_id in self._pause:
@@ -1140,29 +1128,8 @@ class AgentService:
                     if filled is not None:
                         pending_call["code"] = filled
                 self._event(task_id, "thought", {"text": pending_call["thought"], "role": role, "model": model, **stats})
-                diff_text = self._diff_review_text(task_id, task) if call["tool"] == "finish" else None
-                if diff_text is not None:
-                    # Tinjau-diri: agen membaca ulang diff gabungan semua perubahannya sebelum boleh selesai
-                    # (tidak menghabiskan langkah; diulang bila ada proposal baru setelah tinjauan terakhir).
-                    task["_diff_reviews"] += 1
-                    steps_used = max(0, steps_used - 1)
-                    self._update(task_id, steps_used=steps_used)
-                    messages.append({"role": "user", "content": DIFF_REVIEW_PROMPT.format(diff=diff_text)})
-                    self._event(task_id, "diff_review", {"round": task["_diff_reviews"], "chars": len(diff_text)})
-                    self._set_stage(task_id, "REVIEWING", "Agen membaca ulang semua perubahannya (diff) sebelum selesai")
-                    self._save_checkpoint(task_id, messages, extra())
-                    pending_call = None
-                    continue
-                if role == "reviewer":
-                    task["_review_pending"] = False
-                    self._event(task_id, "review", {"model": model, "approved": call["tool"] == "finish"})
-                elif (call["tool"] == "finish" and svc.ai.role_target("reviewer") is not None
-                      and task["_reviews"] < MAX_REVIEWS):
-                    # Tahan dulu: Peninjau memeriksa hasil sebelum task dinyatakan selesai.
-                    task["_reviews"] += 1
-                    task["_review_pending"] = True
-                    messages.append({"role": "user", "content": REVIEW_PROMPT})
-                    self._set_stage(task_id, "REVIEWING", "Peninjau memeriksa hasil sebelum task selesai")
+                held, steps_used = self._hold_finish(task_id, task, call["tool"], role, model, messages, steps_used)
+                if held:  # finish ditahan untuk tinjau-diri diff / Peninjau
                     self._save_checkpoint(task_id, messages, extra())
                     pending_call = None
                     continue
@@ -1180,12 +1147,7 @@ class AgentService:
             runs_before = len(task["_runs"])
             task["_last_job"] = None
             targs = pending_call["args"] if isinstance(pending_call["args"], dict) else {}
-            act = {"id": self._next_act_id(), "kind": "tool", "tool": name,
-                   "args": self._clip_args(pending_call["args"]), "path": targs.get("path"),
-                   "code": (pending_call.get("code") or "")[:ACT_TEXT], "thought": pending_call.get("thought", ""),
-                   "started": _now(), "done": False, "ok": None, "output": "", "file": None, "_task": task}
-            if name == "read_file":
-                act["file"] = self._read_for_live(root, targs.get("path"))
+            act = self._tool_activity(task, root, name, pending_call, targs)
             self._activity[task_id] = act
             self._notify(task_id)
             try:
@@ -1206,40 +1168,111 @@ class AgentService:
                 act["file"] = self._read_for_live(root, targs.get("path")) or act.get("file")
             self._notify(task_id)
             pending_call = None
-            sig = f"{name}|{obs[:200]}" if not ok else None
-            same_err["n"] = (same_err["n"] + 1 if sig == same_err["sig"] else 1) if sig else 0
-            same_err["sig"] = sig
-            if same_err["n"] >= 2:
-                obs += ("\nPERINGATAN: kesalahan yang SAMA terulang. Jangan kirim panggilan yang sama lagi; "
-                        "ikuti contoh format di atas dengan tepat.")
-                if task["_esc_left"] == 0:
-                    cur = self._target(self._pick_role(task))
-                    if self._escalate(task_id, task, f"Error yang sama terulang {same_err['n']}x ({name})", cur):
-                        same_err["n"] = 0
+            obs = self._note_repeated_error(task_id, task, name, ok, obs, same_err)
             if len(task["_runs"]) > runs_before:
-                r = task["_runs"][-1]
-                last_failed_run = not (r["status"] == "COMPLETED" and r["exit_code"] == 0)
-                task["_fail_runs"] = task["_fail_runs"] + 1 if last_failed_run else 0
-                if task["_fail_runs"] >= fail_limit and task["_esc_left"] == 0:
-                    cur = self._target(self._pick_role(task))
-                    if self._escalate(task_id, task, f"Verifikasi gagal {task['_fail_runs']} kali berturut-turut", cur):
-                        task["_fail_runs"] = 0
+                last_failed_run = self._note_run_result(task_id, task, fail_limit)
             self._event(task_id, "observation", {"tool": name, "ok": ok, "text": obs[:8000]})
             if name == "update_plan" and ok:
-                self._update(task_id, plan=json.dumps(task["_plan"], ensure_ascii=False))
-                self._event(task_id, "plan", {"steps": task["_plan"]})
-                # Memperbarui rencana hanya pencatatan: tidak menghabiskan jatah langkah (maks FREE_PLAN_UPDATES
-                # kali per task supaya tidak bisa jadi loop tanpa akhir).
-                if task["_free_plans"] < FREE_PLAN_UPDATES and steps_used > 0:
-                    task["_free_plans"] += 1
-                    steps_used -= 1
-                    self._update(task_id, steps_used=steps_used)
+                steps_used = self._note_plan_update(task_id, task, steps_used)
             self._update(task_id, progress=self._progress(task, steps_used, row["max_steps"]))
             messages.append({"role": "user", "content": f"[hasil tool {name}]\n{obs}"})
             self._save_checkpoint(task_id, messages, extra())
             if name == "finish" and ok:
                 self._finish(task_id, task, steps_used, task.get("_finish") or {})
                 return
+
+    # ---------- bagian _loop yang dipisah (status task, gerbang finish, pembukuan hasil tool) ----------
+    @staticmethod
+    def _task_state(task_id: str, row: dict, ck: dict) -> dict:
+        """Status kerja task dari baris DB + checkpoint (peran/eskalasi/peninjauan ikut checkpoint)."""
+        ast = ck.get("agent_state") or {}
+        return {"id": task_id, "project_id": row["project_id"], "auto_apply": bool(row["auto_apply"]),
+                "_plan": json.loads(row.get("plan") or "[]"), "_runs": ck.get("runs", []),
+                "_esc_role": ast.get("esc_role"), "_esc_left": int(ast.get("esc_left") or 0),
+                "_reviews": int(ast.get("reviews") or 0), "_review_pending": bool(ast.get("review_pending")),
+                "_fail_runs": int(ast.get("fail_runs") or 0), "_free_plans": int(ast.get("free_plans") or 0),
+                "_diff_reviews": int(ast.get("diff_reviews") or 0),
+                "_diff_reviewed_at": int(ast.get("diff_reviewed_at") or 0)}
+
+    @staticmethod
+    def _checkpoint_extra(task: dict, pc: dict | None = None) -> dict:
+        return {"runs": task["_runs"], "pending_call": pc, "agent_state": {
+            "esc_role": task["_esc_role"], "esc_left": task["_esc_left"], "reviews": task["_reviews"],
+            "review_pending": task["_review_pending"], "fail_runs": task["_fail_runs"],
+            "free_plans": task["_free_plans"], "diff_reviews": task["_diff_reviews"],
+            "diff_reviewed_at": task["_diff_reviewed_at"]}}
+
+    def _hold_finish(self, task_id: str, task: dict, tool: str, role: str, model: str, messages: list[dict],
+                     steps_used: int) -> tuple[bool, int]:
+        """(ditahan?, steps_used). finish ditahan untuk tinjau-diri diff, lalu untuk Peninjau bila diatur."""
+        diff_text = self._diff_review_text(task_id, task) if tool == "finish" else None
+        if diff_text is not None:
+            # Tinjau-diri: agen membaca ulang diff gabungan semua perubahannya sebelum boleh selesai
+            # (tidak menghabiskan langkah; diulang bila ada proposal baru setelah tinjauan terakhir).
+            task["_diff_reviews"] += 1
+            steps_used = max(0, steps_used - 1)
+            self._update(task_id, steps_used=steps_used)
+            messages.append({"role": "user", "content": DIFF_REVIEW_PROMPT.format(diff=diff_text)})
+            self._event(task_id, "diff_review", {"round": task["_diff_reviews"], "chars": len(diff_text)})
+            self._set_stage(task_id, "REVIEWING", "Agen membaca ulang semua perubahannya (diff) sebelum selesai")
+            return True, steps_used
+        if role == "reviewer":
+            task["_review_pending"] = False
+            self._event(task_id, "review", {"model": model, "approved": tool == "finish"})
+        elif tool == "finish" and self.svc.ai.role_target("reviewer") is not None and task["_reviews"] < MAX_REVIEWS:
+            # Tahan dulu: Peninjau memeriksa hasil sebelum task dinyatakan selesai.
+            task["_reviews"] += 1
+            task["_review_pending"] = True
+            messages.append({"role": "user", "content": REVIEW_PROMPT})
+            self._set_stage(task_id, "REVIEWING", "Peninjau memeriksa hasil sebelum task selesai")
+            return True, steps_used
+        return False, steps_used
+
+    def _tool_activity(self, task: dict, root: Path, name: str, pending_call: dict, targs: dict) -> dict:
+        """Aktivitas live (layar Live/editor) untuk satu panggilan tool."""
+        act = {"id": self._next_act_id(), "kind": "tool", "tool": name,
+               "args": self._clip_args(pending_call["args"]), "path": targs.get("path"),
+               "code": (pending_call.get("code") or "")[:ACT_TEXT], "thought": pending_call.get("thought", ""),
+               "started": _now(), "done": False, "ok": None, "output": "", "file": None, "_task": task}
+        if name == "read_file":
+            act["file"] = self._read_for_live(root, targs.get("path"))
+        return act
+
+    def _note_repeated_error(self, task_id: str, task: dict, name: str, ok: bool, obs: str, same_err: dict) -> str:
+        """Error tool yang SAMA berturut-turut: beri peringatan ke model dan coba eskalasi."""
+        sig = f"{name}|{obs[:200]}" if not ok else None
+        same_err["n"] = (same_err["n"] + 1 if sig == same_err["sig"] else 1) if sig else 0
+        same_err["sig"] = sig
+        if same_err["n"] >= 2:
+            obs += ("\nPERINGATAN: kesalahan yang SAMA terulang. Jangan kirim panggilan yang sama lagi; "
+                    "ikuti contoh format di atas dengan tepat.")
+            if task["_esc_left"] == 0:
+                cur = self._target(self._pick_role(task))
+                if self._escalate(task_id, task, f"Error yang sama terulang {same_err['n']}x ({name})", cur):
+                    same_err["n"] = 0
+        return obs
+
+    def _note_run_result(self, task_id: str, task: dict, fail_limit: int) -> bool:
+        """Catat hasil run/test terakhir; eskalasi bila gagal berturut-turut. Kembalikan True bila gagal."""
+        r = task["_runs"][-1]
+        failed = not (r["status"] == "COMPLETED" and r["exit_code"] == 0)
+        task["_fail_runs"] = task["_fail_runs"] + 1 if failed else 0
+        if task["_fail_runs"] >= fail_limit and task["_esc_left"] == 0:
+            cur = self._target(self._pick_role(task))
+            if self._escalate(task_id, task, f"Verifikasi gagal {task['_fail_runs']} kali berturut-turut", cur):
+                task["_fail_runs"] = 0
+        return failed
+
+    def _note_plan_update(self, task_id: str, task: dict, steps_used: int) -> int:
+        self._update(task_id, plan=json.dumps(task["_plan"], ensure_ascii=False))
+        self._event(task_id, "plan", {"steps": task["_plan"]})
+        # Memperbarui rencana hanya pencatatan: tidak menghabiskan jatah langkah (maks FREE_PLAN_UPDATES
+        # kali per task supaya tidak bisa jadi loop tanpa akhir).
+        if task["_free_plans"] < FREE_PLAN_UPDATES and steps_used > 0:
+            task["_free_plans"] += 1
+            steps_used -= 1
+            self._update(task_id, steps_used=steps_used)
+        return steps_used
 
     def _diff_review_text(self, task_id: str, task: dict) -> str | None:
         """Diff gabungan proposal task untuk ditinjau agen sebelum finish; None bila tidak perlu (tidak ada

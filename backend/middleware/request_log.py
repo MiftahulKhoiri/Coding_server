@@ -1,4 +1,5 @@
-"""Log setiap request (method, path, status, durasi) dan header keamanan dasar."""
+"""Log request (method, path, status, durasi) dan header keamanan dasar."""
+import logging
 import time
 
 from starlette.middleware.base import BaseHTTPMiddleware
@@ -6,6 +7,7 @@ from starlette.middleware.base import BaseHTTPMiddleware
 from backend.core.logging import get_logger
 
 log = get_logger("http")
+SLOW_MS = 1000.0  # GET yang lebih lambat dari ini tetap dicatat INFO
 
 
 class RequestLogMiddleware(BaseHTTPMiddleware):
@@ -20,5 +22,9 @@ class RequestLogMiddleware(BaseHTTPMiddleware):
         path = request.url.path
         if path.startswith("/preview/"):
             path = "/preview/***/" + "/".join(path.split("/")[3:])
-        log.info("%s %s %s %d %.1fms", ip, request.method, path, response.status_code, ms)
+        # GET berhasil yang cepat (polling status APK: /ai/status, /bench, /agent/tasks, …) mencapai ±98% isi
+        # server.log dan menenggelamkan log penting → DEBUG. Perubahan data, error, dan permintaan lambat tetap INFO.
+        quiet = request.method in ("GET", "HEAD") and response.status_code < 400 and ms < SLOW_MS
+        log.log(logging.DEBUG if quiet else logging.INFO, "%s %s %s %d %.1fms", ip, request.method, path,
+                response.status_code, ms)
         return response

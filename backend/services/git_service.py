@@ -3,7 +3,6 @@ dengan hooks dimatikan. Token disimpan terenkripsi dan diberikan lewat GIT_ASKPA
 pernah masuk URL, argumen, maupun log)."""
 from __future__ import annotations
 
-import asyncio
 import re
 import time
 from pathlib import Path

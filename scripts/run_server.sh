@@ -2,7 +2,7 @@
 # Menjalankan uvicorn. --foreground dipakai systemd; tanpa itu dipakai sebagai supervisor
 # sederhana (restart otomatis bila crash) untuk mode tanpa systemd.
 source "$(dirname "$0")/common.sh"
-cd "$BASE"
+cd "$BASE" || exit 1
 if [ "$(id -u)" -eq 0 ]; then echo "Jangan jalankan CODING_SERVER sebagai root" >&2; exit 1; fi
 # service.log (stdout/stderr server) tidak dirotasi systemd. Setiap kali server mulai: bila > 5 MB, simpan 1 MB
 # terakhir ke service.log.1 lalu kosongkan (copy-truncate: aman walau systemd memegang file dengan mode append).

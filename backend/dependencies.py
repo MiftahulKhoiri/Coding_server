@@ -2,6 +2,7 @@
 from __future__ import annotations
 
 from dataclasses import dataclass
+from typing import TYPE_CHECKING
 from pathlib import Path
 
 from fastapi import Depends, Request, WebSocket
@@ -31,6 +32,11 @@ from backend.services.terminal_service import TerminalService
 from backend.services.runtime_service import RuntimeService
 from backend.services.debug_service import DebugService
 
+
+
+if TYPE_CHECKING:  # hanya untuk anotasi; diimpor malas di build_services (hindari impor melingkar)
+    from backend.services.llama_context import LlamaContextService
+    from backend.services.oauth_service import OAuthService
 
 @dataclass
 class Services:

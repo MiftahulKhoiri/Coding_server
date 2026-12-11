@@ -15,7 +15,7 @@ from typing import Any, Awaitable, Callable
 
 from backend.core.exceptions import AppError
 from backend.services.ai_edits import Edit
-from backend.services.file_service import FileService, detect_language
+from backend.services.file_service import detect_language
 from backend.services.test_detect import detect as detect_tests
 
 MAX_OBS = 12_000  # karakter maksimum hasil tool yang dikirim ke model

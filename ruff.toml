@@ -1,0 +1,18 @@
+# Linter Python proyek (dijalankan di CI: `ruff check backend scripts`).
+line-length = 120
+target-version = "py310"
+extend-exclude = ["workspace", "web_editor", "android", ".lsp"]
+
+[lint]
+# F = error nyata (nama tak terdefinisi, import/variabel tak terpakai), E9 = sintaks, B = bug umum,
+# SIM115 = open() tanpa context manager.
+select = ["E9", "F", "B", "SIM115"]
+ignore = [
+    "B008",  # Depends(...) di argumen default adalah pola FastAPI
+    "B904",  # raise ... from err: pesan error untuk pengguna sengaja tanpa rantai
+    "B905",  # zip() tanpa strict: panjang memang sama (Python 3.10 didukung)
+    "B007",  # variabel loop tak terpakai (gaya)
+]
+
+[lint.per-file-ignores]
+"backend/tests/**" = ["B011", "B017", "E702"]

@@ -18,7 +18,7 @@
 #   -y, --yes              pakai pilihan bawaan untuk semua pertanyaan (permanen, AI nanti, tanpa runtime)
 set -uo pipefail
 source "$(dirname "$0")/common.sh"
-cd "$BASE"
+cd "$BASE" || exit 1
 
 MODE="" AI="" AI_URL="" AI_PROVIDER="" AI_KEY="" AI_MODEL="" RUNTIMES="" EDITOR_TOOLS=1 INSTALL_DEPS="" START=1 YES=0
 while [ $# -gt 0 ]; do
@@ -102,7 +102,7 @@ pkg_install() {  # pkg_install paket... (via sudo tanpa sandi)
   sudo -n env DEBIAN_FRONTEND=noninteractive $PM_INSTALL "$@" >/dev/null
 }
 MISSING=()
-for c in git bwrap curl; do command -v $c >/dev/null && c_ok "$c tersedia" || { c_warn "$c belum ada"; MISSING+=($c); }; done
+for c in git bwrap curl; do command -v $c >/dev/null && c_ok "$c tersedia" || { c_warn "$c belum ada"; MISSING+=("$c"); }; done
 python3 -c 'import ensurepip' 2>/dev/null || { [ -x "$PY" ] || MISSING+=(venv); }
 if [ ${#MISSING[@]} -gt 0 ]; then
   PKGS=$(for m in "${MISSING[@]}"; do pkg_name "$m"; done | sort -u | tr '\n' ' ')

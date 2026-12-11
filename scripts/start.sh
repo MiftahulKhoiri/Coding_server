@@ -12,7 +12,7 @@ else
   echo $! > "$PID_FILE"
   c_ok "Server dijalankan (mode supervisor, PID $!)"
 fi
-for i in $(seq 1 30); do
+for _ in $(seq 1 30); do
   if curl -fsS "http://127.0.0.1:$CS_PORT/api/v1/system/health" >/dev/null 2>&1; then
     c_ok "Health OK: http://$(hostname -I 2>/dev/null | awk '{print $1}'):$CS_PORT"; exit 0
   fi

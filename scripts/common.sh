@@ -9,6 +9,7 @@ PID_FILE="$BASE/workspace/coding_server.pid"
 RUNTIME_MANIFEST="$BASE/deployment/configuration/.installed_runtimes"
 # Penanda baris crontab mode autostart tanpa systemd
 CRON_MARK="coding_server_autostart"
+# shellcheck source=/dev/null
 if [ -f "$ENV_FILE" ]; then set -a; . "$ENV_FILE"; set +a; fi
 CS_HOST="${CS_HOST:-0.0.0.0}"
 CS_PORT="${CS_PORT:-8800}"

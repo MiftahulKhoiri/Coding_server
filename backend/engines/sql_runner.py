@@ -45,7 +45,8 @@ def main() -> int:
         print("Pemakaian: sql_runner.py [--check] FILE.sql DATABASE.db", file=sys.stderr)
         return 2
     src, db = args
-    sql = open(src, encoding="utf-8").read()
+    with open(src, encoding="utf-8") as fh:
+        sql = fh.read()
     stmts = split_statements(sql)
     if check:
         conn = sqlite3.connect(":memory:")

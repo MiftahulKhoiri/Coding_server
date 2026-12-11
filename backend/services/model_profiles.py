@@ -20,7 +20,7 @@ import time
 from pathlib import Path
 
 from backend.config import Settings
-from backend.core.exceptions import AppError, NotFound
+from backend.core.exceptions import AppError
 from backend.core.logging import get_logger
 from backend.database.db import Database
 

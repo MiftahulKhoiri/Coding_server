@@ -19,7 +19,6 @@ CLI:  python -m backend.services.editor_tools status
 """
 from __future__ import annotations
 
-import hashlib
 import os
 import re
 import shutil
@@ -170,11 +169,13 @@ def _tmp_file(suffix: str) -> Path:
     return Path(tmp)
 
 
-def _github_asset(repo: str, pattern: str) -> tuple[str, str]:
+def _github_asset(repo: str, pattern: str) -> tuple[str, str, str | None]:
+    """(tag, url, sha256|None) berkas rilis GitHub terbaru; sha256 dari field ``digest`` API GitHub."""
     rel = rt._get_json(f"https://api.github.com/repos/{repo}/releases/latest")
     for a in rel.get("assets", []):
         if re.fullmatch(pattern, a["name"]):
-            return rel["tag_name"], a["browser_download_url"]
+            digest = a.get("digest") or ""
+            return rel["tag_name"], a["browser_download_url"], digest[7:] if digest.startswith("sha256:") else None
     raise RuntimeError(f"Berkas rilis {pattern} tidak ada di {repo} {rel.get('tag_name')}")
 
 
@@ -205,7 +206,8 @@ def _install_rust(log: Log) -> None:
         if not t.get("available") or not url:
             log(f"  {comp} tidak tersedia untuk {tgt}, dilewati")
             continue
-        src = rt._source_tree(f"rust-{comp}", url, log, ".tar.xz" if t.get("xz_url") else ".tar.gz")
+        src = rt._source_tree(f"rust-{comp}", url, log, ".tar.xz" if t.get("xz_url") else ".tar.gz",
+                              t.get("xz_hash") if t.get("xz_url") else t.get("hash"))
         try:
             rt._run(["sh", str(src / "install.sh"), f"--prefix={home}", "--disable-ldconfig"], log)
         finally:
@@ -229,10 +231,7 @@ def _install_zig(log: Log) -> None:
     log(f"zls {info['version']} (untuk Zig {ver})")
     tmp = _tmp_file(".tar.xz")
     try:
-        rt._download(info[arch]["tarball"], tmp, log)
-        digest = hashlib.sha256(tmp.read_bytes()).hexdigest()
-        if info[arch].get("shasum") and digest != info[arch]["shasum"]:
-            raise RuntimeError("Checksum zls tidak cocok")
+        rt._download(info[arch]["tarball"], tmp, log, info[arch].get("shasum"))
         target = lsp_dir() / "zls"
         rt._extract_into(tmp, target, log)
     finally:
@@ -245,11 +244,11 @@ def _install_lua(log: Log) -> None:
     arch, sarch = _arch("luals"), _arch("stylua")
     if not arch or not sarch:
         raise RuntimeError(f"lua-language-server/StyLua tidak tersedia untuk {rt.machine()}")
-    tag, url = _github_asset("LuaLS/lua-language-server", rf"lua-language-server-[\d.]+-{arch}\.tar\.gz")
+    tag, url, sha = _github_asset("LuaLS/lua-language-server", rf"lua-language-server-[\d.]+-{arch}\.tar\.gz")
     log(f"lua-language-server {tag}")
     tmp = _tmp_file(".tar.gz")
     try:
-        rt._download(url, tmp, log)
+        rt._download(url, tmp, log, sha)
         target = lsp_dir() / "lua-language-server"
         work = Path(tempfile.mkdtemp(prefix="cs-luals-", dir=str(lsp_dir())))
         try:
@@ -259,11 +258,11 @@ def _install_lua(log: Log) -> None:
             shutil.rmtree(work, ignore_errors=True)
     finally:
         tmp.unlink(missing_ok=True)
-    tag, url = _github_asset("JohnnyMorganz/StyLua", rf"stylua-{sarch}\.zip")
+    tag, url, ssha = _github_asset("JohnnyMorganz/StyLua", rf"stylua-{sarch}\.zip")
     log(f"StyLua {tag}")
     tmp = _tmp_file(".zip")
     try:
-        rt._download(url, tmp, log)
+        rt._download(url, tmp, log, ssha)
         work = Path(tempfile.mkdtemp(prefix="cs-stylua-", dir=str(lsp_dir())))
         try:
             rt._unpack(tmp, work)

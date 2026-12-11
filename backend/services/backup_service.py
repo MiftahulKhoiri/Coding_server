@@ -170,7 +170,7 @@ class BackupService:
                     raise AppError(f"Entri tidak aman di backup: {m.name}", code="backup_invalid")
                 f = tar.extractfile(m)
                 h = hashlib.sha256()
-                for chunk in iter(lambda: f.read(1 << 20), b""):
+                for chunk in iter(lambda f=f: f.read(1 << 20), b""):
                     h.update(chunk)
                 if meta["files"].get(m.name) != h.hexdigest():
                     raise AppError(f"Checksum tidak cocok: {m.name}", code="backup_invalid")

@@ -182,7 +182,7 @@ main() {
     for p in "${pats[@]}"; do pkill -KILL -f -- "$p" 2>/dev/null; done
     if pgrep -f -- "$VENV/bin/" >/dev/null; then fail "Masih ada proses CODING_SERVER berjalan: $(pgrep -f -- "$VENV/bin/" | tr '\n' ' ')"
     else c_ok "Tidak ada proses CODING_SERVER yang berjalan"; fi
-    if command -v ss >/dev/null && ss -ltn 2>/dev/null | awk '{print $4}' | grep -q ":$CS_PORT\$"; then
+    if command -v ss >/dev/null && ss -ltn 2>/dev/null | awk '{print $4}' | grep ":$CS_PORT\$" >/dev/null; then
       c_warn "Port $CS_PORT masih dipakai proses lain (bukan dari folder ini?)"
     fi
   fi

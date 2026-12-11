@@ -4,7 +4,7 @@
 # aplikasi (Monitor > Bahasa pemrograman) atau: python -m backend.services.runtime_service install <bahasa>
 set -uo pipefail
 source "$(dirname "$0")/common.sh"
-cd "$BASE"
+cd "$BASE" || exit 1
 mkdir -p "$HOME/.local/bin" "$HOME/.local/opt"
 # Language server & formatter untuk editor (tanpa sudo): paket pip di venv server, paket npm di .lsp/.
 # Semuanya ikut terhapus oleh uninstall.sh (venv & .lsp dihapus).

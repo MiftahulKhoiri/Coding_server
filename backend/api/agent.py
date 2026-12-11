@@ -79,7 +79,7 @@ async def ws_agent(ws: WebSocket, task_id: str, token: str | None = None, after:
         user = ws_user(ws, token)
         if "read" not in user["perms"]:
             raise AppError("Butuh izin read", code="permission_denied", status_code=403)
-        task = svc.agent.get(user, task_id)
+        svc.agent.get(user, task_id)  # cek kepemilikan task
     except AppError as e:
         await ws.send_json({"type": "error", "code": e.code, "message": e.message})
         await ws.close(code=4401 if e.status_code == 401 else 4403)
