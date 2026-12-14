@@ -152,54 +152,77 @@ class FormatService:
 
     def _extra_tool(self, root: Path, file: Path, ext: str, tab_size: int) -> Tool | None:
         """Formatter bahasa yang alatnya dipasang editor_tools."""
-        ro = [root]
-        home = et.home_of
-        if ext in RUST_EXT:
-            exe = et.rustfmt()
-            if not exe:
-                raise self._missing("rustfmt", "Rust")
-            argv = [str(exe), "--edition", self._rust_edition(root, file)]
-            if not self._has_config(root, file, RUSTFMT_CONFIGS):
-                argv += ["--config", f"tab_spaces={tab_size}"]
-            return Tool("rustfmt", argv, ro + [p for p in (home(exe),) if p])
-        if ext in DART_EXT:
-            exe = et.dart()
-            if not exe:
-                raise self._missing("Dart SDK", "Dart")
-            return Tool("dart format", [str(exe), "format", "--suppress-analytics"],
-                        ro + [p for p in (home(exe),) if p], {"PUB_CACHE": str(self.s.cache_dir / "format" / "pub")})
-        if ext in ZIG_EXT:
-            exe = et.zig()
-            if not exe:
-                raise self._missing("Zig", "Zig")
-            return Tool("zig fmt", [str(exe), "fmt", "--stdin"], ro + [p for p in (home(exe),) if p])
-        if ext in LUA_EXT:
-            exe = et.stylua()
-            if not exe:
-                raise self._missing("StyLua", "Lua")
-            argv = [str(exe), "--stdin-filepath", str(file)]
-            if not self._has_config(root, file, STYLUA_CONFIGS):
-                argv += ["--indent-type", "Spaces", "--indent-width", str(tab_size)]
-            return Tool("stylua", argv + ["-"], ro + [self.s.base_dir / ".lsp"] + [p for p in (home(exe),) if p])
-        if ext in RUBY_EXT or file.name in RUBY_NAMES:
-            rb, exe = et.ruby(), et.rufo()
-            if not rb or not exe:
-                raise self._missing("rufo", "Ruby")
-            gh = str(et.gem_home())
-            # rufo: keluar 3 = isi berubah (bukan galat)
-            return Tool("rufo", [str(rb), str(exe), "--filename", str(file)],
-                        ro + [self.s.base_dir / ".lsp"] + [p for p in (home(rb),) if p],
-                        {"GEM_HOME": gh, "GEM_PATH": gh}, ok_codes=(0, 3))
-        if ext in PERL_EXT:
-            pl, found = et.perl(), et.perltidy()
-            if not pl or not found:
-                raise self._missing("perltidy", "Perl")
-            script, lib = found
-            argv = [str(pl), f"-I{lib}", str(script), "-st", "-se", "-nlog"]
-            if not self._has_config(root, file, PERLTIDY_CONFIGS):
-                argv += ["-npro", f"-i={tab_size}"]
-            return Tool("perltidy", argv, ro + [self.s.base_dir / ".lsp"] + [p for p in (home(pl),) if p])
+        for exts, names, build in self._EXTRA_TOOLS:
+            if ext in exts or file.name in names:
+                return build(self, root, file, tab_size)
         return None
+
+    # ---------- formatter per bahasa (alat dari editor_tools) ----------
+    @staticmethod
+    def _homes(*exes) -> list[Path]:
+        """Folder instalasi runtime yang perlu terlihat (read-only) di sandbox."""
+        return [p for p in (et.home_of(x) for x in exes) if p]
+
+    def _fmt_rust(self, root: Path, file: Path, tab_size: int) -> Tool:
+        exe = et.rustfmt()
+        if not exe:
+            raise self._missing("rustfmt", "Rust")
+        argv = [str(exe), "--edition", self._rust_edition(root, file)]
+        if not self._has_config(root, file, RUSTFMT_CONFIGS):
+            argv += ["--config", f"tab_spaces={tab_size}"]
+        return Tool("rustfmt", argv, [root] + self._homes(exe))
+
+    def _fmt_dart(self, root: Path, file: Path, tab_size: int) -> Tool:
+        exe = et.dart()
+        if not exe:
+            raise self._missing("Dart SDK", "Dart")
+        return Tool("dart format", [str(exe), "format", "--suppress-analytics"],
+                    [root] + self._homes(exe), {"PUB_CACHE": str(self.s.cache_dir / "format" / "pub")})
+
+    def _fmt_zig(self, root: Path, file: Path, tab_size: int) -> Tool:
+        exe = et.zig()
+        if not exe:
+            raise self._missing("Zig", "Zig")
+        return Tool("zig fmt", [str(exe), "fmt", "--stdin"], [root] + self._homes(exe))
+
+    def _fmt_lua(self, root: Path, file: Path, tab_size: int) -> Tool:
+        exe = et.stylua()
+        if not exe:
+            raise self._missing("StyLua", "Lua")
+        argv = [str(exe), "--stdin-filepath", str(file)]
+        if not self._has_config(root, file, STYLUA_CONFIGS):
+            argv += ["--indent-type", "Spaces", "--indent-width", str(tab_size)]
+        return Tool("stylua", argv + ["-"], [root, self.s.base_dir / ".lsp"] + self._homes(exe))
+
+    def _fmt_ruby(self, root: Path, file: Path, tab_size: int) -> Tool:
+        rb, exe = et.ruby(), et.rufo()
+        if not rb or not exe:
+            raise self._missing("rufo", "Ruby")
+        gh = str(et.gem_home())
+        # rufo: keluar 3 = isi berubah (bukan galat)
+        return Tool("rufo", [str(rb), str(exe), "--filename", str(file)],
+                    [root, self.s.base_dir / ".lsp"] + self._homes(rb),
+                    {"GEM_HOME": gh, "GEM_PATH": gh}, ok_codes=(0, 3))
+
+    def _fmt_perl(self, root: Path, file: Path, tab_size: int) -> Tool:
+        pl, found = et.perl(), et.perltidy()
+        if not pl or not found:
+            raise self._missing("perltidy", "Perl")
+        script, lib = found
+        argv = [str(pl), f"-I{lib}", str(script), "-st", "-se", "-nlog"]
+        if not self._has_config(root, file, PERLTIDY_CONFIGS):
+            argv += ["-npro", f"-i={tab_size}"]
+        return Tool("perltidy", argv, [root, self.s.base_dir / ".lsp"] + self._homes(pl))
+
+    # (ekstensi, nama file, pembuat Tool) — diperiksa berurutan
+    _EXTRA_TOOLS = (
+        (RUST_EXT, (), _fmt_rust),
+        (DART_EXT, (), _fmt_dart),
+        (ZIG_EXT, (), _fmt_zig),
+        (LUA_EXT, (), _fmt_lua),
+        (RUBY_EXT, RUBY_NAMES, _fmt_ruby),
+        (PERL_EXT, (), _fmt_perl),
+    )
 
     @staticmethod
     def _rust_edition(root: Path, file: Path) -> str:
