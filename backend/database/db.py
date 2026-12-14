@@ -209,14 +209,20 @@ class Database:
                 return True
         return False
 
-    def _backup_before_migrate(self, keep: int = 3) -> Path | None:
+    def backup_copy(self, tag: str, keep: int = 3) -> Path | None:
+        """Salinan utuh DB bertanda `tag` (0600) sebelum perubahan data massal; simpan `keep` terbaru."""
+        return self._backup_before_migrate(keep, tag=tag)
+
+    def _backup_before_migrate(self, keep: int = 3, tag: str | None = None) -> Path | None:
         """Salinan utuh DB (API backup SQLite, aman walau WAL) sebelum migrasi; simpan `keep` terbaru."""
-        try:
-            row = self._conn().execute("SELECT value FROM meta WHERE key='schema_version'").fetchone()
-            old = row[0] if row else "0"
-        except sqlite3.Error:
-            old = "0"
-        dst_path = self.path.with_name(f"{self.path.stem}.pre-migrate-v{old}-{time.strftime('%Y%m%d-%H%M%S')}.db")
+        if tag is None:
+            try:
+                row = self._conn().execute("SELECT value FROM meta WHERE key='schema_version'").fetchone()
+                old = row[0] if row else "0"
+            except sqlite3.Error:
+                old = "0"
+            tag = f"pre-migrate-v{old}"
+        dst_path = self.path.with_name(f"{self.path.stem}.{tag}-{time.strftime('%Y%m%d-%H%M%S')}.db")
         try:
             dst = sqlite3.connect(dst_path)
             with dst:
@@ -227,7 +233,8 @@ class Database:
             import logging
             logging.getLogger("coding_server.db").warning("Cadangan sebelum migrasi gagal: %s", e)
             return None
-        olds = sorted(self.path.parent.glob(f"{self.path.stem}.pre-migrate-v*.db"), key=lambda p: p.stat().st_mtime)
+        prefix = "pre-migrate-v" if tag.startswith("pre-migrate-v") else tag + "-"
+        olds = sorted(self.path.parent.glob(f"{self.path.stem}.{prefix}*.db"), key=lambda p: p.stat().st_mtime)
         for p in olds[:-keep]:
             p.unlink(missing_ok=True)
         return dst_path

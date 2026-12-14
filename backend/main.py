@@ -36,6 +36,12 @@ def create_app(settings: Settings | None = None) -> FastAPI:
         svc.bench.recover()
         tasks = [asyncio.create_task(svc.backup.scheduler()), asyncio.create_task(svc.ai.idle_loop())]
         await svc.ai.restore_on_start()
+        try:  # data proyek yang sudah dihapus (versi lama tidak membersihkannya)
+            gone = svc.projects.cleanup_orphans()
+            if gone:
+                log.info("Data yatim %d proyek terhapus dibersihkan: %s", len(gone), ", ".join(gone))
+        except Exception as e:  # pembersihan tidak boleh menggagalkan start server
+            log.warning("Pembersihan data yatim gagal: %s", e)
         preview_srv = await preview.start_preview_server(svc)
         log.info("CODING_SERVER %s siap di %s:%s (sandbox=%s)", VERSION, settings.host, settings.port,
                  "bwrap" if settings.sandbox_enabled else "none")

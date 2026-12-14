@@ -109,10 +109,47 @@ class ProjectService:
         d = self.project_dir(project_id)
         if d.is_dir() and not d.is_symlink():
             shutil.rmtree(d)
-        builds = self.s.cache_dir / "builds" / project_id
-        if builds.is_dir():
-            shutil.rmtree(builds, ignore_errors=True)
         with self.db.tx() as c:
             c.execute("DELETE FROM projects WHERE id=?", (project_id,))
-            c.execute("DELETE FROM favorites WHERE project_id=?", (project_id,))
-            c.execute("DELETE FROM recent_files WHERE project_id=?", (project_id,))
+        self.purge_data(project_id)
+
+    # Tabel yang menyimpan data per proyek (dibersihkan saat proyek dihapus).
+    _PROJECT_TABLES = ("favorites", "recent_files", "file_history", "executions", "ai_proposals")
+
+    def purge_data(self, project_id: str) -> None:
+        """Hapus semua data turunan proyek: riwayat file (folder & baris), hasil run, proposal AI, task agent yang
+        tidak aktif, dan cache build. Dulu folder history & baris-baris ini tertinggal (data yatim)."""
+        from backend.services.agent_service import ACTIVE
+
+        marks = ",".join("?" * len(ACTIVE))
+        with self.db.tx() as c:
+            for table in self._PROJECT_TABLES:
+                c.execute(f"DELETE FROM {table} WHERE project_id=?", (project_id,))  # nama tabel internal
+            tasks = [r[0] for r in c.execute(f"SELECT id FROM agent_tasks WHERE project_id=? AND status NOT IN ({marks})",
+                                             (project_id, *sorted(ACTIVE))).fetchall()]
+            for tid in tasks:
+                c.execute("DELETE FROM agent_events WHERE task_id=?", (tid,))
+                c.execute("DELETE FROM agent_tasks WHERE id=?", (tid,))
+        for d in (self.s.history_dir / project_id, self.s.cache_dir / "builds" / project_id):
+            if d.is_dir() and not d.is_symlink():
+                shutil.rmtree(d, ignore_errors=True)
+
+    def cleanup_orphans(self) -> list[str]:
+        """Bersihkan data proyek yang sudah dihapus (sisa versi lama). Aman diulang: proyek yang masih ada di DB
+        atau foldernya masih ada tidak disentuh. DB dicadangkan (0600) dulu bila ada yang akan dihapus."""
+        orphans = self.find_orphans()
+        if orphans:
+            self.db.backup_copy("pre-orphan-cleanup")
+        for pid in orphans:
+            self.purge_data(pid)
+        return orphans
+
+    def find_orphans(self) -> list[str]:
+        alive = {r["id"] for r in self.db.all("SELECT id FROM projects")}
+        ids: set[str] = set()
+        for table in (*self._PROJECT_TABLES, "agent_tasks"):
+            ids |= {r["project_id"] for r in self.db.all(f"SELECT DISTINCT project_id FROM {table}") if r["project_id"]}
+        for base in (self.s.history_dir, self.s.cache_dir / "builds"):
+            if base.is_dir():
+                ids |= {p.name for p in base.iterdir() if p.is_dir()}
+        return sorted(i for i in ids - alive if not (self.s.projects_dir / i).exists())

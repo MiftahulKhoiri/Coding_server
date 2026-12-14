@@ -680,6 +680,66 @@ class AIService:
         row, prov = self.provider(st["connection_id"])
         return row, prov, st["model"]
 
+    def _chat_target(self) -> tuple[str, str]:
+        """Model chat yang dipilih pengguna (dipakai walau sedang dibongkar karena restart/idle)."""
+        conf = self.settings()
+        cid, model = conf.get("connection_id"), conf.get("model")
+        if cid and model:
+            try:
+                self._conn_row(cid)
+                return cid, model
+            except NotFound:
+                pass
+        raise AppError("Belum ada model AI yang dipilih. Buka menu Model AI, pilih model, lalu Terapkan.",
+                       code="ai_not_configured", status_code=503)
+
+    async def ensure_chat_model(self, on_status=None) -> tuple[dict, Provider, str]:
+        """Model chat siap dipakai: bila belum termuat (server baru restart / dibongkar karena idle / dipakai
+        agent), model pilihan dimuat otomatis seperti pada agent. on_status(teks) melaporkan kemajuan."""
+        st = self.state
+        if st["status"] == "ready" and st["model"]:
+            return self._ready_provider()
+        if st["status"] == "loading":  # Terapkan dari menu Model AI sedang berjalan: tunggu hasilnya
+            start = time.time()
+            while self.state["status"] == "loading":
+                if time.time() - start > 330:
+                    raise AppError(f"Model masih dimuat: {self.state['message']}", code="ai_loading", status_code=503)
+                if on_status:
+                    on_status(self.state["message"] or "Memuat model …")
+                await asyncio.sleep(2)
+            if self.state["status"] == "ready" and self.state["model"]:
+                return self._ready_provider()
+        cid, model = self._chat_target()
+        if on_status:
+            on_status(f"Memuat model {model} …")
+        row, prov = await self.acquire(cid, model, on_status)
+        st = self.state
+        if (st["status"], st["connection_id"], st["model"]) != ("ready", cid, model) and st["status"] != "loading":
+            ours = self._agent_loaded.pop((cid, model), None) is not None
+            st.update(status="ready", connection_id=cid, model=model, loaded_by_us=ours, message="", target=None,
+                      last_activity=time.time())
+        return row, prov, model
+
+    async def _ensure_chat_events(self) -> AsyncIterator[dict | tuple]:
+        """Seperti ensure_chat_model, tetapi kemajuan muncul sebagai event {type: status}; item terakhir = hasil."""
+        st = self.state
+        if st["status"] == "ready" and st["model"]:
+            yield self._ready_provider()
+            return
+        q: asyncio.Queue[str] = asyncio.Queue()
+        task = asyncio.create_task(self.ensure_chat_model(q.put_nowait))
+        try:
+            while not task.done() or not q.empty():
+                try:
+                    msg = await asyncio.wait_for(q.get(), 1.0)
+                except TimeoutError:
+                    continue
+                yield {"type": "status", "text": msg}
+        except asyncio.CancelledError:
+            task.cancel()
+            raise
+        yield task.result()
+
     def _context_block(self, project_dir: Path | None, files: list[str] | None, editor_text: str | None,
                        editor_name: str | None) -> str:
         parts = []
@@ -745,10 +805,16 @@ class AIService:
         content = (content or "").strip()
         if not content:
             raise AppError("Pesan kosong", code="empty_message")
-        row, prov, model = self._ready_provider()
         if conv_id:
             self.conversation(user, conv_id)
-        else:
+        ready = None
+        async for item in self._ensure_chat_events():  # model dimuat otomatis bila belum siap
+            if isinstance(item, dict):
+                yield item
+            else:
+                ready = item
+        row, prov, model = ready
+        if not conv_id:
             conv_id = self.create_conversation(user, content.splitlines()[0][:60])["id"]
             yield {"type": "conversation", "id": conv_id}
         edit_mode = project_dir is not None and project_id is not None and "write" in intersect_for_ai(user["perms"])
@@ -832,7 +898,7 @@ class AIService:
     async def chat(self, user: dict, messages: list[dict], project_dir: Path | None = None, files: list[str] | None = None,
                    **opts) -> dict:
         """Chat non-streaming (tanpa riwayat) untuk klien sederhana/otomasi."""
-        row, prov, model = self._ready_provider()
+        row, prov, model = await self.ensure_chat_model()
         if "read" not in intersect_for_ai(user["perms"]):
             raise Forbidden("AI tidak punya hak baca")
         context = self._context_block(project_dir, files, None, None)

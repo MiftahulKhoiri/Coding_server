@@ -52,6 +52,14 @@ class Job:
     out_bytes: int = 0
     # Folder Unix socket jembatan port (server web di sandbox); None = tidak aktif untuk job ini.
     bridge_dir: Path | None = None
+    # Path server yang disamarkan di output/perintah/pesan error: [(path asli, pengganti)], terpanjang dulu.
+    masks: list[tuple[str, str]] = field(default_factory=list)
+
+    def mask(self, text: str) -> str:
+        for real, alias in self.masks:
+            if real in text:
+                text = text.replace(real, alias)
+        return text
 
     @property
     def duration(self) -> float | None:
@@ -68,7 +76,8 @@ class Job:
         d = {
             "process_id": self.id, "project_id": self.project_id, "user_id": self.user_id,
             "action": self.action, "language": self.language, "file": self.file, "status": self.status,
-            "exit_code": self.exit_code, "command": self.command, "error": self.error,
+            "exit_code": self.exit_code, "command": [[self.mask(a) for a in c] for c in self.command],
+            "error": self.mask(self.error),
             "created_at": self.created_at, "start_time": self.start_time, "end_time": self.end_time,
             "duration": self.duration, "truncated": self.truncated, "preview_path": self.preview_path,
             "web_ports": self.web_ports(),
@@ -116,6 +125,12 @@ class ExecutionService:
             "WHERE status IN ('QUEUED','STARTING','RUNNING')"
         )
 
+    def _masks(self, project_dir: Path) -> list[tuple[str, str]]:
+        root = str(project_dir.resolve())
+        pairs = [(root + "/", ""), (root, "."), (str(self.s.workspace_dir), "<workspace>"),
+                 (str(self.s.base_dir), "<server>")]
+        return sorted(pairs, key=lambda p: -len(p[0]))
+
     # ---------- event ----------
     async def _emit(self, job: Job, event: dict) -> None:
         job.events.append(event)
@@ -140,6 +155,7 @@ class ExecutionService:
                 job.stderr += note
                 await self._emit(job, {"type": "stderr", "data": note})
             return
+        text = job.mask(text)  # pesan error menampilkan path relatif proyek, bukan path server
         room = limit - job.out_bytes
         enc = text.encode()
         if len(enc) > room:
@@ -169,8 +185,9 @@ class ExecutionService:
         self.db.execute(
             "INSERT OR REPLACE INTO executions(id, project_id, user_id, action, language, file, command, status, exit_code,"
             " stdout, stderr, truncated, error, created_at, start_time, end_time, duration) VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)",
-            (job.id, job.project_id, job.user_id, job.action, job.language, job.file, json.dumps(job.command), job.status,
-             job.exit_code, job.stdout, job.stderr, int(job.truncated), job.error, job.created_at, job.start_time,
+            (job.id, job.project_id, job.user_id, job.action, job.language, job.file,
+             json.dumps([[job.mask(a) for a in c] for c in job.command]), job.status,
+             job.exit_code, job.stdout, job.stderr, int(job.truncated), job.mask(job.error), job.created_at, job.start_time,
              job.end_time, job.duration),
         )
 
@@ -241,7 +258,8 @@ class ExecutionService:
         self.queue.check_admission()
 
         job = Job(id=uuid.uuid4().hex[:16], project_id=project_id, user_id=user["id"], action=action,
-                  language=engine.language_id, file=fs.rel_of(project_dir.resolve(), src))
+                  language=engine.language_id, file=fs.rel_of(project_dir.resolve(), src),
+                  masks=self._masks(project_dir))
         self.jobs[job.id] = job
         self._save(job)
         await self._emit(job, {"type": "status", "status": "QUEUED", "time": time.time()})
@@ -312,7 +330,7 @@ class ExecutionService:
         steps = [Step(phase="run", argv=list(argv), timeout=timeout, cwd=root, env=dict(env or {}), network=network)
                  for argv, env in commands]
         job = Job(id=uuid.uuid4().hex[:16], project_id=project_id, user_id=user["id"], action=action,
-                  language=label, file="", command=[list(a) for a, _ in commands])
+                  language=label, file="", command=[list(a) for a, _ in commands], masks=self._masks(project_dir))
         self.jobs[job.id] = job
         self._save(job)
         await self._emit(job, {"type": "status", "status": "QUEUED", "time": time.time()})

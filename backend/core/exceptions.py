@@ -69,9 +69,35 @@ def install_handlers(app: FastAPI) -> None:
         errs = [{"loc": list(e.get("loc", [])), "msg": e.get("msg")} for e in exc.errors()]
         return JSONResponse(_body("validation_error", "Request tidak valid", errs), status_code=422)
 
-    @app.exception_handler(Exception)
-    async def _unhandled(_: Request, exc: Exception):
-        import logging
+    # Error tak tertangani diubah jadi JSON 500 DI DALAM tumpukan middleware. Handler Exception milik Starlette
+    # (ServerErrorMiddleware) mengirim respons lalu me-raise ulang, sehingga uvicorn memutus koneksi keep-alive
+    # dan permintaan berikutnya di koneksi yang sama gagal "Connection reset".
+    app.add_middleware(CatchUnhandledMiddleware)
 
-        logging.getLogger("coding_server").exception("Unhandled error: %s", exc)
-        return JSONResponse(_body("internal_error", "Terjadi kesalahan internal server"), status_code=500)
+
+class CatchUnhandledMiddleware:
+    def __init__(self, app):
+        self.app = app
+
+    async def __call__(self, scope, receive, send):
+        if scope["type"] != "http":
+            await self.app(scope, receive, send)
+            return
+        started = False
+
+        async def _send(message):
+            nonlocal started
+            if message["type"] == "http.response.start":
+                started = True
+            await send(message)
+
+        try:
+            await self.app(scope, receive, _send)
+        except Exception as exc:
+            if started:  # respons sudah setengah terkirim: tidak bisa diganti
+                raise
+            import logging
+
+            logging.getLogger("coding_server").exception("Unhandled error: %s", exc)
+            resp = JSONResponse(_body("internal_error", "Terjadi kesalahan internal server"), status_code=500)
+            await resp(scope, receive, send)

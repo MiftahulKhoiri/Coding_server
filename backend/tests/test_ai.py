@@ -142,9 +142,23 @@ def test_local_router_load_chat_switch_unload(client, auth, token):
 
     st = client.post("/api/v1/ai/unload", headers=auth).json()
     assert st["status"] == "idle" and STATE["models"]["Coder-7B"] == "unloaded"
+    # Regresi E2E 14 Des: model terpilih yang dibongkar (idle/restart) dimuat otomatis oleh chat,
+    # bukan ditolak "ai_not_configured"; kemajuan muncul sebagai event "status".
+    events = []
     with client.websocket_connect(f"/ws/ai/chat?token={token}") as ws:
         ws.send_json({"type": "send", "content": "halo"})
-        assert ws.receive_json()["code"] == "ai_not_configured"
+        while True:
+            ev = ws.receive_json()
+            events.append(ev)
+            if ev["type"] in ("done", "error"):
+                break
+    types = [e["type"] for e in events]
+    assert types[-1] == "done" and "status" in types, events
+    assert any("Memuat model Coder-7B" in e.get("text", "") for e in events if e["type"] == "status"), events
+    assert STATE["models"]["Coder-7B"] == "loaded"
+    st = client.get("/api/v1/ai/status", headers=auth).json()
+    assert st["status"] == "ready" and st["model"] == "Coder-7B"
+    client.post("/api/v1/ai/unload", headers=auth)
 
     assert client.delete(f"/api/v1/ai/conversations/{conv_id}", headers=auth).status_code == 200
     assert client.delete(f"/api/v1/ai/connections/{c['id']}", headers=auth).status_code == 200

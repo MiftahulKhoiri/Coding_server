@@ -12,7 +12,7 @@ from functools import lru_cache
 from pathlib import Path
 
 BASE_DIR = Path(__file__).resolve().parent.parent
-VERSION = "1.22.3"
+VERSION = "1.23.0"
 
 
 def _load_env_file(path: Path) -> dict[str, str]:
@@ -266,6 +266,9 @@ def build_settings(env: dict[str, str] | None = None) -> Settings:
     from backend.core.runtime_settings import apply_on_start
 
     apply_on_start(s)  # pengaturan sandbox & eksekusi yang diubah admin utama dari aplikasi
+    from backend.core.sandbox import protect_paths
+
+    protect_paths(s)  # folder server/rahasia tidak pernah ter-mount ke sandbox
     return s
 
 

@@ -60,7 +60,8 @@ def test_install_endpoint_and_venv_used(client, auth, project):
     r = client.post("/api/v1/execution/run", json={"project_id": project, "path": "cek.py"}, headers=auth)
     out = wait_job(client, auth, r.json()["process_id"])
     assert out["status"] == "COMPLETED", out
-    assert out["stdout"].strip().endswith("/.venv"), out["stdout"]
+    # path proyek disamarkan jadi relatif di output (bukan path server)
+    assert out["stdout"].strip() == "PREFIX .venv", out["stdout"]
 
 
 def test_install_rejects_bad_package(client, auth, project):

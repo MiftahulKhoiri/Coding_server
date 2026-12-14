@@ -268,7 +268,51 @@ def extract_call(text: str) -> tuple[dict, str | None]:
     return obj, code
 
 
+# Potongan stream yang masih dibaca (tanpa dipakai) setelah tool call lengkap, sebelum stream diputus.
+EARLY_STOP_GRACE_CHUNKS = 8
 _TOOL_JSON_START = re.compile(r'\{\s*"(?:thought|tool)"\s*:')
+
+
+def call_complete(text: str) -> bool:
+    """True bila jawaban model sudah memuat satu tool call LENGKAP (JSON ketat + blok kode yang dibutuhkan).
+
+    Model lokal kecil sering terus menulis setelah JSON pertama (mengarang hasil tool & langkah berikutnya)
+    sampai max_tokens habis; di Pi 5 (±2 token/dtk) itu bisa memakan belasan menit per langkah. Agent hanya
+    memakai tool call PERTAMA, jadi stream boleh dihentikan begitu ini True."""
+    if '"tool"' not in text:
+        return False
+    dec = json.JSONDecoder()
+    obj, end = None, None
+    for m in re.finditer(r"```(?:json|JSON)\s*\n", text):
+        try:
+            o, n = dec.raw_decode(text[m.end():])
+        except json.JSONDecodeError:
+            continue
+        if isinstance(o, dict) and isinstance(o.get("tool"), str):
+            close = text.find("```", m.end() + n)
+            if close < 0:
+                return False  # tunggu pagar penutup blok json
+            obj, end = o, close + 3
+            break
+    if obj is None:
+        for m in _TOOL_JSON_START.finditer(text):
+            try:
+                o, n = dec.raw_decode(text[m.start():])
+            except json.JSONDecodeError:
+                continue
+            if isinstance(o, dict) and isinstance(o.get("tool"), str):
+                obj, end = o, m.start() + n
+                break
+    if obj is None:
+        return False
+    args = obj.get("args") if isinstance(obj.get("args"), dict) else {}
+    tool = obj["tool"]
+    needs_code = ((tool == "write_file" and args.get("content") is None)
+                  or (tool == "edit_file" and (args.get("search") is None or args.get("replace") is None)))
+    if not needs_code:
+        return True
+    rest = text[end:]
+    return re.search(r"```[^\n`]*\n.*?```", rest, re.S) is not None
 
 
 def answer_or_reasoning(text: str, reasoning: str) -> str:
@@ -866,6 +910,9 @@ class AgentService:
         cid, model = target
         row, prov = await ai.acquire(cid, model, on_status=lambda m: self._update(task_id, current_op=m,
                                                                                  last_activity=_now()))
+        # Model siap: status "Memuat model … N dtk" tidak boleh tertinggal selama model berpikir.
+        self._update(task_id, current_op=f"{ROLE_LABEL.get(role, role)} ({model}) sedang berpikir…",
+                     last_activity=_now())
         conf = ai.settings()
         parts: list[str] = []
         rparts: list[str] = []  # isi pikiran (reasoning) — cadangan bila JSON tool ditaruh di sana
@@ -879,7 +926,10 @@ class AgentService:
             temp, max_tok, extra = opts["temperature"], opts["max_tokens"], opts["extra"]
             messages = ai.profiles.with_prompt_extra(messages, opts["prompt_extra"])
         else:  # profil dimatikan: perilaku lama
-            temp, max_tok, extra = min(float(conf.get("temperature") or 0.2), 0.4), max(int(conf.get("max_tokens") or 2048), 2048), None
+            temp, extra = min(float(conf.get("temperature") or 0.2), 0.4), None
+            # Satu langkah = satu tool call (+ isi file bila perlu): cukup 1024–4096 token; stream juga
+            # dihentikan begitu tool call lengkap (call_complete).
+            max_tok = min(max(int(conf.get("max_tokens") or 1024), 1024), 4096)
 
         messages = self._compact(messages, self._budget(model, int(max_tok or 2048)))
         live["approx_prompt_tokens"] = sum(len(str(m.get("content") or "")) for m in messages) // 4
@@ -888,11 +938,23 @@ class AgentService:
         pushed = [0.0]
         waited = [False]  # sempat menunggu batas penyedia → kembalikan status saat jawaban mulai mengalir
 
+        stop_early = not live.get("_target_path")  # lanjutan isi file: tidak ada JSON, biarkan selesai
+        first = [True]
+        extra_chunks = [-1]  # >=0: tool call sudah lengkap; sisa potongan diabaikan, stream diputus setelah tenggang
+
         async def collect() -> None:
             async for kind, text in prov.stream_chat(model, messages, temp, max_tok, extra):
                 now = time.time()
-                if waited[0]:
-                    waited[0] = False
+                if extra_chunks[0] >= 0:
+                    # Tenggang kecil agar statistik akhir penyedia (timings) tetap terbaca bila model memang
+                    # berhenti; bila terus menulis (mengarang langkah berikutnya), stream diputus.
+                    extra_chunks[0] += 1
+                    if extra_chunks[0] > EARLY_STOP_GRACE_CHUNKS:
+                        live["stopped_early"] = True
+                        return
+                    continue
+                if waited[0] or first[0]:
+                    waited[0] = first[0] = False
                     self._update(task_id, current_op=f"{ROLE_LABEL.get(role, role)} ({model}) sedang menjawab…",
                                  last_activity=_now())
                 if now - pushed[0] >= 1.0:  # dorong progres token ke pemantau WebSocket, maks. 1x/detik
@@ -906,6 +968,8 @@ class AgentService:
                         live["text"] = ""
                     live["phase"] = "writing"
                     live["tokens"] += max(1, len(text) // 4)
+                    if stop_early and ("}" in text or "`" in text) and call_complete("".join(parts)):
+                        extra_chunks[0] = 0  # sisa teks hanya karangan model: tidak dipakai
                 else:
                     rparts.append(text)
                     thinking["tokens"] += max(1, len(text) // 4)
@@ -960,7 +1024,8 @@ class AgentService:
             ai.release(cid, model)
         secs = time.time() - started
         text = answer_or_reasoning("".join(parts), "".join(rparts))
-        st = dict(prov.last_stats)
+        live.pop("stopped_early", None)
+        st = dict(prov.last_stats)  # penyedia mengosongkan last_stats di awal stream (aman walau dihentikan awal)
         tokens = int(st.get("completion_tokens") or max(1, len(text) // 4))
         stats = {"seconds": round(secs, 1), "tokens": tokens,
                  "tps": round(float(st.get("gen_tps") or tokens / max(secs, 0.01)), 2),

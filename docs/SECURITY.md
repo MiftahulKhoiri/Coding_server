@@ -31,3 +31,9 @@
 - Sandbox bwrap bergantung pada user namespace kernel. Bila tidak tersedia, mode `auto`/`bwrap` **menolak** eksekusi, terminal, git, dan LSP (`503 sandbox_unavailable`); menjalankan tanpa isolasi hanya mungkin bila dipilih eksplisit `CS_SANDBOX=none`. Status terlihat di `/system/health` → `sandbox`.
 - Terminal: jaringan bawaan kode MATI; file contoh `coding_server.env.example` menyalakannya (`CS_TERMINAL_NETWORK=true`) karena terminal biasa dipakai untuk pip/npm/git. Admin utama bisa mengubahnya dari aplikasi.
 - Sandi admin utama (akun pemulihan) disimpan di `workspace/metadata/initial_admin_password.txt` (izin 0600) dan disinkronkan setiap start; siapa pun yang bisa membaca folder server bisa masuk sebagai admin utama.
+
+## Rotasi kunci rahasia server
+`workspace/metadata/secret.key` menandatangani token login dan mengenkripsi rahasia tersimpan. Bila kunci ini
+mungkin bocor, hentikan server lalu jalankan `.venv/bin/python scripts/rotate_secret.py` (DB dicadangkan, rahasia
+dienkripsi ulang, kunci lama disimpan 0600), jalankan server lagi; semua pengguna login ulang.
+Sejak 1.23.0 folder server/metadata/DB tidak pernah di-mount ke sandbox (lihat CHANGELOG 1.23.0).

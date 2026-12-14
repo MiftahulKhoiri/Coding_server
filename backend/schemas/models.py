@@ -1,9 +1,9 @@
 """Skema request/response (kontrak OpenAPI antara backend dan Android)."""
 from __future__ import annotations
 
-from typing import Any, Literal
+from typing import Annotated, Any, Literal
 
-from pydantic import BaseModel, Field
+from pydantic import BaseModel, Field, StringConstraints
 
 
 class ErrorBody(BaseModel):
@@ -104,15 +104,19 @@ class PasswordChange(BaseModel):
 
 
 # ---------- projects ----------
+# Nama proyek: spasi di tepi dibuang, nama yang hanya spasi ditolak sebagai validasi (422), bukan 409.
+ProjectName = Annotated[str, StringConstraints(strip_whitespace=True, min_length=1, max_length=80)]
+
+
 class ProjectCreate(BaseModel):
-    name: str = Field(min_length=1, max_length=80)
+    name: ProjectName
     description: str = ""
     language: str = ""
     template: bool = True
 
 
 class ProjectUpdate(BaseModel):
-    name: str | None = Field(default=None, max_length=80)
+    name: ProjectName | None = None
     description: str | None = None
     language: str | None = None
 

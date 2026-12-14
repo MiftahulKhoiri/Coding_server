@@ -1,5 +1,43 @@
 # Changelog
 
+## 1.23.0 — 2026-12-14
+Perbaikan 8 bug dari uji end-to-end terhadap server produksi (memakai API seperti APK).
+
+### Keamanan
+- **KRITIS — folder server terlihat dari terminal.** Engine HTML/CSS mengembalikan executable `"browser"`
+  (bukan path); `runtime_root()` me-resolve-nya relatif ke folder kerja server, sehingga seluruh folder
+  Coding_server (`secret.key`, `initial_admin_password.txt`, database, file env, proyek pengguna lain) ter-mount
+  read-only ke setiap sesi terminal. Akun mana pun yang boleh membuka terminal bisa membacanya.
+  - `runtime_root()` kini hanya menerima path absolut ke file yang ada (dan bukan `$HOME` sendiri).
+  - Pengaman umum di sandbox (`bind_allowed`): bind yang memperlihatkan `$HOME`, folder server, workspace,
+    folder proyek induk, metadata, database, backup, log, riwayat, atau konfigurasi ditolak (dicatat di log),
+    untuk terminal, run, LSP, format, debug, git, dan tool agent.
+  - Uji regresi: dari terminal, secret.key, DB, file server, dan proyek lain tidak terlihat.
+  - **`scripts/rotate_secret.py`** (baru): ganti `secret.key` saat server mati — DB dicadangkan (0600), rahasia
+    tersimpan (API key AI, token Git, token kontrol llama-server, secret OAuth) dienkripsi ulang, kunci lama
+    disimpan 0600 di metadata. Semua sesi login lama tidak berlaku. Kunci di server Pi 5 sudah dirotasi.
+  - **Sandi admin utama sebaiknya diganti**: `scripts/admin_password.sh --set` (atau `--random`) di server.
+- Pesan error dan perintah run tidak lagi menampilkan path server: path proyek ditampilkan relatif,
+  folder lain sebagai `<workspace>` / `<server>`.
+
+### AI
+- **AI Chat memuat model terpilih sendiri** bila belum termuat (setelah restart server, dibongkar karena idle,
+  atau dipakai agent), sama seperti agent — tidak lagi menolak "belum dikonfigurasi". Kemajuan terlihat di
+  gelembung jawaban ("Memuat model … N dtk"; event `status` baru, APK menampilkannya).
+- **AI Agent dengan model lokal**: stream dihentikan begitu tool call pertama lengkap (JSON + blok kode yang
+  dibutuhkan), jadi model lambat tidak lagi menulis sampai max_tokens sambil mengarang langkah berikutnya.
+  Tanpa profil model, max_tokens per langkah 1024–4096 (dulu minimal 2048). Status "Memuat model … dtk" tidak
+  lagi tertinggal setelah model siap.
+
+### File & proyek
+- Nama file 241–255 karakter tidak lagi 500 (nama file sementara dipendekkan); nama > 255 byte → 400
+  `name_too_long`.
+- Error tak tertangani dikembalikan sebagai JSON 500 tanpa memutus koneksi keep-alive (dulu permintaan
+  berikutnya di koneksi yang sama gagal "Connection reset").
+- Hapus proyek kini juga menghapus riwayat file (folder & baris), hasil run, proposal AI, task agent yang tidak
+  aktif, dan cache build. Data yatim dari versi lama dibersihkan otomatis saat server mulai (DB dicadangkan dulu).
+- Nama proyek yang hanya spasi → 422 validasi (dulu 409 conflict); spasi di tepi nama dibuang.
+
 ## 1.22.3 — 2026-12-14
 ### Model AI (APK) — tampilan dropdown
 - Semua kartu di Ringkasan, Model & Koneksi, AI Agent, dan Konfigurasi menjadi **dropdown**: semua tertutup saat

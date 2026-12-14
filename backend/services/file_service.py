@@ -43,6 +43,11 @@ def detect_language(path: str) -> str:
     return LANG_BY_EXT.get(PurePosixPath(path).suffix.lower(), "text")
 
 
+
+# Batas panjang satu komponen nama di Linux (ext4/btrfs/xfs).
+NAME_MAX_BYTES = 255
+
+
 class FileService:
     def __init__(self, settings: Settings, db: Database):
         self.s = settings
@@ -64,6 +69,9 @@ class FileService:
                 continue
             if part == "..":
                 raise PathSecurityError("Path traversal ('..') tidak diizinkan")
+            if len(part.encode("utf-8")) > NAME_MAX_BYTES:
+                raise AppError(f"Nama terlalu panjang (maks {NAME_MAX_BYTES} byte per nama file/folder)",
+                               code="name_too_long", status_code=400)
             parts.append(part)
         return "/".join(parts)
 
@@ -225,7 +233,8 @@ class FileService:
                                    details={"current_sha256": current})
             self._snapshot(project_id, root, p, "write", actor, actor_type, note)
         p.parent.mkdir(parents=True, exist_ok=True)
-        tmp = p.parent / f".{p.name}.{uuid.uuid4().hex[:8]}.tmp"
+        # Nama sementara pendek: ".<nama>.<hex>.tmp" melewati batas 255 byte untuk nama file yang panjang.
+        tmp = p.parent / f".cs-{uuid.uuid4().hex}.tmp"
         mode = p.stat().st_mode & 0o777 if p.exists() else 0o644
         fd = os.open(tmp, os.O_WRONLY | os.O_CREAT | os.O_EXCL | os.O_NOFOLLOW, mode)
         try:
