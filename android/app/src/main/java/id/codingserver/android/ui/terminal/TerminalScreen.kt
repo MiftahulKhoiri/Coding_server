@@ -23,7 +23,7 @@ import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.filled.Keyboard
 import androidx.compose.material.icons.filled.KeyboardHide
-import androidx.compose.material.icons.filled.Menu
+import androidx.compose.material.icons.filled.Apps
 import androidx.compose.material.icons.filled.Settings
 import androidx.compose.runtime.DisposableEffect
 import id.codingserver.android.data.settings.TerminalPrefs
@@ -153,7 +153,7 @@ class TerminalController(context: Context) {
 /** Terminal interaktif: banyak sesi, input perintah, output real-time, Ctrl-C, tutup sesi. */
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
-fun TerminalScreen(vm: AppViewModel, term: TerminalController, onMenu: () -> Unit = {}) {
+fun TerminalScreen(vm: AppViewModel, term: TerminalController, onHome: () -> Unit = {}) {
     val client by vm.client.collectAsState()
     val project by vm.project.collectAsState()
     val status by term.status.collectAsState()
@@ -211,9 +211,9 @@ fun TerminalScreen(vm: AppViewModel, term: TerminalController, onMenu: () -> Uni
     LaunchedEffect(imeVisible) { term.fit() }
 
     Column(Modifier.fillMaxSize()) {
-        // ---- baris atas ringkas: menu + tab sesi + tambah + status ----
+        // ---- baris atas ringkas: beranda + tab sesi + tambah + status ----
         Row(Modifier.fillMaxWidth().height(40.dp).padding(horizontal = 2.dp), verticalAlignment = Alignment.CenterVertically) {
-            IconButton(onClick = onMenu, modifier = Modifier.size(36.dp)) { Icon(Icons.Default.Menu, "Menu", Modifier.size(20.dp)) }
+            IconButton(onClick = onHome, modifier = Modifier.size(36.dp)) { Icon(Icons.Default.Apps, "Beranda", Modifier.size(20.dp)) }
             Row(Modifier.weight(1f).horizontalScroll(rememberScrollState()), verticalAlignment = Alignment.CenterVertically) {
                 sessions.forEachIndexed { i, s ->
                     val folder = s.working_directory.trimEnd('/').substringAfterLast('/')

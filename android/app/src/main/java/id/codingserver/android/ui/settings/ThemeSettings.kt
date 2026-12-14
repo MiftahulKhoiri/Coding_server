@@ -42,7 +42,9 @@ import id.codingserver.android.ui.AppViewModel
 import id.codingserver.android.ui.theme.AccentPalette
 import id.codingserver.android.ui.theme.BackgroundTone
 import id.codingserver.android.ui.theme.colorSchemeFor
+import id.codingserver.android.ui.theme.MenuIconStyle
 import id.codingserver.android.ui.theme.ThemeMode
+import id.codingserver.android.ui.home.MenuIconPreview
 import id.codingserver.android.ui.theme.isAppDark
 
 /** Pengaturan tampilan aplikasi: mode terang/gelap, warna aksen, latar AMOLED. */
@@ -73,6 +75,17 @@ fun ThemeSettingsCard(vm: AppViewModel) {
             if (!AccentPalette.dynamicSupported) {
                 Text("\"Dinamis\" (warna dari wallpaper) butuh Android 12 ke atas.", style = MaterialTheme.typography.bodySmall)
             }
+
+            Text("Warna ikon menu", style = MaterialTheme.typography.labelLarge)
+            Text("Ikon beranda, dock & panel cepat: warna tetap per kelompok, atau ikut warna tema (termasuk Dinamis).",
+                style = MaterialTheme.typography.bodySmall)
+            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                MenuIconStyle.entries.forEach { st ->
+                    FilterChip(selected = theme.menuIcons == st, onClick = { vm.setAppTheme(theme.copy(menuIcons = st)) },
+                               label = { Text(st.label) })
+                }
+            }
+            MenuIconPreview()
 
             Text("Warna latar tampilan", style = MaterialTheme.typography.labelLarge)
             Text("Warna dasar layar, kartu, menu & dialog — berlaku di mode terang maupun gelap.",

@@ -75,6 +75,15 @@ enum class BackgroundTone(
     companion object { fun fromKey(k: String?) = entries.firstOrNull { it.key == k } ?: NEUTRAL }
 }
 
+/**
+ * Warna ikon menu beranda, dock & panel cepat. [COLORFUL] = warna tetap per kelompok menu;
+ * [THEMED] = ikut palet aksen (gaya "themed icons" Android 13, termasuk Dinamis).
+ */
+enum class MenuIconStyle(val key: String, val label: String) {
+    COLORFUL("colorful", "Warna-warni"), THEMED("themed", "Ikut tema");
+    companion object { fun fromKey(k: String?) = entries.firstOrNull { it.key == k } ?: COLORFUL }
+}
+
 /** Preferensi tampilan aplikasi (disimpan di DataStore). */
 data class AppTheme(
     val mode: ThemeMode = ThemeMode.DARK,
@@ -86,6 +95,8 @@ data class AppTheme(
     val font: String = "default",
     /** Skala ukuran teks aplikasi (dikalikan dengan ukuran huruf sistem). */
     val textScale: Float = 1.0f,
+    /** Warna ikon menu beranda (lihat [MenuIconStyle]). */
+    val menuIcons: MenuIconStyle = MenuIconStyle.COLORFUL,
 )
 
 /** Huruf tampilan aplikasi (res/font, lisensi SIL OFL). id -> nama tampilan. */
@@ -180,6 +191,9 @@ private fun baseScheme(accent: AccentPalette, dark: Boolean, amoled: Boolean): C
         )
     }
 
+/** Gaya ikon menu yang sedang dipakai (diisi CodingServerTheme, berubah live tanpa restart). */
+val LocalMenuIconStyle = androidx.compose.runtime.staticCompositionLocalOf { MenuIconStyle.COLORFUL }
+
 @Composable
 fun isAppDark(theme: AppTheme): Boolean = when (theme.mode) {
     ThemeMode.SYSTEM -> isSystemInDarkTheme()
@@ -200,6 +214,7 @@ fun CodingServerTheme(theme: AppTheme = AppTheme(), content: @Composable () -> U
     val density = androidx.compose.ui.platform.LocalDensity.current
     androidx.compose.runtime.CompositionLocalProvider(
         androidx.compose.ui.platform.LocalDensity provides androidx.compose.ui.unit.Density(density.density, density.fontScale * theme.textScale),
+        LocalMenuIconStyle provides theme.menuIcons,
     ) {
         MaterialTheme(colorScheme = scheme, typography = typographyFor(theme.font), content = content)
     }

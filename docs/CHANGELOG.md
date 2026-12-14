@@ -1,5 +1,30 @@
 # Changelog
 
+## 1.24.0 — 2026-12-15
+Rombakan navigasi APK: menu samping (drawer) diganti **beranda gaya launcher Android** + **panel cepat**.
+Backend tidak berubah (hanya nomor versi), jadi server di Pi 3 tidak perlu diperbarui.
+
+### Beranda (route `home`, tujuan awal setelah login)
+- Header "Halo, <nama>" + avatar (→ Pengaturan), kartu status server (nama · terhubung/offline, proyek & alamat,
+  chip ONLINE/OFFLINE; ketuk → Koneksi Server), kolom **cari menu** (menyaring ikon secara langsung).
+- Grid ikon 4 kolom per kelompok: WORKSPACE, DEVELOPMENT, AI, PROJECT TOOLS, SISTEM (+ Keluar aplikasi). Izin per
+  kelompok tetap dihormati (menu tanpa hak disembunyikan). Dashboard lama tetap ada sebagai salah satu ikon.
+- Dock bawah: Code Editor, Terminal, AI Chat, AI Agent. Versi aplikasi tampil kecil di bawah beranda.
+- Layar lain: tombol kiri TopAppBar kini **Beranda** (bukan menu); editor & terminal punya tombol Beranda di baris
+  atasnya. Back Android kembali ke beranda; Back di beranda membuka dialog keluar (Minimalkan bila ada proses).
+
+### Panel cepat
+- Dibuka dengan tombol ▼ di header beranda atau menarik header ke bawah; ditutup dengan Back, ketuk luar, atau
+  geser ke atas.
+- Ubin: Server (online = hijau), Model AI (status dari `/ai/status`, ketuk → AI Pengaturan), AI Agent (berjalan =
+  ungu), Terminal, Jalankan (file aktif → editor), Ganti server.
+- Beban CPU & RAM (data yang sama dengan Server Monitor, diperbarui hanya selama panel terbuka).
+- Proses berjalan (task AI Agent, Uji Model, program yang dijalankan) dengan tombol **Lihat** dan **Hentikan**.
+
+### Tampilan
+- Pengaturan › Tampilan › **Warna ikon menu**: *Warna-warni* (bawaan; warna tetap per kelompok, versi lebih gelap di
+  mode terang, kontras ≥ 4,5:1) atau *Ikut tema* (ikon = warna aksen, termasuk Dinamis). Berlaku langsung, ada pratinjau.
+
 ## 1.23.0 — 2026-12-14
 Perbaikan 8 bug dari uji end-to-end terhadap server produksi (memakai API seperti APK).
 

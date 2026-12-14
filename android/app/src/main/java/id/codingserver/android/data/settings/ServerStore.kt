@@ -2,6 +2,7 @@ package id.codingserver.android.data.settings
 
 import android.content.Context
 import androidx.datastore.core.DataStore
+import androidx.datastore.preferences.core.MutablePreferences
 import androidx.datastore.preferences.core.Preferences
 import androidx.datastore.preferences.core.booleanPreferencesKey
 import androidx.datastore.preferences.core.edit
@@ -11,6 +12,7 @@ import androidx.datastore.preferences.preferencesDataStore
 import id.codingserver.android.ui.theme.AccentPalette
 import id.codingserver.android.ui.theme.BackgroundTone
 import id.codingserver.android.ui.theme.AppTheme
+import id.codingserver.android.ui.theme.MenuIconStyle
 import id.codingserver.android.ui.theme.ThemeMode
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.first
@@ -71,6 +73,33 @@ val EditorFonts = linkedMapOf(
     "ubuntu" to "Ubuntu Mono", "roboto" to "Roboto Mono", "plex" to "IBM Plex Mono", "system" to "Bawaan sistem",
 )
 
+/** Simpan/baca [AppTheme] di DataStore (fungsi murni agar bisa diuji tanpa Context). */
+object AppThemePrefs {
+    private val kThemeMode = stringPreferencesKey("app_theme_mode")
+    private val kThemeAccent = stringPreferencesKey("app_theme_accent")
+    private val kThemeAmoled = booleanPreferencesKey("app_theme_amoled")
+    private val kThemeBg = stringPreferencesKey("app_theme_background")
+    private val kThemeFont = stringPreferencesKey("app_theme_font")
+    private val kThemeScale = stringPreferencesKey("app_text_scale")
+    private val kMenuIcons = stringPreferencesKey("app_menu_icon_style")
+
+    fun read(p: Preferences) = AppTheme(
+        ThemeMode.fromKey(p[kThemeMode]), AccentPalette.fromKey(p[kThemeAccent]), p[kThemeAmoled] ?: false,
+        BackgroundTone.fromKey(p[kThemeBg]), p[kThemeFont] ?: "default", p[kThemeScale]?.toFloatOrNull() ?: 1.0f,
+        MenuIconStyle.fromKey(p[kMenuIcons]),
+    )
+
+    fun write(p: MutablePreferences, t: AppTheme) {
+        p[kThemeMode] = t.mode.key
+        p[kThemeAccent] = t.accent.key
+        p[kThemeAmoled] = t.amoled
+        p[kThemeBg] = t.background.key
+        p[kThemeFont] = t.font
+        p[kThemeScale] = t.textScale.toString()
+        p[kMenuIcons] = t.menuIcons.key
+    }
+}
+
 private val Context.dataStore: DataStore<Preferences> by preferencesDataStore(name = "coding_server")
 
 class ServerStore(private val context: Context) {
@@ -89,12 +118,6 @@ class ServerStore(private val context: Context) {
     private val kTapKb = booleanPreferencesKey("editor_tap_keyboard")
     private val kOpenTabs = androidx.datastore.preferences.core.stringPreferencesKey("editor_open_tabs")
     private val kLastProject = stringPreferencesKey("last_project")
-    private val kThemeMode = stringPreferencesKey("app_theme_mode")
-    private val kThemeAccent = stringPreferencesKey("app_theme_accent")
-    private val kThemeAmoled = booleanPreferencesKey("app_theme_amoled")
-    private val kThemeBg = stringPreferencesKey("app_theme_background")
-    private val kThemeFont = stringPreferencesKey("app_theme_font")
-    private val kThemeScale = stringPreferencesKey("app_text_scale")
     private val kTermFont = intPreferencesKey("term_font")
     private val kTermTheme = stringPreferencesKey("term_theme")
     private val kTermCursor = stringPreferencesKey("term_cursor")
@@ -134,20 +157,10 @@ class ServerStore(private val context: Context) {
                     it[kKeyBar] ?: true, it[kAutoSave] ?: true, it[kTapKb] ?: true, it[kEdFamily] ?: "jetbrains")
     }
 
-    val appTheme: Flow<AppTheme> = context.dataStore.data.map {
-        AppTheme(ThemeMode.fromKey(it[kThemeMode]), AccentPalette.fromKey(it[kThemeAccent]), it[kThemeAmoled] ?: false,
-                 BackgroundTone.fromKey(it[kThemeBg]), it[kThemeFont] ?: "default", it[kThemeScale]?.toFloatOrNull() ?: 1.0f)
-    }
+    val appTheme: Flow<AppTheme> = context.dataStore.data.map { AppThemePrefs.read(it) }
 
     suspend fun setAppTheme(t: AppTheme) {
-        context.dataStore.edit {
-            it[kThemeMode] = t.mode.key
-            it[kThemeAccent] = t.accent.key
-            it[kThemeAmoled] = t.amoled
-            it[kThemeBg] = t.background.key
-            it[kThemeFont] = t.font
-            it[kThemeScale] = t.textScale.toString()
-        }
+        context.dataStore.edit { AppThemePrefs.write(it, t) }
     }
 
     private fun decode(raw: String?): List<ServerProfile> =

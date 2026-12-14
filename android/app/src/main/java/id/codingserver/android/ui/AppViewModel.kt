@@ -55,6 +55,14 @@ data class RunState(
 
 enum class AuthState { NO_SERVER, LOGGED_OUT, LOGGED_IN }
 
+/**
+ * Satu proses yang sedang berjalan di server (untuk panel cepat). [route] = layar untuk melihatnya;
+ * [targetId] = id task agent / run Uji Model / process_id eksekusi (dipakai untuk menghentikan).
+ */
+data class RunningProcess(val kind: Kind, val title: String, val detail: String, val route: String, val targetId: String) {
+    enum class Kind { AGENT, BENCH, RUN }
+}
+
 /** State bersama seluruh aplikasi: server aktif, sesi login, proyek, tab editor, job berjalan. */
 class AppViewModel(application: Application) : AndroidViewModel(application) {
     private val app = application as CodingServerApp
@@ -197,6 +205,42 @@ class AppViewModel(application: Application) : AndroidViewModel(application) {
         }
         _run.value?.let { r -> if (r.status in setOf("QUEUED", "RUNNING", "PENDING", "BUILDING")) out += "▶ Program sedang dijalankan" }
         return out
+    }
+
+    /** Rincian proses berjalan per item (panel cepat): task agent aktif, Uji Model, dan program yang dijalankan. */
+    suspend fun runningProcesses(c: ApiClient? = _client.value): List<RunningProcess> {
+        val out = mutableListOf<RunningProcess>()
+        if (c != null) {
+            apiCall { c.api.agentTasks() }.onSuccess { list ->
+                list.tasks.filter { it.status in id.codingserver.android.agent.AgentMonitorService.ACTIVE }.forEach { t ->
+                    out += RunningProcess(RunningProcess.Kind.AGENT, "🤖 ${t.title.ifBlank { "Task AI Agent" }.take(60)}",
+                        listOf(t.status.lowercase(), t.stage, "${(t.progress * 100).toInt()}%").filter { it.isNotBlank() }.joinToString(" · "),
+                        "agent", t.id)
+                }
+            }
+            apiCall { c.api.benchOverview() }.onSuccess { b ->
+                b.runs.filter { it.status == "PENDING" || it.status == "RUNNING" }.forEach {
+                    out += RunningProcess(RunningProcess.Kind.BENCH, "🧪 Uji model ${it.model}",
+                        "${it.done_cases}/${it.total_cases} kasus", "ai_bench", it.id)
+                }
+            }
+        }
+        _run.value?.let { r ->
+            if (r.status in setOf("QUEUED", "RUNNING", "PENDING", "BUILDING"))
+                out += RunningProcess(RunningProcess.Kind.RUN, "▶ ${r.job.file.ifBlank { "Program" }}", r.status.lowercase(),
+                    "output", r.job.process_id)
+        }
+        return out
+    }
+
+    /** Hentikan proses dari panel cepat (API yang sama dengan tombol stop/batal di layar masing-masing). */
+    suspend fun stopProcess(p: RunningProcess): Result<Unit> {
+        val c = _client.value ?: return Result.failure(ApiException("no_server", "Tidak terhubung"))
+        return when (p.kind) {
+            RunningProcess.Kind.AGENT -> apiCall { c.api.agentCancel(p.targetId) }.map { }
+            RunningProcess.Kind.BENCH -> apiCall { c.api.benchCancel(p.targetId) }.map { }
+            RunningProcess.Kind.RUN -> apiCall { c.api.stop(p.targetId) }.map { }
+        }
     }
 
     // ---------- server & auth ----------

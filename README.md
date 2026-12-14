@@ -8,7 +8,7 @@ menguji, dan memperbaiki kode dari HP. Kodenya tersimpan dan dijalankan di Pi, d
 
 | | |
 |---|---|
-| Versi server | **1.23.0** (FastAPI, Python 3) |
+| Versi server | **1.24.0** (FastAPI, Python 3) |
 | Aplikasi | Android 8.0+ (Kotlin + Jetpack Compose), dibangun otomatis oleh GitHub Actions |
 | Platform uji | Raspberry Pi 5 16 GB · Raspberry Pi 3 B+ 1 GB · Debian 13 (trixie) aarch64 |
 | Port bawaan | `8800` · API `/api/v1` · dokumentasi interaktif `/docs` (nyalakan `CS_API_DOCS=true`) · pratinjau HTML `8801` |
@@ -124,10 +124,14 @@ kosong, tanpa jaringan, dan hanya folder proyek yang bisa ditulis. Output dikiri
   task tidak bisa "selesai" bila kodenya masih rusak.
 
 ### Akun & tampilan
+- **Beranda gaya launcher Android** (1.24.0): grid ikon per kelompok (Workspace, Development, AI, Project Tools,
+  Sistem) dengan cari menu, kartu status server, dock pintasan (Editor, Terminal, AI Chat, AI Agent), dan **panel
+  cepat** (tarik header ke bawah / tombol ▼): status server & model AI, beban CPU/RAM, proses berjalan + Hentikan.
+  Warna ikon bisa **Warna-warni** atau **Ikut tema** (Pengaturan › Tampilan).
 - **Akun tertaut GitHub / Google**: email profil hanya dari akun tertaut (email aktif, ✓ terverifikasi); GitHub
   sekaligus memberi izin push repo dan commit tercatat atas namamu ([detail](#akun-tertaut-github--google)).
-- **Profil pengguna**: foto profil, nama tampilan, email, bio, dan ganti sandi sendiri. Profil aktif tampil di Dashboard
-  dan menu samping.
+- **Profil pengguna**: foto profil, nama tampilan, email, bio, dan ganti sandi sendiri. Profil aktif tampil di Beranda
+  dan Dashboard.
 - **Kelola pengguna** (admin): tambah akun, ubah peran, reset sandi, nonaktifkan, dan hapus akun (proyeknya dipindah ke admin utama).
 - **Izin per kelompok**: menu dan tombol yang tidak boleh dipakai sebuah peran **disembunyikan** di aplikasi (bukan
   sekadar ditolak server), jadi tiap pengguna hanya melihat yang bisa ia gunakan.

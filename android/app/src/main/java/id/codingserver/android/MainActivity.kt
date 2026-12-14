@@ -21,58 +21,30 @@ import androidx.activity.enableEdgeToEdge
 import androidx.activity.viewModels
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.consumeWindowInsets
-import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.statusBarsPadding
-import androidx.compose.foundation.rememberScrollState
-import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.automirrored.filled.Article
-import androidx.compose.material.icons.filled.Code
-import androidx.compose.material.icons.filled.Dashboard
-import androidx.compose.material.icons.filled.Folder
-import androidx.compose.material.icons.filled.FolderOpen
-import androidx.compose.material.icons.filled.Http
-import androidx.compose.material.icons.filled.Menu
-import androidx.compose.material.icons.filled.Monitor
-import androidx.compose.material.icons.filled.Psychology
-import androidx.compose.material.icons.filled.Settings
-import androidx.compose.material.icons.filled.SmartToy
-import androidx.compose.material.icons.filled.Storage
-import androidx.compose.material.icons.filled.Terminal
-import androidx.compose.material.icons.filled.AccountTree
-import androidx.compose.material.icons.filled.AutoFixHigh
-import androidx.compose.material.icons.filled.Dns
-import androidx.compose.material.icons.filled.Science
-import androidx.compose.material3.DrawerValue
+import androidx.compose.material.icons.filled.Apps
 import androidx.compose.material3.ExperimentalMaterial3Api
-import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.ModalDrawerSheet
-import androidx.compose.material3.ModalNavigationDrawer
-import androidx.compose.material3.NavigationDrawerItem
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.SnackbarHost
 import androidx.compose.material3.SnackbarHostState
 import androidx.compose.material3.Text
 import androidx.compose.material3.TopAppBar
-import androidx.compose.material3.rememberDrawerState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
-import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.core.splashscreen.SplashScreen.Companion.installSplashScreen
@@ -91,6 +63,8 @@ import id.codingserver.android.ui.ai.AiChatScreen
 import id.codingserver.android.ui.ai.AiModelScreen
 import id.codingserver.android.ui.ai.AiModelTab
 import id.codingserver.android.ui.dashboard.DashboardScreen
+import id.codingserver.android.ui.home.HomeMenu
+import id.codingserver.android.ui.home.HomeScreen
 import id.codingserver.android.ui.database.DatabaseScreen
 import id.codingserver.android.ui.editor.EditorController
 import id.codingserver.android.ui.editor.EditorScreen
@@ -112,31 +86,6 @@ import kotlinx.coroutines.launch
 
 /** Rute lama (notifikasi Uji Model, tautan internal) → bagian Model AI yang sesuai. */
 private val AI_ROUTE_ALIAS = mapOf("ai_bench" to AiModelTab.LAB, "ai_profiles" to AiModelTab.CONFIG)
-
-/** perm = hak yang dibutuhkan layar; menu disembunyikan bila pengguna tidak punya hak itu. */
-private data class Dest(val route: String, val label: String, val icon: ImageVector, val section: String,
-                        val perm: String? = null)
-
-// Menu dikelompokkan per area kerja agar tetap ringkas di layar kecil.
-private val DESTS = listOf(
-    Dest("dashboard", "Dashboard", Icons.Default.Dashboard, "WORKSPACE"),
-    Dest("projects", "Proyek", Icons.Default.Folder, "WORKSPACE"),
-    Dest("explorer", "Project Explorer", Icons.Default.FolderOpen, "WORKSPACE"),
-    Dest("editor", "Code Editor", Icons.Default.Code, "WORKSPACE"),
-    Dest("terminal", "Terminal", Icons.Default.Terminal, "DEVELOPMENT", perm = "terminal"),
-    Dest("output", "Build Output", Icons.AutoMirrored.Filled.Article, "DEVELOPMENT"),
-    Dest("tests", "Testing Center", Icons.Default.Science, "DEVELOPMENT", perm = "execute"),
-    // Uji Model & Profil Model ada di dalam Model AI (Laboratorium & Konfigurasi), bukan menu terpisah.
-    Dest("ai_chat", "AI Chat", Icons.Default.SmartToy, "AI DEVELOPMENT", perm = "execute"),
-    Dest("agent", "AI Agent", Icons.Default.AutoFixHigh, "AI DEVELOPMENT", perm = "execute"),
-    Dest("ai_models", "AI Pengaturan", Icons.Default.Psychology, "AI DEVELOPMENT"),
-    Dest("git", "Git", Icons.Default.AccountTree, "PROJECT TOOLS", perm = "write"),
-    Dest("database", "Database", Icons.Default.Storage, "PROJECT TOOLS"),
-    Dest("http", "HTTP Client", Icons.Default.Http, "PROJECT TOOLS", perm = "execute"),
-    Dest("monitor", "Server Monitor", Icons.Default.Monitor, "SERVER"),
-    Dest("servers", "Koneksi Server", Icons.Default.Dns, "SYSTEM"),
-    Dest("settings", "Pengaturan", Icons.Default.Settings, "SYSTEM"),
-)
 
 class MainActivity : ComponentActivity() {
     private val vm: AppViewModel by viewModels()
@@ -202,10 +151,6 @@ private fun App(vm: AppViewModel, editor: EditorController, terminal: TerminalCo
     val nav = rememberNavController()
     val auth by vm.auth.collectAsState()
     val online by vm.online.collectAsState()
-    val project by vm.project.collectAsState()
-    val drawerUser by vm.user.collectAsState()
-    val drawerClient by vm.client.collectAsState()
-    val drawer = rememberDrawerState(DrawerValue.Closed)
     val scope = rememberCoroutineScope()
     val snack = remember { SnackbarHostState() }
     val entry by nav.currentBackStackEntryAsState()
@@ -220,7 +165,7 @@ private fun App(vm: AppViewModel, editor: EditorController, terminal: TerminalCo
         val target = when (auth) {
             AuthState.NO_SERVER -> "servers"
             AuthState.LOGGED_OUT -> "login"
-            AuthState.LOGGED_IN -> if (route == null || route == "login" || route == "servers") "dashboard" else null
+            AuthState.LOGGED_IN -> if (route == null || route == "login" || route == "servers") HomeMenu.HOME else null
         }
         if (target != null && target != route) nav.navigate(target) { popUpTo(0) }
     }
@@ -228,7 +173,7 @@ private fun App(vm: AppViewModel, editor: EditorController, terminal: TerminalCo
     val agentTarget by vm.agentTarget.collectAsState()
     LaunchedEffect(agentTarget, auth) {
         if (agentTarget != null && auth == AuthState.LOGGED_IN && route != "agent")
-            nav.navigate("agent") { launchSingleTop = true; popUpTo("dashboard") }
+            nav.navigate("agent") { launchSingleTop = true; popUpTo(HomeMenu.HOME) }
     }
     val openRoute by vm.openRoute.collectAsState()
     LaunchedEffect(openRoute, auth) {
@@ -237,102 +182,70 @@ private fun App(vm: AppViewModel, editor: EditorController, terminal: TerminalCo
             val alias = AI_ROUTE_ALIAS[requested]
             if (alias != null) vm.selectAiModelTab(alias.key)
             val r = if (alias != null) "ai_models" else requested
-            if (r != route) nav.navigate(r) { launchSingleTop = true; popUpTo("dashboard") }
+            if (r != route) nav.navigate(r) { launchSingleTop = true; popUpTo(HomeMenu.HOME) }
             vm.consumeRoute()
         }
     }
 
+    /** Kembali ke beranda (layar lain di atasnya dibuang); beranda selalu jadi dasar back stack setelah login. */
+    fun goHome() {
+        if (!nav.popBackStack(HomeMenu.HOME, inclusive = false)) nav.navigate(HomeMenu.HOME) { popUpTo(0) }
+    }
+    /** Buka layar dari beranda/panel: Back dari layar itu kembali ke beranda. */
     fun go(r: String) {
-        scope.launch { drawer.close() }
-        if (r != route) nav.navigate(r) { launchSingleTop = true; popUpTo("dashboard") }
+        val alias = AI_ROUTE_ALIAS[r]
+        if (alias != null) vm.selectAiModelTab(alias.key)
+        val target = if (alias != null) "ai_models" else r
+        when {
+            target == HomeMenu.HOME -> goHome()
+            target != route -> nav.navigate(target) { launchSingleTop = true; popUpTo(HomeMenu.HOME) }
+        }
+    }
+    fun askExit() {
+        scope.launch {
+            exitWork = vm.runningWork()
+            exitDialog = true
+        }
     }
 
     val loggedIn = auth == AuthState.LOGGED_IN
-    ModalNavigationDrawer(
-        drawerState = drawer,
-        gesturesEnabled = loggedIn && route != "editor" && route != "terminal" && route != "ai_chat",
-        drawerContent = {
-            ModalDrawerSheet {
-                Column(Modifier.verticalScroll(rememberScrollState())) {
-                    Text("CODING_SERVER", style = MaterialTheme.typography.titleLarge, modifier = Modifier.padding(16.dp))
-                    if (loggedIn) Row(
-                        Modifier.fillMaxWidth().clickable { go("settings") }.padding(horizontal = 16.dp, vertical = 4.dp),
-                        verticalAlignment = Alignment.CenterVertically,
-                    ) {
-                        id.codingserver.android.ui.common.UserAvatar(drawerClient, drawerUser, 40.dp)
-                        Column(Modifier.padding(start = 12.dp)) {
-                            Text(drawerUser?.shownName ?: "-", style = MaterialTheme.typography.titleSmall)
-                            Text("@${drawerUser?.username ?: "-"} · ${drawerUser?.role ?: "-"}",
-                                style = MaterialTheme.typography.labelSmall)
-                        }
-                    }
-                    Text("Proyek: ${project?.name ?: "-"}", modifier = Modifier.padding(horizontal = 16.dp),
-                         style = MaterialTheme.typography.bodySmall)
-                    // Info versi APK juga ada di Pengaturan > Pembaruan aplikasi.
-                    Text("Aplikasi v${BuildConfig.VERSION_NAME} (build ${BuildConfig.VERSION_CODE})",
-                         modifier = Modifier.padding(horizontal = 16.dp), style = MaterialTheme.typography.labelSmall)
-                    HorizontalDivider(Modifier.padding(vertical = 8.dp))
-                    val perms = drawerUser?.permissions.orEmpty()
-                    val menu = DESTS.filter { it.perm == null || it.perm in perms }
-                    menu.forEachIndexed { i, d ->
-                        if (i == 0 || menu[i - 1].section != d.section) Text(
-                            d.section, style = MaterialTheme.typography.labelSmall,
-                            color = MaterialTheme.colorScheme.primary,
-                            modifier = Modifier.padding(start = 28.dp, top = if (i == 0) 0.dp else 10.dp, bottom = 2.dp),
-                        )
-                        NavigationDrawerItem(label = { Text(d.label) }, icon = { Icon(d.icon, null) },
-                            selected = route == d.route, onClick = { go(d.route) }, modifier = Modifier.padding(horizontal = 8.dp))
-                    }
-                    HorizontalDivider(Modifier.padding(vertical = 8.dp))
-                    NavigationDrawerItem(label = { Text("Keluar aplikasi") },
-                        icon = { Icon(Icons.AutoMirrored.Filled.ExitToApp, null) }, selected = false,
-                        onClick = {
-                            scope.launch {
-                                drawer.close()
-                                exitWork = vm.runningWork()
-                                exitDialog = true
-                            }
-                        }, modifier = Modifier.padding(horizontal = 8.dp))
-                    Spacer(Modifier.height(16.dp))
-                }
+    // Layar tanpa TopAppBar (beranda punya header sendiri; editor & terminal punya baris menu ringkas).
+    val noAppBar = route == HomeMenu.HOME || route == "editor" || route == "terminal"
+    Scaffold(
+        snackbarHost = { SnackbarHost(snack) },
+        topBar = {
+            // Tanpa AppBar jarak status bar harus diberikan sendiri; TopAppBar biasanya
+            // yang menanganinya, dan Scaffold tidak menambahkannya lagi selama topBar ada.
+            if (loggedIn) Column(if (noAppBar) Modifier.statusBarsPadding() else Modifier) {
+                if (!noAppBar) TopAppBar(
+                    title = {
+                        Text(HomeMenu.titleFor(route) ?: "Coding Server", maxLines = 1, overflow = TextOverflow.Ellipsis)
+                    },
+                    navigationIcon = { IconButton(onClick = ::goHome) { Icon(Icons.Default.Apps, "Beranda") } },
+                )
+                // Beranda menampilkan status server di kartunya sendiri (chip ONLINE/OFFLINE).
+                if (online == false && route != HomeMenu.HOME) Text(
+                    "Server OFFLINE — data tidak bisa dimuat. Mencoba menghubungkan ulang…",
+                    color = MaterialTheme.colorScheme.onError,
+                    modifier = Modifier.fillMaxWidth().background(MaterialTheme.colorScheme.error).padding(6.dp),
+                    style = MaterialTheme.typography.bodySmall,
+                )
+                // Banner pembaruan APK (tidak perlu lagi cek manual di Pengaturan).
+                val upd = update
+                if (upd != null && route != "settings") Text(
+                    "⬆️ Versi baru tersedia (build ${upd.build}) — ketuk untuk memperbarui",
+                    color = MaterialTheme.colorScheme.onPrimary,
+                    modifier = Modifier.fillMaxWidth().background(MaterialTheme.colorScheme.primary)
+                        .clickable { go("settings") }.padding(8.dp),
+                    style = MaterialTheme.typography.bodySmall,
+                )
             }
         },
-    ) {
-        Scaffold(
-            snackbarHost = { SnackbarHost(snack) },
-            topBar = {
-                // Tanpa AppBar (layar editor) jarak status bar harus diberikan sendiri; TopAppBar biasanya
-                // yang menanganinya, dan Scaffold tidak menambahkannya lagi selama topBar ada.
-                if (loggedIn) Column(if (route == "editor" || route == "terminal") Modifier.statusBarsPadding() else Modifier) {
-                    // Layar editor & terminal punya baris menu+tab ringkas sendiri (area kerja lebih luas).
-                    if (route != "editor" && route != "terminal") TopAppBar(
-                        title = {
-                            Text(DESTS.firstOrNull { it.route == route }?.label ?: "Coding Server", maxLines = 1, overflow = TextOverflow.Ellipsis)
-                        },
-                        navigationIcon = { IconButton(onClick = { scope.launch { drawer.open() } }) { Icon(Icons.Default.Menu, "Menu") } },
-                    )
-                    if (online == false) Text(
-                        "Server OFFLINE — data tidak bisa dimuat. Mencoba menghubungkan ulang…",
-                        color = MaterialTheme.colorScheme.onError,
-                        modifier = Modifier.fillMaxWidth().background(MaterialTheme.colorScheme.error).padding(6.dp),
-                        style = MaterialTheme.typography.bodySmall,
-                    )
-                    // Banner pembaruan APK (tidak perlu lagi cek manual di Pengaturan).
-                    val upd = update
-                    if (upd != null && route != "settings") Text(
-                        "⬆️ Versi baru tersedia (build ${upd.build}) — ketuk untuk memperbarui",
-                        color = MaterialTheme.colorScheme.onPrimary,
-                        modifier = Modifier.fillMaxWidth().background(MaterialTheme.colorScheme.primary)
-                            .clickable { go("settings") }.padding(8.dp),
-                        style = MaterialTheme.typography.bodySmall,
-                    )
-                }
-            },
-        ) { pad ->
-            // imePadding: dengan edge-to-edge (Android 15) adjustResize tidak lagi mengecilkan jendela,
-            // jadi konten (editor/terminal) harus diberi padding keyboard agar baris yang diketik tidak tertutup.
-            NavGraph(nav, vm, editor, terminal, onMenu = { scope.launch { drawer.open() } }, modifier = Modifier.padding(pad).consumeWindowInsets(pad).imePadding().fillMaxSize())
-        }
+    ) { pad ->
+        // imePadding: dengan edge-to-edge (Android 15) adjustResize tidak lagi mengecilkan jendela,
+        // jadi konten (editor/terminal) harus diberi padding keyboard agar baris yang diketik tidak tertutup.
+        NavGraph(nav, vm, editor, terminal, onOpen = ::go, onHome = ::goHome, onExit = ::askExit,
+                 modifier = Modifier.padding(pad).consumeWindowInsets(pad).imePadding().fillMaxSize())
     }
 
     if (exitDialog) ExitDialog(
@@ -354,7 +267,7 @@ private fun App(vm: AppViewModel, editor: EditorController, terminal: TerminalCo
 
 @Composable
 private fun NavGraph(nav: NavHostController, vm: AppViewModel, editor: EditorController, terminal: TerminalController,
-                     onMenu: () -> Unit, modifier: Modifier) {
+                     onOpen: (String) -> Unit, onHome: () -> Unit, onExit: () -> Unit, modifier: Modifier) {
     fun openFile(e: FileEntry) {
         val p = vm.project.value ?: return
         vm.addOrFocusTab(EditorTab(p.id, e.path, null, language = e.language))
@@ -374,10 +287,12 @@ private fun NavGraph(nav: NavHostController, vm: AppViewModel, editor: EditorCon
     NavHost(nav, startDestination = "servers", modifier = modifier) {
         composable("servers") {
             ServersScreen(vm) {
-                if (vm.auth.value == AuthState.LOGGED_IN) nav.navigate("dashboard") { popUpTo(0) }
+                if (vm.auth.value == AuthState.LOGGED_IN) nav.navigate(HomeMenu.HOME) { popUpTo(0) }
             }
         }
         composable("login") { LoginScreen(vm, onLoggedIn = {}, onChangeServer = { vm.disconnect() }) }
+        // Beranda gaya launcher = tujuan awal setelah login (menggantikan menu samping).
+        composable(HomeMenu.HOME) { HomeScreen(vm, onOpen = onOpen, onExit = onExit) }
         composable("dashboard") {
             DashboardScreen(vm, onProfile = { nav.navigate("settings") { launchSingleTop = true } }) { p ->
                 vm.openProject(p); nav.navigate("explorer") { launchSingleTop = true }
@@ -403,8 +318,8 @@ private fun NavGraph(nav: NavHostController, vm: AppViewModel, editor: EditorCon
                 nav.navigate("terminal") { launchSingleTop = true }
             }, onOpenGit = { nav.navigate("git") { launchSingleTop = true } })
         }
-        composable("editor") { EditorScreen(vm, editor, onMenu) { nav.navigate("output") { launchSingleTop = true } } }
-        composable("terminal") { TerminalScreen(vm, terminal, onMenu) }
+        composable("editor") { EditorScreen(vm, editor, onHome) { nav.navigate("output") { launchSingleTop = true } } }
+        composable("terminal") { TerminalScreen(vm, terminal, onHome) }
         composable("output") {
             OutputScreen(vm, editor, onGotoEditor = { nav.navigate("editor") { launchSingleTop = true } },
                          onAskAi = { nav.navigate("ai_chat") { launchSingleTop = true } })

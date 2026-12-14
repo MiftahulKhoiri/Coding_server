@@ -3,7 +3,7 @@ package id.codingserver.android.ui.editor
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Box
-import androidx.compose.material.icons.filled.Menu
+import androidx.compose.material.icons.filled.Apps
 import androidx.compose.foundation.border
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.size
@@ -75,7 +75,7 @@ import kotlinx.coroutines.launch
 /** Code editor: tab, simpan, simpan sebagai, jalankan, build, cari/ganti, undo/redo, simbol, riwayat. */
 @OptIn(androidx.compose.foundation.layout.ExperimentalLayoutApi::class)
 @Composable
-fun EditorScreen(vm: AppViewModel, editor: EditorController, onMenu: () -> Unit = {}, onRunStarted: () -> Unit) {
+fun EditorScreen(vm: AppViewModel, editor: EditorController, onHome: () -> Unit = {}, onRunStarted: () -> Unit) {
     val client by vm.client.collectAsState()
     val tabs by vm.tabs.collectAsState()
     val activeId by vm.activeTab.collectAsState()
@@ -320,9 +320,9 @@ fun EditorScreen(vm: AppViewModel, editor: EditorController, onMenu: () -> Unit 
     }
 
     Column(Modifier.fillMaxSize()) {
-        // Baris 1 (ringkas): menu samping + tab file. Menggantikan AppBar besar agar area kode lebih luas.
+        // Baris 1 (ringkas): tombol beranda + tab file. Menggantikan AppBar besar agar area kode lebih luas.
         Row(Modifier.fillMaxWidth().height(40.dp), verticalAlignment = Alignment.CenterVertically) {
-            ToolIcon(Icons.Default.Menu, "Menu", onClick = onMenu)
+            ToolIcon(Icons.Default.Apps, "Beranda", onClick = onHome)
             Row(Modifier.weight(1f).horizontalScroll(rememberScrollState()), verticalAlignment = Alignment.CenterVertically) {
                 if (tabs.isEmpty()) Text("Code Editor", style = MaterialTheme.typography.titleSmall, modifier = Modifier.padding(start = 4.dp))
                 tabs.forEach { t ->
