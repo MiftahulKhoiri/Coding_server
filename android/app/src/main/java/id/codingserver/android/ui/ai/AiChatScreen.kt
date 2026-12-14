@@ -243,10 +243,10 @@ fun AiChatScreen(vm: AppViewModel, editor: EditorController, onOpenModels: () ->
 }
 
 @Composable
-private fun ThinkingDots() {
+private fun ThinkingDots(text: String = "") {
     val t = rememberInfiniteTransition(label = "think")
     val a by t.animateFloat(0.3f, 1f, infiniteRepeatable(tween(600), RepeatMode.Reverse), label = "a")
-    Text("Berpikir…", Modifier.alpha(a), fontStyle = FontStyle.Italic, style = MaterialTheme.typography.bodyMedium)
+    Text(text.ifBlank { "Berpikir…" }, Modifier.alpha(a), fontStyle = FontStyle.Italic, style = MaterialTheme.typography.bodyMedium)
 }
 
 @Composable
@@ -268,7 +268,7 @@ private fun MessageBubble(m: ChatMessage, onCopy: (String) -> Unit, onInsert: (S
                      modifier = Modifier.clickable { showReasoning = !showReasoning })
                 if (showReasoning) Text(m.reasoning, style = MaterialTheme.typography.bodySmall, fontStyle = FontStyle.Italic)
             }
-            if (m.streaming && m.content.isEmpty()) ThinkingDots()
+            if (m.streaming && m.content.isEmpty()) ThinkingDots(m.status)
             SelectionContainer {
                 Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
                     splitMarkdown(m.content).forEach { part ->

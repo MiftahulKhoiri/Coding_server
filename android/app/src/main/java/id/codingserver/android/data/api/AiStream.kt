@@ -20,6 +20,8 @@ import okhttp3.WebSocketListener
 sealed interface AiEvent {
     data class Conversation(val id: Int) : AiEvent
     data class Start(val model: String, val connection: String) : AiEvent
+    /** Kemajuan sebelum jawaban dimulai (mis. "Memuat model … 12 dtk" saat model dimuat otomatis). */
+    data class Status(val text: String) : AiEvent
     data class Reasoning(val text: String) : AiEvent
     data class Delta(val text: String) : AiEvent
     data class Done(val messageId: Int, val seconds: Double) : AiEvent
@@ -78,6 +80,7 @@ class AiStream(private val client: ApiClient) {
                         .also { conversationId = it.id }
                     "idle" -> AiEvent.Idle
                     "start" -> AiEvent.Start(str("model"), str("connection"))
+                    "status" -> AiEvent.Status(str("text"))
                     "reasoning" -> AiEvent.Reasoning(str("text"))
                     "delta" -> AiEvent.Delta(str("text"))
                     "done" -> AiEvent.Done(o["message_id"]?.jsonPrimitive?.intOrNull ?: 0, o["seconds"]?.jsonPrimitive?.doubleOrNull ?: 0.0)

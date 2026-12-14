@@ -25,6 +25,8 @@ data class ChatMessage(
     val reasoning: String = "",
     val model: String = "",
     val streaming: Boolean = false,
+    /** Status server sebelum jawaban (mis. memuat model); kosong = "Berpikir…". */
+    val status: String = "",
     val error: Boolean = false,
     val id: Int = 0,
     /** Editan file yang diusulkan AI dari pesan ini. */
@@ -179,7 +181,8 @@ class AiChatController(private val scope: CoroutineScope, private val client: ()
     private fun onEvent(ev: AiEvent) {
         when (ev) {
             is AiEvent.Conversation -> _ui.update { it.copy(conversationId = ev.id) }
-            is AiEvent.Start -> updateLast { it.copy(model = ev.model) }
+            is AiEvent.Start -> updateLast { it.copy(model = ev.model, status = "") }
+            is AiEvent.Status -> updateLast { it.copy(status = ev.text) }
             is AiEvent.Reasoning -> updateLast { it.copy(reasoning = it.reasoning + ev.text) }
             is AiEvent.Delta -> updateLast { it.copy(content = it.content + ev.text) }
             is AiEvent.Edits -> {
