@@ -697,88 +697,13 @@ class ModelBench:
 
     async def _run(self, run_id: str) -> None:
         row = self._row(run_id)
-        cid, model = row["connection_id"], row["model"]
-        profiles = self.svc.ai.profiles
+        model = row["model"]
         cases = self._selected(row)
         try:
             self._update(run_id, current="Menunggu agent / uji lain selesai…")
             self._log(run_id, "⏳ Menunggu giliran (task agent / uji lain dipakai bergantian)", "wait")
             async with self.svc.agent._sem:  # bergiliran dengan task agent (CPU & RAM Pi terbatas)
-                self._update(run_id, status="RUNNING", started_at=time.time(), current="Menyiapkan model…")
-                calib = (row.get("mode") or "cepat") == "kalibrasi"
-                prof = profiles.get(model)
-                if calib:
-                    variants = profiles.variants(model)
-                else:  # uji cepat: pakai preset "kualitas" profil yang berlaku sekarang
-                    variants = [{"key": "P", "label": f"Profil saat ini ({prof['source']})", "params": prof["preset"]["kualitas"]}]
-                for v in variants:
-                    v["describe"] = describe(v["params"])
-                    v["results"] = []
-                self._update(run_id, variants=json.dumps(variants, ensure_ascii=False))
-                self._log(run_id, f"🚀 Mulai {'KALIBRASI 3 varian' if calib else 'uji cepat'} {model} "
-                                  f"({row['connection_name']}) · {len(cases)} dari {len(CASES)} tes", "start")
-                t0 = time.time()
-                self._live[run_id] = {"phase": "loading", "started": t0}
-                conn_row, prov = await self.svc.ai.acquire(cid, model, on_status=lambda m: self._status(run_id, m))
-                self._log(run_id, f"✅ Model siap ({round(time.time() - t0)} dtk)", "load")
-                self.svc.ai.hold(cid, model)  # model tidak boleh dibongkar selama uji berjalan
-                try:
-                    for vi, v in enumerate(variants, 1):
-                        opts = profiles.options_from(conn_row, v["params"], prof.get("thinking_supported"),
-                                                     prof.get("prompt_tambahan") or "")
-                        if len(variants) > 1:
-                            self._log(run_id, f"🔀 Varian {v['key']} ({vi}/{len(variants)}): {v['label']} — {v['describe']}",
-                                      "variant")
-                        for i, case in enumerate(cases, 1):
-                            tag = f"Varian {v['key']} · " if len(variants) > 1 else ""
-                            self._update(run_id, current=f"{tag}Kasus {i}/{len(cases)}: {case.title}")
-                            self._log(run_id, f"▶ {tag}Kasus {i}/{len(cases)}: {case.title} — {case.description}", "case")
-                            tries = []
-                            for k in range(1, case.attempts + 1):
-                                if case.attempts > 1:
-                                    self._update(run_id, current=f"{tag}Kasus {i}/{len(cases)}: {case.title} "
-                                                                 f"(percobaan {k}/{case.attempts})")
-                                tries.append(await self._run_case(run_id, case, prov, cid, model, opts))
-                                if tries[-1]["note"].startswith("error penyedia"):
-                                    break
-                            res = tries[-1] if tries[-1]["note"].startswith("error penyedia") else combine_attempts(tries)
-                            v["results"].append(res)
-                            self._update(run_id, variants=json.dumps(variants, ensure_ascii=False))
-                            icon = "✅" if res["score"] >= 0.99 else "🟡" if res["score"] >= 0.5 else "❌"
-                            self._log(run_id, f"{icon} Skor kasus {int(res['score'] * 100)}: {res['note']}", "score")
-                            if res["note"].startswith("error penyedia"):
-                                # server model mati/terputus: hentikan, jangan beri skor 0 palsu ke kasus sisanya
-                                raise AppError(f"Uji dihentikan: {res['note']}", code="ai_error")
-                        v["summary"] = summarize(v["results"])
-                        self._update(run_id, variants=json.dumps(variants, ensure_ascii=False))
-                        if len(variants) > 1:
-                            s_ = v["summary"]
-                            self._log(run_id, f"📊 Varian {v['key']}: skor {s_['score']}, {int(s_['avg_seconds'])} dtk/kasus, "
-                                              f"format {s_['format_ok']}/{s_['total']}", "score")
-                finally:
-                    self.svc.ai.release(cid, model)
-                best = max(variants, key=lambda v: (v["summary"]["score"], -v["summary"]["avg_seconds"]))
-                summary = dict(best["summary"], variant=best["key"])
-                decision = None
-                if calib:
-                    decision = profiles.decide(model, variants, run_id)
-                    if decision["saved"] and decision.get("preset_kept"):
-                        self._log(run_id, "💾 Label kegunaan disimpan. Tes sebagian: pengaturan model yang aktif TIDAK diubah",
-                                  "done")
-                    elif decision["saved"]:
-                        self._log(run_id, f"💾 Profil disimpan otomatis: kualitas = varian {decision['pilihan']['kualitas']}, "
-                                          f"cepat = varian {decision['pilihan']['cepat']}", "done")
-                    else:
-                        self._log(run_id, "⚠ Hasil belum cukup bagus: profil TIDAK disimpan otomatis (perlu penyesuaian)",
-                                  "error")
-                    for tip in decision["saran"]:
-                        self._log(run_id, f"💡 Saran: {tip}", "info")
-                self._update(run_id, status="COMPLETED", summary=json.dumps(summary), current="",
-                             results=json.dumps(best["results"], ensure_ascii=False), finished_at=time.time(),
-                             profile=json.dumps(decision, ensure_ascii=False, default=str) if decision else None)
-                self._log(run_id, f"📌 Skor per fungsi: {describe_functions(summary.get('fungsi') or {})}", "score")
-                self._log(run_id, f"🏁 Selesai: skor {summary['score']} — {summary['verdict']}", "done")
-                log.info("Uji model %s selesai (%s): skor %s", model, row.get("mode"), summary["score"])
+                await self._run_locked(run_id, row, cases)
         except asyncio.CancelledError:
             self._update(run_id, status="CANCELLED", current="", finished_at=time.time())
             self._log(run_id, "⏹ Uji dibatalkan", "error")
@@ -790,6 +715,98 @@ class ModelBench:
             self._log(run_id, f"⚠ Gagal: {msg}", "error")
         finally:
             self._live.pop(run_id, None)
+
+    # ---------- bagian _run: varian, kasus per varian, simpan hasil ----------
+    async def _run_locked(self, run_id: str, row: dict, cases: list[Case]) -> None:
+        cid, model = row["connection_id"], row["model"]
+        profiles = self.svc.ai.profiles
+        self._update(run_id, status="RUNNING", started_at=time.time(), current="Menyiapkan model…")
+        calib = (row.get("mode") or "cepat") == "kalibrasi"
+        prof = profiles.get(model)
+        if calib:
+            variants = profiles.variants(model)
+        else:  # uji cepat: pakai preset "kualitas" profil yang berlaku sekarang
+            variants = [{"key": "P", "label": f"Profil saat ini ({prof['source']})", "params": prof["preset"]["kualitas"]}]
+        for v in variants:
+            v["describe"] = describe(v["params"])
+            v["results"] = []
+        self._update(run_id, variants=json.dumps(variants, ensure_ascii=False))
+        self._log(run_id, f"🚀 Mulai {'KALIBRASI 3 varian' if calib else 'uji cepat'} {model} "
+                          f"({row['connection_name']}) · {len(cases)} dari {len(CASES)} tes", "start")
+        t0 = time.time()
+        self._live[run_id] = {"phase": "loading", "started": t0}
+        conn_row, prov = await self.svc.ai.acquire(cid, model, on_status=lambda m: self._status(run_id, m))
+        self._log(run_id, f"✅ Model siap ({round(time.time() - t0)} dtk)", "load")
+        self.svc.ai.hold(cid, model)  # model tidak boleh dibongkar selama uji berjalan
+        try:
+            for vi, v in enumerate(variants, 1):
+                opts = profiles.options_from(conn_row, v["params"], prof.get("thinking_supported"),
+                                             prof.get("prompt_tambahan") or "")
+                await self._run_variant(run_id, variants, vi, v, cases, prov, cid, model, opts)
+        finally:
+            self.svc.ai.release(cid, model)
+        self._save_bench_result(run_id, row, variants, calib)
+
+    async def _run_variant(self, run_id: str, variants: list[dict], vi: int, v: dict, cases: list[Case], prov,
+                           cid: str, model: str, opts: dict) -> None:
+        if len(variants) > 1:
+            self._log(run_id, f"🔀 Varian {v['key']} ({vi}/{len(variants)}): {v['label']} — {v['describe']}", "variant")
+        for i, case in enumerate(cases, 1):
+            tag = f"Varian {v['key']} · " if len(variants) > 1 else ""
+            self._update(run_id, current=f"{tag}Kasus {i}/{len(cases)}: {case.title}")
+            self._log(run_id, f"▶ {tag}Kasus {i}/{len(cases)}: {case.title} — {case.description}", "case")
+            res = await self._case_attempts(run_id, case, f"{tag}Kasus {i}/{len(cases)}: {case.title}", prov, cid,
+                                            model, opts)
+            v["results"].append(res)
+            self._update(run_id, variants=json.dumps(variants, ensure_ascii=False))
+            icon = "✅" if res["score"] >= 0.99 else "🟡" if res["score"] >= 0.5 else "❌"
+            self._log(run_id, f"{icon} Skor kasus {int(res['score'] * 100)}: {res['note']}", "score")
+            if res["note"].startswith("error penyedia"):
+                # server model mati/terputus: hentikan, jangan beri skor 0 palsu ke kasus sisanya
+                raise AppError(f"Uji dihentikan: {res['note']}", code="ai_error")
+        v["summary"] = summarize(v["results"])
+        self._update(run_id, variants=json.dumps(variants, ensure_ascii=False))
+        if len(variants) > 1:
+            s_ = v["summary"]
+            self._log(run_id, f"📊 Varian {v['key']}: skor {s_['score']}, {int(s_['avg_seconds'])} dtk/kasus, "
+                              f"format {s_['format_ok']}/{s_['total']}", "score")
+
+    async def _case_attempts(self, run_id: str, case: Case, label: str, prov, cid: str, model: str,
+                             opts: dict) -> dict:
+        """Satu kasus (beberapa percobaan untuk soal chat, dirata-rata); berhenti di error penyedia."""
+        tries = []
+        for k in range(1, case.attempts + 1):
+            if case.attempts > 1:
+                self._update(run_id, current=f"{label} (percobaan {k}/{case.attempts})")
+            tries.append(await self._run_case(run_id, case, prov, cid, model, opts))
+            if tries[-1]["note"].startswith("error penyedia"):
+                break
+        return tries[-1] if tries[-1]["note"].startswith("error penyedia") else combine_attempts(tries)
+
+    def _save_bench_result(self, run_id: str, row: dict, variants: list[dict], calib: bool) -> None:
+        model = row["model"]
+        best = max(variants, key=lambda v: (v["summary"]["score"], -v["summary"]["avg_seconds"]))
+        summary = dict(best["summary"], variant=best["key"])
+        decision = self._calibration_decision(run_id, model, variants) if calib else None
+        self._update(run_id, status="COMPLETED", summary=json.dumps(summary), current="",
+                     results=json.dumps(best["results"], ensure_ascii=False), finished_at=time.time(),
+                     profile=json.dumps(decision, ensure_ascii=False, default=str) if decision else None)
+        self._log(run_id, f"📌 Skor per fungsi: {describe_functions(summary.get('fungsi') or {})}", "score")
+        self._log(run_id, f"🏁 Selesai: skor {summary['score']} — {summary['verdict']}", "done")
+        log.info("Uji model %s selesai (%s): skor %s", model, row.get("mode"), summary["score"])
+
+    def _calibration_decision(self, run_id: str, model: str, variants: list[dict]) -> dict:
+        decision = self.svc.ai.profiles.decide(model, variants, run_id)
+        if decision["saved"] and decision.get("preset_kept"):
+            self._log(run_id, "💾 Label kegunaan disimpan. Tes sebagian: pengaturan model yang aktif TIDAK diubah", "done")
+        elif decision["saved"]:
+            self._log(run_id, f"💾 Profil disimpan otomatis: kualitas = varian {decision['pilihan']['kualitas']}, "
+                              f"cepat = varian {decision['pilihan']['cepat']}", "done")
+        else:
+            self._log(run_id, "⚠ Hasil belum cukup bagus: profil TIDAK disimpan otomatis (perlu penyesuaian)", "error")
+        for tip in decision["saran"]:
+            self._log(run_id, f"💡 Saran: {tip}", "info")
+        return decision
 
     async def _run_case(self, run_id: str, case: Case, prov, cid: str, model: str, opts: dict | None = None) -> dict:
         opts = opts or {"temperature": 0.2, "max_tokens": 2048, "extra": None, "prompt_extra": ""}

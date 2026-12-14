@@ -671,3 +671,18 @@ def test_profile_git_push_retries_after_failure(client, tmp_path, monkeypatch):
         assert time.time() < end, prof.sync_status("Qwen3.5-4B-uji")
         time.sleep(0.1)
     assert "uji coba ulang" in git("log", "--format=%s", "main", cwd=remote)
+
+
+def test_bench_stops_on_provider_error(client, auth, conn):
+    """Penyedia menolak permintaan (server model bermasalah, bukan salah model): uji DIHENTIKAN, tidak memberi
+    skor 0 palsu ke kasus sisanya."""
+    ids = ["jelaskan_rekursi", "jelaskan_filter"]
+    REPLIES["Llama-uji"] = ["__BAD400__"]
+    r = client.post("/api/v1/ai/bench", json={"targets": [{"connection_id": conn, "model": "Llama-uji"}],
+                                              "cases": ids}, headers=auth)
+    run = wait_bench(client, auth, r.json()["runs"][0]["id"])
+    assert run["status"] == "FAILED" and run["error"].startswith("Uji dihentikan: error penyedia"), run
+    assert len(SEEN) == 1 and run["live"] is None
+    texts = [e["text"] for e in run["log"]]
+    assert texts[-1].startswith("⚠ Gagal: Uji dihentikan") and not any("Selesai: skor" in t for t in texts)
+    client.delete(f"/api/v1/ai/bench/{run['id']}", headers=auth)
