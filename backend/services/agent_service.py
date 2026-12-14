@@ -16,6 +16,7 @@ import json
 import re
 import time
 import uuid
+from dataclasses import dataclass, field
 from pathlib import Path
 
 from backend.config import Settings
@@ -51,6 +52,8 @@ ACT_FILE = 120_000         # ukuran maks. isi file yang ditampilkan di editor Li
 FILE_TOOLS = {"write_file", "edit_file", "read_file"}
 ROLE_LABEL = {"planner": "Perencana", "executor": "Pelaksana", "reviewer": "Peninjau", "online": "Online"}
 ESC_LEVEL = {"planner": 1, "online": 2}
+# Hasil satu putaran _next_call di _loop
+_RUN, _AGAIN, _STOP = "run", "again", "stop"
 
 REVIEW_PROMPT = """[peninjau] Agen mengusulkan task SELESAI. Kamu sekarang PENINJAU yang teliti.
 Periksa riwayat di atas: apakah tugas benar-benar terpenuhi? Apakah perubahan sudah diterapkan (bukan
@@ -352,6 +355,28 @@ def parse_continuation(text: str) -> str | None:
     if content is None and "```" not in text and '"tool"' not in text and text.strip():
         content = text.strip("\n") + "\n"  # tanpa pagar kode: pakai teks apa adanya
     return content if content and content.strip() else None
+
+
+@dataclass
+class _LoopState:
+    """Status kerja satu putaran _loop (dulu variabel lokal di _loop)."""
+    task_id: str
+    user: dict
+    row: dict
+    root: Path
+    ai_perms: set
+    task: dict
+    messages: list[dict]
+    steps_used: int
+    pending_call: dict | None
+    fail_limit: int
+    parse_fails: int = 0
+    last_failed_run: bool = False
+    # error tool yang sama berturut-turut (model terjebak mengulang)
+    same_err: dict = field(default_factory=lambda: {"sig": None, "n": 0})
+
+    def extra(self, pc: dict | None = None) -> dict:
+        return AgentService._checkpoint_extra(self.task, pc)
 
 
 class AgentService:
@@ -1101,6 +1126,24 @@ class AgentService:
         self._event(task_id, "status", {"status": status, "message": op[:300]})
 
     async def _loop(self, task_id: str, user: dict) -> None:
+        st = self._loop_state(task_id, user)
+        while True:
+            if task_id in self._pause:
+                self._pause.discard(task_id)
+                self._save_checkpoint(task_id, st.messages, st.extra(st.pending_call))
+                self._set_stage(task_id, "PAUSED", "Dijeda pengguna")
+                return
+            if st.pending_call is None:
+                nxt = await self._next_call(st)
+                if nxt == _STOP:
+                    return
+                if nxt == _AGAIN:
+                    continue
+            if await self._run_pending(st):
+                return
+
+    # ---------- bagian _loop: menyiapkan status, meminta langkah ke model, menjalankan tool ----------
+    def _loop_state(self, task_id: str, user: dict) -> _LoopState:
         row = self._row(task_id)
         svc = self.svc
         root = svc.projects.project_dir(row["project_id"])
@@ -1109,142 +1152,159 @@ class AgentService:
         ck = json.loads(row["checkpoint"]) if row.get("checkpoint") else {}
         task = self._task_state(task_id, row, ck)
         messages = self._messages(row, ai_perms)
-        steps_used = row["steps_used"]
-        parse_fails = 0
         if not row.get("started_at"):
             self._update(task_id, started_at=_now())
         self._set_stage(task_id, "PLANNING" if not task["_plan"] else "EXECUTING", "Menghubungi model AI")
-        pending_call = ck.get("pending_call")
-        last_failed_run = False
-        same_err = {"sig": None, "n": 0}  # error tool yang sama berturut-turut (model terjebak mengulang)
-        fail_limit = max(1, int(svc.ai.agent_models().get("escalate_after_failures") or 2))
+        return _LoopState(task_id=task_id, user=user, row=row, root=root, ai_perms=ai_perms, task=task,
+                          messages=messages, steps_used=row["steps_used"], pending_call=ck.get("pending_call"),
+                          fail_limit=max(1, int(svc.ai.agent_models().get("escalate_after_failures") or 2)))
 
-        def extra(pc: dict | None = None) -> dict:
-            return self._checkpoint_extra(task, pc)
+    async def _next_call(self, st: _LoopState) -> str:
+        """Minta langkah berikutnya ke model. _RUN = st.pending_call siap dijalankan, _AGAIN = ulangi putaran,
+        _STOP = task berhenti (selesai/gagal)."""
+        task_id, task = st.task_id, st.task
+        if st.steps_used >= st.row["max_steps"]:
+            self._finish(task_id, task, st.steps_used, {"summary": None},
+                         incomplete=f"Batas {st.row['max_steps']} langkah tercapai sebelum agen memanggil finish")
+            return _STOP
+        role = self._pick_role(task)
+        target = self._target(role)
+        # Sinyal untuk UI (animasi "Berpikir"): model mana yang sedang menyusun langkah berikutnya.
+        self._update(task_id, current_op=f"{ROLE_LABEL[role]} ({target[1]}) sedang berpikir…", last_activity=_now())
+        self._event(task_id, "thinking", {"step": st.steps_used + 1, "role": role, "model": target[1]})
+        try:
+            text, model, stats = await self._ask_model(task_id, self._compact(st.messages), target, role)
+        except (AppError, asyncio.TimeoutError) as e:
+            self._on_model_error(st, e, target)  # melempar kembali bila tidak bisa dieskalasi
+            return _AGAIN
+        st.steps_used += 1
+        self._update(task_id, steps_used=st.steps_used, model=model, connection_id=target[0])
+        st.messages.append({"role": "assistant", "content": text})
+        try:
+            call, code = extract_call(text)
+            st.parse_fails = 0
+        except ValueError as e:
+            return self._on_bad_reply(st, e, text, role, model, target)
+        self._count_escalation_step(task_id, task, role, model)
+        await self._set_pending_call(st, call, code, role, model, target, stats)
+        held, st.steps_used = self._hold_finish(task_id, task, call["tool"], role, model, st.messages, st.steps_used)
+        if held:  # finish ditahan untuk tinjau-diri diff / Peninjau
+            self._save_checkpoint(task_id, st.messages, st.extra())
+            st.pending_call = None
+            return _AGAIN
+        return _RUN
 
-        while True:
-            if task_id in self._pause:
-                self._pause.discard(task_id)
-                self._save_checkpoint(task_id, messages, extra(pending_call))
-                self._set_stage(task_id, "PAUSED", "Dijeda pengguna")
-                return
-            if pending_call is None:
-                if steps_used >= row["max_steps"]:
-                    self._finish(task_id, task, steps_used, {"summary": None},
-                                 incomplete=f"Batas {row['max_steps']} langkah tercapai sebelum agen memanggil finish")
-                    return
-                role = self._pick_role(task)
-                target = self._target(role)
-                # Sinyal untuk UI (animasi "Berpikir"): model mana yang sedang menyusun langkah berikutnya.
-                self._update(task_id, current_op=f"{ROLE_LABEL[role]} ({target[1]}) sedang berpikir…",
-                             last_activity=_now())
-                self._event(task_id, "thinking", {"step": steps_used + 1, "role": role, "model": target[1]})
-                try:
-                    text, model, stats = await self._ask_model(task_id, self._compact(messages), target, role)
-                except (AppError, asyncio.TimeoutError) as e:
-                    msg = e.message if isinstance(e, AppError) else \
-                        f"tidak menjawab dalam {self.s.agent_model_timeout} detik"
-                    self._event(task_id, "error", {"message": f"Model {target[1]} gagal: {msg}"})
-                    if self._escalate(task_id, task, f"Model {target[1]} gagal: {msg}", target):
-                        self._save_checkpoint(task_id, messages, extra())
-                        continue
-                    self._save_checkpoint(task_id, messages, extra())
-                    if isinstance(e, ai_providers.RateLimited):
-                        raise
-                    raise AppError(f"Model {target[1]} gagal: {msg}",
-                                   code=e.code if isinstance(e, AppError) and ai_providers.is_transient(e)
-                                   else "ai_error")
-                steps_used += 1
-                self._update(task_id, steps_used=steps_used, model=model, connection_id=target[0])
-                messages.append({"role": "assistant", "content": text})
-                try:
-                    call, code = extract_call(text)
-                    parse_fails = 0
-                except ValueError as e:
-                    parse_fails += 1
-                    self._event(task_id, "error", {"message": f"Balasan {model} tidak valid: {e}", "raw": text[:2000],
-                                                   "role": role, "model": model})
-                    messages.append({"role": "user", "content": "[hasil tool] FORMAT SALAH: balas dengan tepat satu "
-                                     "blok ```json berisi {\"thought\", \"tool\", \"args\"}."})
-                    if parse_fails >= ESCALATE_AFTER_PARSE and self._escalate(
-                            task_id, task, f"{model} berulang kali salah format JSON tool", target):
-                        parse_fails = 0
-                        self._save_checkpoint(task_id, messages, extra())
-                        continue
-                    if parse_fails >= MAX_PARSE_FAILS:
-                        self._save_checkpoint(task_id, messages, extra())
-                        self._fail(task_id, "Model berulang kali tidak mengikuti format JSON tool. Coba model lain "
-                                            "atau atur model Perencana/Online untuk eskalasi.")
-                        return
-                    continue
-                if task["_esc_left"] > 0 and role == task["_esc_role"]:
-                    task["_esc_left"] -= 1
-                    if task["_esc_left"] == 0:
-                        self._event(task_id, "escalation_end", {"role": task["_esc_role"], "model": model})
-                        task["_esc_role"] = None
-                pending_call = {"tool": call["tool"], "args": call.get("args") or {}, "code": code,
-                                "thought": str(call.get("thought", ""))[:2000]}
-                # write_file tanpa isi (model sering berhenti setelah JSON): minta isinya langsung, TANPA
-                # menghabiskan langkah. Dulu ini memakan 1 langkah + 1 error untuk hampir setiap file.
-                pargs = pending_call["args"]
-                if (call["tool"] == "write_file" and code is None and isinstance(pargs, dict)
-                        and pargs.get("content") is None and isinstance(pargs.get("path"), str)):
-                    filled = await self._ask_file_content(task_id, messages, target, role, pargs["path"])
-                    if filled is not None:
-                        pending_call["code"] = filled
-                self._event(task_id, "thought", {"text": pending_call["thought"], "role": role, "model": model, **stats})
-                held, steps_used = self._hold_finish(task_id, task, call["tool"], role, model, messages, steps_used)
-                if held:  # finish ditahan untuk tinjau-diri diff / Peninjau
-                    self._save_checkpoint(task_id, messages, extra())
-                    pending_call = None
-                    continue
+    def _on_model_error(self, st: _LoopState, e: Exception, target: tuple[str, str]) -> None:
+        """Model gagal dipanggil: eskalasi ke model lain bila bisa (kembali normal), selain itu lempar error."""
+        msg = e.message if isinstance(e, AppError) else f"tidak menjawab dalam {self.s.agent_model_timeout} detik"
+        self._event(st.task_id, "error", {"message": f"Model {target[1]} gagal: {msg}"})
+        escalated = self._escalate(st.task_id, st.task, f"Model {target[1]} gagal: {msg}", target)
+        self._save_checkpoint(st.task_id, st.messages, st.extra())
+        if escalated:
+            return
+        if isinstance(e, ai_providers.RateLimited):
+            raise e
+        raise AppError(f"Model {target[1]} gagal: {msg}",
+                       code=e.code if isinstance(e, AppError) and ai_providers.is_transient(e) else "ai_error")
 
-            name = pending_call["tool"]
-            tool = agent_tools.TOOLS.get(name)
-            stage = tool.stage if tool else "EXECUTING"
-            if stage == "EXECUTING" and last_failed_run:
-                stage = "FIXING"
-            self._set_stage(task_id, stage, f"{name}: {json.dumps(pending_call['args'], ensure_ascii=False)[:200]}")
-            self._event(task_id, "tool_call", {"tool": name, "args": pending_call["args"],
-                                               "has_code_block": pending_call.get("code") is not None})
-            ctx = ToolContext(svc=svc, user=user, task=task, root=root, ai_perms=ai_perms,
-                              code_block=pending_call.get("code"))
-            runs_before = len(task["_runs"])
-            task["_last_job"] = None
-            targs = pending_call["args"] if isinstance(pending_call["args"], dict) else {}
-            act = self._tool_activity(task, root, name, pending_call, targs)
-            self._activity[task_id] = act
-            self._notify(task_id)
-            try:
-                obs = await agent_tools.call(ctx, name, pending_call["args"])
-                ok = True
-            except NeedsApproval:
-                act.update(done=True, ok=True, output="Menunggu persetujuan perubahan sebelum menjalankan kode",
-                           finished=_now(), process_id=task.get("_last_job"))
-                self._save_checkpoint(task_id, messages, extra(pending_call))
-                self._set_stage(task_id, "WAITING_APPROVAL",
-                                "Menunggu persetujuan proposal sebelum menjalankan/menguji kode")
-                self._event(task_id, "approval", {"pending": self.public(self._row(task_id))["pending_proposals"]})
-                return
-            except ToolError as e:
-                obs, ok = f"ERROR: {e}", False
-            act.update(done=True, ok=ok, output=obs[-ACT_TEXT:], finished=_now(), process_id=task.get("_last_job"))
-            if name in FILE_TOOLS:
-                act["file"] = self._read_for_live(root, targs.get("path")) or act.get("file")
-            self._notify(task_id)
-            pending_call = None
-            obs = self._note_repeated_error(task_id, task, name, ok, obs, same_err)
-            if len(task["_runs"]) > runs_before:
-                last_failed_run = self._note_run_result(task_id, task, fail_limit)
-            self._event(task_id, "observation", {"tool": name, "ok": ok, "text": obs[:8000]})
-            if name == "update_plan" and ok:
-                steps_used = self._note_plan_update(task_id, task, steps_used)
-            self._update(task_id, progress=self._progress(task, steps_used, row["max_steps"]))
-            messages.append({"role": "user", "content": f"[hasil tool {name}]\n{obs}"})
-            self._save_checkpoint(task_id, messages, extra())
-            if name == "finish" and ok:
-                self._finish(task_id, task, steps_used, task.get("_finish") or {})
-                return
+    def _on_bad_reply(self, st: _LoopState, e: ValueError, text: str, role: str, model: str,
+                      target: tuple[str, str]) -> str:
+        """Balasan model bukan JSON tool yang valid: minta ulang, eskalasi, atau gagalkan task."""
+        task_id = st.task_id
+        st.parse_fails += 1
+        self._event(task_id, "error", {"message": f"Balasan {model} tidak valid: {e}", "raw": text[:2000],
+                                       "role": role, "model": model})
+        st.messages.append({"role": "user", "content": "[hasil tool] FORMAT SALAH: balas dengan tepat satu "
+                            "blok ```json berisi {\"thought\", \"tool\", \"args\"}."})
+        if st.parse_fails >= ESCALATE_AFTER_PARSE and self._escalate(
+                task_id, st.task, f"{model} berulang kali salah format JSON tool", target):
+            st.parse_fails = 0
+            self._save_checkpoint(task_id, st.messages, st.extra())
+            return _AGAIN
+        if st.parse_fails >= MAX_PARSE_FAILS:
+            self._save_checkpoint(task_id, st.messages, st.extra())
+            self._fail(task_id, "Model berulang kali tidak mengikuti format JSON tool. Coba model lain "
+                                "atau atur model Perencana/Online untuk eskalasi.")
+            return _STOP
+        return _AGAIN
+
+    def _count_escalation_step(self, task_id: str, task: dict, role: str, model: str) -> None:
+        """Satu langkah model eskalasi terpakai; setelah ESC_STEPS langkah kembali ke peran normal."""
+        if task["_esc_left"] > 0 and role == task["_esc_role"]:
+            task["_esc_left"] -= 1
+            if task["_esc_left"] == 0:
+                self._event(task_id, "escalation_end", {"role": task["_esc_role"], "model": model})
+                task["_esc_role"] = None
+
+    async def _set_pending_call(self, st: _LoopState, call: dict, code: str | None, role: str, model: str,
+                                target: tuple[str, str], stats: dict) -> None:
+        st.pending_call = {"tool": call["tool"], "args": call.get("args") or {}, "code": code,
+                           "thought": str(call.get("thought", ""))[:2000]}
+        # write_file tanpa isi (model sering berhenti setelah JSON): minta isinya langsung, TANPA
+        # menghabiskan langkah. Dulu ini memakan 1 langkah + 1 error untuk hampir setiap file.
+        pargs = st.pending_call["args"]
+        if (call["tool"] == "write_file" and code is None and isinstance(pargs, dict)
+                and pargs.get("content") is None and isinstance(pargs.get("path"), str)):
+            filled = await self._ask_file_content(st.task_id, st.messages, target, role, pargs["path"])
+            if filled is not None:
+                st.pending_call["code"] = filled
+        self._event(st.task_id, "thought", {"text": st.pending_call["thought"], "role": role, "model": model, **stats})
+
+    async def _run_pending(self, st: _LoopState) -> bool:
+        """Jalankan st.pending_call. True = _loop berhenti (menunggu persetujuan atau task selesai)."""
+        task_id, task, pending_call = st.task_id, st.task, st.pending_call
+        name = pending_call["tool"]
+        tool = agent_tools.TOOLS.get(name)
+        stage = tool.stage if tool else "EXECUTING"
+        if stage == "EXECUTING" and st.last_failed_run:
+            stage = "FIXING"
+        self._set_stage(task_id, stage, f"{name}: {json.dumps(pending_call['args'], ensure_ascii=False)[:200]}")
+        self._event(task_id, "tool_call", {"tool": name, "args": pending_call["args"],
+                                           "has_code_block": pending_call.get("code") is not None})
+        ctx = ToolContext(svc=self.svc, user=st.user, task=task, root=st.root, ai_perms=st.ai_perms,
+                          code_block=pending_call.get("code"))
+        runs_before = len(task["_runs"])
+        task["_last_job"] = None
+        targs = pending_call["args"] if isinstance(pending_call["args"], dict) else {}
+        act = self._tool_activity(task, st.root, name, pending_call, targs)
+        self._activity[task_id] = act
+        self._notify(task_id)
+        try:
+            obs = await agent_tools.call(ctx, name, pending_call["args"])
+            ok = True
+        except NeedsApproval:
+            act.update(done=True, ok=True, output="Menunggu persetujuan perubahan sebelum menjalankan kode",
+                       finished=_now(), process_id=task.get("_last_job"))
+            self._save_checkpoint(task_id, st.messages, st.extra(pending_call))
+            self._set_stage(task_id, "WAITING_APPROVAL", "Menunggu persetujuan proposal sebelum menjalankan/menguji kode")
+            self._event(task_id, "approval", {"pending": self.public(self._row(task_id))["pending_proposals"]})
+            return True
+        except ToolError as e:
+            obs, ok = f"ERROR: {e}", False
+        self._record_tool_result(st, name, act, targs, obs, ok, runs_before)
+        if name == "finish" and ok:
+            self._finish(task_id, task, st.steps_used, task.get("_finish") or {})
+            return True
+        return False
+
+    def _record_tool_result(self, st: _LoopState, name: str, act: dict, targs: dict, obs: str, ok: bool,
+                            runs_before: int) -> None:
+        """Bukukan hasil tool: layar Live, error berulang, hasil run/test, rencana, progres, checkpoint."""
+        task_id, task = st.task_id, st.task
+        act.update(done=True, ok=ok, output=obs[-ACT_TEXT:], finished=_now(), process_id=task.get("_last_job"))
+        if name in FILE_TOOLS:
+            act["file"] = self._read_for_live(st.root, targs.get("path")) or act.get("file")
+        self._notify(task_id)
+        st.pending_call = None
+        obs = self._note_repeated_error(task_id, task, name, ok, obs, st.same_err)
+        if len(task["_runs"]) > runs_before:
+            st.last_failed_run = self._note_run_result(task_id, task, st.fail_limit)
+        self._event(task_id, "observation", {"tool": name, "ok": ok, "text": obs[:8000]})
+        if name == "update_plan" and ok:
+            st.steps_used = self._note_plan_update(task_id, task, st.steps_used)
+        self._update(task_id, progress=self._progress(task, st.steps_used, st.row["max_steps"]))
+        st.messages.append({"role": "user", "content": f"[hasil tool {name}]\n{obs}"})
+        self._save_checkpoint(task_id, st.messages, st.extra())
 
     # ---------- bagian _loop yang dipisah (status task, gerbang finish, pembukuan hasil tool) ----------
     @staticmethod
