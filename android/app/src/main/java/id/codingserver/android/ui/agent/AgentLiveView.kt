@@ -34,6 +34,7 @@ import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.Chat
 import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.KeyboardDoubleArrowDown
 import androidx.compose.material3.Icon
@@ -41,6 +42,11 @@ import androidx.compose.material3.IconButton
 import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.SmallFloatingActionButton
 import androidx.compose.material3.Text
+import androidx.compose.foundation.text.InlineTextContent
+import androidx.compose.foundation.text.appendInlineContent
+import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.text.Placeholder
+import androidx.compose.ui.text.PlaceholderVerticalAlign
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -84,7 +90,6 @@ private val Gutter = Color(0xFF4B5263)
 private val Fg = Color(0xFFD4D4D4)
 private val Dim = Color(0xFF8B93A7)
 private val Accent = Color(0xFF7AA2F7)
-private val LiveRed = Color(0xFFFF5370)
 private val TermGreen = Color(0xFF9ECE6A)
 private val TermErr = Color(0xFFF7768E)
 private const val HOLD_MS = 6000L
@@ -128,9 +133,12 @@ fun LiveScreen(c: ApiClient, task: AgentTask, mode: LiveMode, onClose: () -> Uni
             shown = mode
             shownAt = System.currentTimeMillis()
         }
-        Column(Modifier.fillMaxSize().background(Bg).statusBarsPadding().navigationBarsPadding()) {
-            LiveTopBar(task, shown, onClose)
-            Box(Modifier.weight(1f).fillMaxWidth()) {
+        val fc = liveFrameColors()
+        // Bingkai (latar luar, header, bar bawah) ikut tema aplikasi; adegan tampil di "panggung" gelap.
+        Column(Modifier.fillMaxSize().background(fc.background).statusBarsPadding().navigationBarsPadding()) {
+            LiveTopBar(task, shown, onClose, fc)
+            Box(Modifier.weight(1f).fillMaxWidth().padding(horizontal = 6.dp, vertical = 6.dp)
+                .clip(RoundedCornerShape(14.dp)).background(fc.stage)) {
                 AnimatedContent(
                     targetState = shown, contentKey = { it.key }, label = "liveMode",
                     transitionSpec = {
@@ -165,11 +173,14 @@ fun ChatLiveScreen(c: ApiClient, projectId: String?, title: String, content: Str
     val mode = if (streaming && content.isBlank() && reasoning.isBlank() && loadingModel != null)
         LiveMode.Loading(loadingModel, loadingModel) else chatLiveMode(content, reasoning, model, streaming)
     LiveScreen(c, task, mode, onClose) {
-        Row(Modifier.fillMaxWidth().background(Panel).padding(horizontal = 12.dp, vertical = 8.dp),
+        val fc = liveFrameColors()
+        Row(Modifier.fillMaxWidth().background(fc.bar).padding(horizontal = 12.dp, vertical = 8.dp),
             verticalAlignment = Alignment.CenterVertically) {
-            Text("💬 AI Chat" + if (model.isNotBlank()) " · $model" else "", color = Fg, fontSize = 12.sp, maxLines = 1,
+            Icon(Icons.Default.Chat, null, tint = fc.accent, modifier = Modifier.size(14.dp))
+            Spacer(Modifier.width(6.dp))
+            Text("AI Chat" + if (model.isNotBlank()) " · $model" else "", color = fc.onBar, fontSize = 12.sp, maxLines = 1,
                  overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f))
-            Text(if (streaming) "±${(content.length + reasoning.length) / 4} token" else "selesai", color = Dim, fontSize = 11.sp)
+            Text(if (streaming) "±${(content.length + reasoning.length) / 4} token" else "selesai", color = fc.dim, fontSize = 11.sp)
         }
     }
 }
@@ -205,39 +216,33 @@ private fun Blink(content: @Composable (Float) -> Unit) {
 }
 
 @Composable
-private fun LiveTopBar(task: AgentTask, mode: LiveMode, onClose: () -> Unit) {
-    Row(Modifier.fillMaxWidth().background(Panel).padding(start = 12.dp, end = 4.dp, top = 6.dp, bottom = 6.dp),
+private fun LiveTopBar(task: AgentTask, mode: LiveMode, onClose: () -> Unit, fc: LiveFrameColors) {
+    Row(Modifier.fillMaxWidth().background(fc.bar).padding(start = 12.dp, end = 4.dp, top = 6.dp, bottom = 6.dp),
         verticalAlignment = Alignment.CenterVertically) {
         val running = task.status !in setOf("COMPLETED", "FAILED", "CANCELLED", "PAUSED")
         Blink { a ->
             Box(Modifier.size(10.dp).alpha(if (running) a else 0.4f).clip(CircleShape)
-                .background(if (running) LiveRed else Dim))
+                .background(if (running) fc.live else fc.dim))
         }
         Spacer(Modifier.width(6.dp))
-        Text(if (running) "LIVE" else "OFF", color = if (running) LiveRed else Dim, fontWeight = FontWeight.Bold,
+        Text(if (running) "LIVE" else "OFF", color = if (running) fc.live else fc.dim, fontWeight = FontWeight.Bold,
              fontSize = 13.sp, letterSpacing = 1.5.sp)
         Spacer(Modifier.width(10.dp))
-        val (icon, label) = when (mode) {
-            is LiveMode.Editor -> (if (mode.readOnly) "📖" else "✍️") to "Editor"
-            is LiveMode.Terminal -> "🖥" to "Terminal"
-            is LiveMode.Thinking -> "🧠" to "Berpikir"
-            is LiveMode.StepNote -> "✍️" to "Langkah"
-            is LiveMode.Answer -> "📝" to "Catatan"
-            is LiveMode.Waiting -> "⏳" to "Status"
-            is LiveMode.Reading -> "📖" to "Membaca"
-            is LiveMode.Planning -> "📝" to "Rencana"
-            is LiveMode.Loading -> "🧠" to "Memuat RAM"
+        val (icon, label) = LiveIcons.mode(mode)
+        Row(Modifier.clip(RoundedCornerShape(50)).background(fc.chip).padding(horizontal = 10.dp, vertical = 3.dp),
+            verticalAlignment = Alignment.CenterVertically) {
+            Icon(icon, null, tint = fc.accent, modifier = Modifier.size(15.dp))
+            Spacer(Modifier.width(5.dp))
+            Text(label, color = fc.onBar, fontSize = 13.sp)
         }
-        Text("$icon $label", color = Fg, fontSize = 13.sp, modifier = Modifier
-            .clip(RoundedCornerShape(50)).background(Color(0xFF232838)).padding(horizontal = 10.dp, vertical = 3.dp))
         Spacer(Modifier.width(8.dp))
-        Text(task.title, color = Dim, fontSize = 12.sp, maxLines = 1, overflow = TextOverflow.Ellipsis,
+        Text(task.title, color = fc.dim, fontSize = 12.sp, maxLines = 1, overflow = TextOverflow.Ellipsis,
              modifier = Modifier.weight(1f))
-        IconButton(onClick = onClose) { Icon(Icons.Default.Close, "Tutup", tint = Fg) }
+        IconButton(onClick = onClose) { Icon(Icons.Default.Close, "Tutup", tint = fc.onBar) }
     }
     val prog by animateFloatAsState(task.progress.toFloat().coerceIn(0f, 1f), tween(800), label = "prog")
-    LinearProgressIndicator(progress = { prog }, modifier = Modifier.fillMaxWidth().height(2.dp), color = Accent,
-                            trackColor = Panel)
+    LinearProgressIndicator(progress = { prog }, modifier = Modifier.fillMaxWidth().height(2.dp), color = fc.accent,
+                            trackColor = fc.chip)
 }
 
 @Composable
@@ -245,28 +250,54 @@ private fun LiveBottomBar(task: AgentTask, events: List<AgentEvent>, unit: Strin
     // Jejak singkat 4 aksi terakhir: memberi rasa "alur kerja" agen.
     val trail = events.asReversed().asSequence().filter { it.kind == "tool_call" }.take(4).toList().asReversed()
         .map { (it.data["tool"] as? JsonPrimitive)?.contentOrNull.orEmpty() }
-    Column(Modifier.fillMaxWidth().background(Panel).padding(horizontal = 12.dp, vertical = 6.dp)) {
-        if (trail.isNotEmpty()) Text(trail.joinToString("  ›  ") { toolEmoji(it) + " " + it }, color = Dim,
-                                     fontSize = 11.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
+    val fc = liveFrameColors()
+    Column(Modifier.fillMaxWidth().background(fc.bar).padding(horizontal = 12.dp, vertical = 6.dp)) {
+        if (trail.isNotEmpty()) {
+            val icons = trail.distinct().associate { t -> "tool:$t" to inlineIcon(LiveIcons.tool(t), fc.dim) }
+            Text(buildAnnotatedString {
+                trail.forEachIndexed { i, t ->
+                    if (i > 0) append("  ›  ")
+                    appendInlineContent("tool:$t", t)
+                    append(" $t")
+                }
+            }, inlineContent = icons, color = fc.dim, fontSize = 11.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
+        }
         Row(verticalAlignment = Alignment.CenterVertically) {
-            Text(task.current_op.ifBlank { "—" }, color = Fg, fontSize = 12.sp, maxLines = 1,
+            Text(task.current_op.ifBlank { "—" }, color = fc.onBar, fontSize = 12.sp, maxLines = 1,
                  overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f))
-            Text("  $unit ${task.steps_used}/${task.max_steps}", color = Dim, fontSize = 11.sp)
+            Text("  $unit ${task.steps_used}/${task.max_steps}", color = fc.dim, fontSize = 11.sp)
         }
     }
 }
 
-private fun toolEmoji(tool: String): String = when (tool) {
-    "write_file", "edit_file" -> "✍️"
-    "read_file" -> "📖"
-    "run_file" -> "▶️"
-    "build_file" -> "🔨"
-    "run_tests" -> "🧪"
-    "install_deps" -> "📦"
-    "list_dir", "search", "project_info" -> "🔎"
-    "update_plan" -> "🗺"
-    "finish" -> "🏁"
-    else -> "🔧"
+/** Ikon Material sebaris teks (pengganti emoji di dalam kalimat). */
+internal fun inlineIcon(icon: ImageVector, tint: Color, size: androidx.compose.ui.unit.TextUnit = 13.sp) =
+    InlineTextContent(Placeholder(size, size, PlaceholderVerticalAlign.TextCenter)) {
+        Icon(icon, null, tint = tint, modifier = Modifier.fillMaxSize())
+    }
+
+/** Model/peran yang sedang bekerja (ikon robot + nama). */
+@Composable
+internal fun WhoLabel(who: String, color: Color, fontSize: androidx.compose.ui.unit.TextUnit = 12.sp) {
+    Row(verticalAlignment = Alignment.CenterVertically) {
+        Icon(LiveIcons.Agent, null, tint = color, modifier = Modifier.size(with(androidx.compose.ui.platform.LocalDensity.current) { fontSize.toDp() } + 2.dp))
+        Spacer(Modifier.width(4.dp))
+        Text(who, color = color, fontSize = fontSize, maxLines = 1, overflow = TextOverflow.Ellipsis)
+    }
+}
+
+/** Teks status adegan; simbol di awal (✍ 🔍 💾 ⚠ ⏸ ✓ 📖 🧪) ditampilkan sebagai ikon Material. */
+@Composable
+internal fun StatusLabel(status: String, color: Color, fontSize: androidx.compose.ui.unit.TextUnit,
+                         modifier: Modifier = Modifier, fontWeight: FontWeight? = null) {
+    val (icon, text) = LiveIcons.splitStatus(status)
+    Row(modifier, verticalAlignment = Alignment.CenterVertically) {
+        if (icon != null) {
+            Icon(icon, null, tint = color, modifier = Modifier.size(with(androidx.compose.ui.platform.LocalDensity.current) { fontSize.toDp() } + 2.dp))
+            Spacer(Modifier.width(4.dp))
+        }
+        Text(text, color = color, fontSize = fontSize, fontWeight = fontWeight, maxLines = 1, overflow = TextOverflow.Ellipsis)
+    }
 }
 
 // ------------------------------------------------------------------ editor
@@ -316,7 +347,7 @@ private fun LiveEditor(c: ApiClient, projectId: String, m: LiveMode.Editor) {
                  fontSize = 11.sp, maxLines = 1, overflow = TextOverflow.Ellipsis,
                  modifier = Modifier.weight(1f).padding(horizontal = 8.dp))
             val statusColor = when (m.ok) { true -> TermGreen; false -> TermErr; else -> Accent }
-            Text(m.status, color = statusColor, fontSize = 11.sp, modifier = Modifier.padding(end = 10.dp))
+            StatusLabel(m.status, statusColor, 11.sp, Modifier.padding(end = 10.dp))
         }
         Box(Modifier.weight(1f)) {
             val state = rememberLazyListState()
@@ -375,9 +406,10 @@ private fun rememberFollow(state: LazyListState, count: Int, version: Int, lead:
 @Composable
 private fun FollowButton(follow: androidx.compose.runtime.MutableState<Boolean>, count: Int, state: LazyListState) {
     if (follow.value || count == 0) return
+    val fc = liveFrameColors()
     Box(Modifier.fillMaxSize().padding(14.dp), contentAlignment = Alignment.BottomEnd) {
-        SmallFloatingActionButton(onClick = { follow.value = true }, containerColor = Accent) {
-            Icon(Icons.Default.KeyboardDoubleArrowDown, "Ikuti baris terbaru", tint = Bg)
+        SmallFloatingActionButton(onClick = { follow.value = true }, containerColor = fc.accent) {
+            Icon(Icons.Default.KeyboardDoubleArrowDown, "Ikuti baris terbaru", tint = fc.onAccent)
         }
     }
 }
@@ -467,7 +499,7 @@ private fun LiveThinking(task: AgentTask, m: LiveMode.Thinking) {
             Spacer(Modifier.width(12.dp))
             Column(Modifier.weight(1f)) {
                 Text(m.note, color = Fg, fontSize = 16.sp, fontWeight = FontWeight.SemiBold)
-                if (m.who.isNotBlank()) Text("🤖 ${m.who}", color = Dim, fontSize = 12.sp)
+                if (m.who.isNotBlank()) WhoLabel(m.who, Dim)
                 task.live?.let { l ->
                     val bits = listOfNotNull("${l.elapsed.toInt()} dtk", l.tps?.let { "$it tok/dtk" },
                                              (l.tokens + l.reasoning_tokens).takeIf { it > 0 }?.let { "$it token" })
@@ -499,7 +531,7 @@ private fun LiveWaiting(task: AgentTask, m: LiveMode.Waiting) {
            horizontalAlignment = Alignment.CenterHorizontally) {
         AgentAnimation(agentPhase(task.status), 96.dp)
         Spacer(Modifier.height(16.dp))
-        Text(m.title, color = Fg, fontSize = 18.sp, fontWeight = FontWeight.SemiBold)
+        StatusLabel(m.title, Fg, 18.sp, fontWeight = FontWeight.SemiBold)
         if (m.detail.isNotBlank()) Text(m.detail, color = Dim, fontSize = 13.sp, modifier = Modifier.padding(top = 6.dp))
         Text("Layar ini otomatis berpindah ke editor saat agen menulis kode, dan ke terminal saat menjalankan/menguji.",
              color = Dim, fontSize = 11.sp, modifier = Modifier.padding(top = 18.dp))

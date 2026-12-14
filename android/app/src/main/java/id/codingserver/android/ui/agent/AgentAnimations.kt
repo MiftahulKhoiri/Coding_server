@@ -33,7 +33,16 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.text.appendInlineContent
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.ArrowUpward
+import androidx.compose.material.icons.filled.Lightbulb
+import androidx.compose.material.icons.filled.SmartToy
+import androidx.compose.material.icons.filled.Timer
 import androidx.compose.material3.Card
+import androidx.compose.material3.Icon
+import androidx.compose.ui.text.buildAnnotatedString
+import id.codingserver.android.ui.home.MenuColors
 import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
@@ -478,6 +487,21 @@ private fun AnimatedDots(color: Color) {
          fontWeight = FontWeight.Bold)
 }
 
+/**
+ * Warna fase/tahap yang terbaca (kontras ≥ 4,5:1) di atas kartu status: kartu berwarna fase 10% di atas latar
+ * atau permukaan tema, jadi warna dicek terhadap keduanya (mis. ungu "Berpikir" di tema gelap dibuat lebih terang).
+ */
+@Composable
+internal fun readableOnHero(c: Color, phase: Color): Color {
+    val cs = MaterialTheme.colorScheme
+    return remember(c, phase, cs.background, cs.surface) { heroReadable(c, phase, cs.background, cs.surface) }
+}
+
+/** Fungsi murni untuk [readableOnHero] (diuji di LiveColorsTest). */
+fun heroReadable(c: Color, phase: Color, background: Color, surface: Color): Color =
+    MenuColors.ensureContrast(MenuColors.ensureContrast(c, MenuColors.mix(background, phase, 0.10f)),
+                              MenuColors.mix(surface, phase, 0.10f))
+
 /** Kartu besar di atas detail task: animasi fase, langkah yang sedang dikerjakan, progres, waktu, dan tahapan. */
 @Composable
 fun AgentStatusHero(t: AgentTask, lastEventKind: String?, lastThought: String?, lastStage: String?,
@@ -506,30 +530,45 @@ fun AgentStatusHero(t: AgentTask, lastEventKind: String?, lastThought: String?, 
                             (fadeIn(tween(300)) + slideInVertically(tween(300)) { it / 2 }) togetherWith
                                 (fadeOut(tween(200)) + slideOutVertically(tween(200)) { -it / 2 })
                         }) { p ->
-                            Text(p.title, color = p.color, style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
+                            Text(p.title, color = readableOnHero(p.color, p.color), style = MaterialTheme.typography.titleMedium,
+                                 fontWeight = FontWeight.Bold)
                         }
-                        if (phase.active) AnimatedDots(phase.color)
+                        if (phase.active) AnimatedDots(readableOnHero(phase.color, phase.color))
                     }
                     if (phase == AgentPhase.THINKING) {
                         val stage = agentPhase(t.status)
-                        Text("tahap: ${stage.title}", style = MaterialTheme.typography.labelSmall, color = stage.color)
+                        Text("tahap: ${stage.title}", style = MaterialTheme.typography.labelSmall,
+                             color = readableOnHero(stage.color, phase.color))
                     }
                     // Model & peran yang sedang bekerja (multi-model), plus tanda eskalasi.
-                    if (phase.active && worker != null) Text(
-                        (if (escalated) "⬆️ " else "🤖 ") + worker + if (escalated) " (eskalasi)" else "",
-                        style = MaterialTheme.typography.labelSmall, fontWeight = FontWeight.Bold,
-                        color = if (escalated) Color(0xFFF4511E) else MaterialTheme.colorScheme.onSurfaceVariant,
-                        maxLines = 1, overflow = TextOverflow.Ellipsis,
-                    )
-                    val detail = when {
-                        phase == AgentPhase.THINKING && !lastThought.isNullOrBlank() -> "💭 $lastThought"
-                        phase == AgentPhase.FAILED && t.error.isNotBlank() -> t.error
-                        else -> t.current_op
+                    if (phase.active && worker != null) {
+                        val wc = if (escalated) readableOnHero(Color(0xFFF4511E), phase.color)
+                                 else MaterialTheme.colorScheme.onSurfaceVariant
+                        Row(verticalAlignment = Alignment.CenterVertically) {
+                            Icon(if (escalated) Icons.Default.ArrowUpward else Icons.Default.SmartToy, null, tint = wc,
+                                 modifier = Modifier.size(14.dp))
+                            Spacer(Modifier.width(4.dp))
+                            Text(worker + if (escalated) " (eskalasi)" else "", style = MaterialTheme.typography.labelSmall,
+                                 fontWeight = FontWeight.Bold, color = wc, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                        }
                     }
-                    AnimatedContent(detail, label = "op", transitionSpec = { fadeIn(tween(300)) togetherWith fadeOut(tween(150)) }) { d ->
-                        if (d.isNotBlank()) Text(d, style = MaterialTheme.typography.bodySmall, maxLines = 3, overflow = TextOverflow.Ellipsis,
-                                                 fontStyle = if (d.startsWith("💭")) FontStyle.Italic else FontStyle.Normal,
-                                                 color = if (phase == AgentPhase.FAILED) ErrRed else Color.Unspecified)
+                    // (isi pikiran?, teks): isi pikiran ditandai ikon bohlam & huruf miring
+                    val detail = when {
+                        phase == AgentPhase.THINKING && !lastThought.isNullOrBlank() -> true to lastThought
+                        phase == AgentPhase.FAILED && t.error.isNotBlank() -> false to t.error
+                        else -> false to t.current_op
+                    }
+                    AnimatedContent(detail, label = "op", transitionSpec = { fadeIn(tween(300)) togetherWith fadeOut(tween(150)) }) { (thought, d) ->
+                        if (d.isNotBlank()) Row(verticalAlignment = Alignment.Top) {
+                            if (thought) {
+                                Icon(Icons.Default.Lightbulb, null, tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                                     modifier = Modifier.padding(top = 1.dp).size(14.dp))
+                                Spacer(Modifier.width(4.dp))
+                            }
+                            Text(d, style = MaterialTheme.typography.bodySmall, maxLines = 3, overflow = TextOverflow.Ellipsis,
+                                 fontStyle = if (thought) FontStyle.Italic else FontStyle.Normal,
+                                 color = if (phase == AgentPhase.FAILED) readableOnHero(ErrRed, phase.color) else Color.Unspecified)
+                        }
                     }
                 }
             }
@@ -543,14 +582,22 @@ fun AgentStatusHero(t: AgentTask, lastEventKind: String?, lastThought: String?, 
                 Text("${(prog * 100).toInt()}%", style = MaterialTheme.typography.labelMedium, fontWeight = FontWeight.Bold)
             }
             val planDone = t.plan.count { it.status == "done" }
+            val parts = listOfNotNull(
+                "langkah ${t.steps_used}/${t.max_steps}",
+                t.plan.takeIf { it.isNotEmpty() }?.let { "rencana $planDone/${it.size}" },
+                elapsed?.let { "\u0000" + formatDuration(it) },  // \u0000 = ikon jam (dulu emoji ⏱)
+                t.model,
+            )
             Text(
-                listOfNotNull(
-                    "langkah ${t.steps_used}/${t.max_steps}",
-                    t.plan.takeIf { it.isNotEmpty() }?.let { "rencana $planDone/${it.size}" },
-                    elapsed?.let { "⏱ ${formatDuration(it)}" },
-                    t.model,
-                ).joinToString(" · "),
+                buildAnnotatedString {
+                    parts.forEachIndexed { i, p ->
+                        if (i > 0) append(" · ")
+                        if (p.startsWith("\u0000")) { appendInlineContent("timer", "waktu"); append(" " + p.drop(1)) } else append(p)
+                    }
+                },
                 style = MaterialTheme.typography.labelSmall,
+                inlineContent = mapOf("timer" to inlineIcon(Icons.Default.Timer, MaterialTheme.colorScheme.onSurfaceVariant,
+                                                            MaterialTheme.typography.labelSmall.fontSize)),
             )
             StageStepper(t.status, lastStage)
         }
@@ -598,7 +645,7 @@ private fun StageStepper(status: String, lastStage: String?) {
                     Box(Modifier.weight(1f).height(2.dp).background(if (i == PIPELINE.lastIndex) Color.Transparent else if (done) OkGreen.copy(alpha = 0.6f) else Color.Gray.copy(alpha = 0.25f)))
                 }
                 Text(name, style = MaterialTheme.typography.labelSmall, maxLines = 1,
-                     color = if (isCur) col else Color.Unspecified,
+                     color = if (isCur) readableOnHero(col, agentPhase(status).color) else Color.Unspecified,
                      fontWeight = if (isCur) FontWeight.Bold else FontWeight.Normal)
             }
         }

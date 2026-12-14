@@ -31,7 +31,18 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.lazy.rememberLazyListState
+import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.text.appendInlineContent
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.Build
+import androidx.compose.material.icons.filled.Description
+import androidx.compose.material.icons.filled.Edit
+import androidx.compose.material.icons.filled.Lightbulb
+import androidx.compose.material3.Icon
+import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.text.buildAnnotatedString
+import androidx.compose.ui.unit.em
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -82,12 +93,40 @@ private fun rememberElapsed(task: AgentTask, key: String): Int {
 }
 
 @Composable
-private fun SceneHeader(title: String, who: String, sub: String) {
+private fun SceneHeader(icon: ImageVector?, title: String, who: String, sub: String) {
     Column(Modifier.fillMaxWidth().padding(horizontal = 18.dp, vertical = 12.dp)) {
-        Text(title, color = SceneFg, fontSize = 18.sp, fontWeight = FontWeight.SemiBold)
-        if (who.isNotBlank()) Text("🤖 $who", color = SceneDim, fontSize = 12.sp)
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            if (icon != null) {
+                Icon(icon, null, tint = SceneFg, modifier = Modifier.size(20.dp))
+                Spacer(Modifier.width(6.dp))
+            }
+            Text(title, color = SceneFg, fontSize = 18.sp, fontWeight = FontWeight.SemiBold)
+        }
+        if (who.isNotBlank()) WhoLabel(who, SceneDim)
         if (sub.isNotBlank()) Text(sub, color = SceneDim, fontSize = 11.sp)
     }
+}
+
+private val PenInk = Color(0xFF5D4037)
+
+/** Tulisan tangan di kertas; [pen] = ikon pena di ujung (dulu emoji ✍️) selama masih ditulis. */
+@Composable
+private fun PenText(text: String, pen: Boolean, color: Color, fontSize: androidx.compose.ui.unit.TextUnit,
+                    lineHeight: androidx.compose.ui.unit.TextUnit, modifier: Modifier = Modifier,
+                    fontWeight: FontWeight? = null, penFirst: Boolean = false) {
+    if (!pen) {
+        Text(text, color = color, fontSize = fontSize, fontFamily = LiveFont, fontWeight = fontWeight, lineHeight = lineHeight,
+             modifier = modifier)
+        return
+    }
+    androidx.compose.material3.Text(
+        buildAnnotatedString {
+            if (penFirst) { appendInlineContent("pen", "✍"); append(" $text") }
+            else { append("$text "); appendInlineContent("pen", "✍") }
+        },
+        modifier, color = color, fontSize = fontSize, fontFamily = LiveFont, fontWeight = fontWeight, lineHeight = lineHeight,
+        inlineContent = mapOf("pen" to inlineIcon(Icons.Default.Edit, PenInk, 1.em)),
+    )
 }
 
 // =====================================================================================
@@ -116,7 +155,7 @@ fun LiveReading(task: AgentTask, m: LiveMode.Reading) {
             LaunchedEffect(pages) { while (true) { delay(pageMs.toLong()); page++ } }
             val cur = pages[page % pages.size]
             Column(Modifier.fillMaxSize()) {
-                SceneHeader("📖 Membaca konteks proyek…", m.who,
+                SceneHeader(LiveIcons.Read, "Membaca konteks proyek…", m.who,
                             "$secs dtk · ${cur.first}" + if (cur.second > 0) " (hal. ${cur.second + 1})" else "")
                 Box(Modifier.weight(1f).fillMaxWidth().padding(horizontal = 18.dp, vertical = 6.dp), contentAlignment = Alignment.Center) {
                     listOf(-3f to 10.dp, 2.5f to 5.dp).forEach { (rot, off) ->
@@ -140,10 +179,14 @@ fun LiveReading(task: AgentTask, m: LiveMode.Reading) {
                 Row(Modifier.fillMaxWidth().padding(horizontal = 18.dp, vertical = 8.dp), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                     sheets.take(5).forEach { sh ->
                         val on = sh.title == cur.first
-                        Text("📄 ${sh.title}", color = if (on) SceneFg else SceneDim, fontSize = 11.sp, maxLines = 1,
-                             overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f, fill = false)
-                                .clip(RoundedCornerShape(50)).background(if (on) Color(0xFF2A3350) else Color(0xFF1B202B))
-                                .padding(horizontal = 8.dp, vertical = 3.dp))
+                        val col = if (on) SceneFg else SceneDim
+                        Row(Modifier.weight(1f, fill = false).clip(RoundedCornerShape(50))
+                                .background(if (on) Color(0xFF2A3350) else Color(0xFF1B202B))
+                                .padding(horizontal = 8.dp, vertical = 3.dp), verticalAlignment = Alignment.CenterVertically) {
+                            Icon(Icons.Default.Description, null, tint = col, modifier = Modifier.size(12.dp))
+                            Spacer(Modifier.width(3.dp))
+                            Text(sh.title, color = col, fontSize = 11.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                        }
                     }
                 }
             }
@@ -247,27 +290,25 @@ fun LiveAnswer(task: AgentTask, m: LiveMode.Answer) {
         if (m.writing && lines.isNotEmpty()) list.animateScrollToItem(lines.size)
     }
     Column(Modifier.fillMaxSize()) {
-        SceneHeader(if (m.writing) "📝 Menulis penjelasan…" else "📝 Penjelasan", m.who,
+        SceneHeader(LiveIcons.Note, if (m.writing) "Menulis penjelasan…" else "Penjelasan", m.who,
                     if (m.writing) "$secs dtk" else "selesai ditulis")
         Box(Modifier.weight(1f).fillMaxWidth().notebookPaper(lineHPx)) {
             LazyColumn(state = list, modifier = Modifier.fillMaxSize().padding(start = 56.dp, end = 14.dp, top = 22.dp)) {
                 itemsIndexed(lines) { i, ln ->
                     val last = i == lines.lastIndex
-                    val pen = if (last && m.writing) " ✍️" else ""
+                    val pen = last && m.writing
                     when (ln.kind) {
                         "gap" -> Spacer(Modifier.height(with(LocalDensity.current) { lineH.toDp() }))
-                        "h" -> Text(ln.text + pen, color = Color(0xFFB23B3B), fontFamily = LiveFont, fontWeight = FontWeight.Bold,
-                                    fontSize = 19.sp, lineHeight = lineH,
-                                    modifier = Modifier.offset(y = if (last && m.writing) bob.dp / 3 else 0.dp))
-                        else -> Text(ln.text + pen, color = Ink, fontFamily = LiveFont, fontSize = 16.sp, lineHeight = lineH,
-                                     fontWeight = if (ln.kind == "li") FontWeight.Medium else FontWeight.Normal,
-                                     modifier = Modifier.padding(start = (ln.indent * 16).dp)
-                                         .offset(y = if (last && m.writing) bob.dp / 3 else 0.dp))
+                        "h" -> PenText(ln.text, pen, Color(0xFFB23B3B), 19.sp, lineH, fontWeight = FontWeight.Bold,
+                                       modifier = Modifier.offset(y = if (last && m.writing) bob.dp / 3 else 0.dp))
+                        else -> PenText(ln.text, pen, Ink, 16.sp, lineH,
+                                        fontWeight = if (ln.kind == "li") FontWeight.Medium else FontWeight.Normal,
+                                        modifier = Modifier.padding(start = (ln.indent * 16).dp)
+                                            .offset(y = if (last && m.writing) bob.dp / 3 else 0.dp))
                     }
                 }
                 if (lines.isEmpty()) item {
-                    Text("✍️ …", color = Ink, fontFamily = LiveFont, fontSize = 18.sp, lineHeight = lineH,
-                         modifier = Modifier.offset(y = bob.dp / 3))
+                    PenText("…", true, Ink, 18.sp, lineH, penFirst = true, modifier = Modifier.offset(y = bob.dp / 3))
                 }
                 item { Spacer(Modifier.height(40.dp)) }
             }
@@ -287,28 +328,36 @@ fun LiveStepNote(task: AgentTask, m: LiveMode.StepNote) {
     val tr = rememberInfiniteTransition(label = "pen")
     val bob by tr.animateFloat(-3f, 3f, infiniteRepeatable(tween(220), RepeatMode.Reverse), label = "bob")
     // Baris yang ditulis: pikiran → alat → argumen (berurutan seperti yang di-stream model).
+    // kind: "thought" (ikon bohlam), "tool" (ikon kunci pas, merah), "arg" (butir •)
     val rows = buildList {
-        if (m.thought.isNotBlank()) add("💭" to m.thought)
-        add("🔧" to "Alat: ${m.tool}")
-        m.args.forEach { (k, v) -> add("•" to "$k: $v") }
+        if (m.thought.isNotBlank()) add("thought" to m.thought)
+        add("tool" to "Alat: ${m.tool}")
+        m.args.forEach { (k, v) -> add("arg" to "$k: $v") }
     }
     val list = rememberLazyListState()
     LaunchedEffect(rows.size, rows.lastOrNull()?.second?.length) { list.animateScrollToItem(rows.size) }
     Column(Modifier.fillMaxSize()) {
-        SceneHeader("✍️ Menyusun langkah berikutnya…", m.who, "$secs dtk")
+        SceneHeader(LiveIcons.Editor, "Menyusun langkah berikutnya…", m.who, "$secs dtk")
         Box(Modifier.weight(1f).fillMaxWidth().notebookPaper(lineHPx)) {
             Column(Modifier.fillMaxSize().padding(start = 56.dp, end = 14.dp, top = 16.dp)) {
                 Text("Langkah ${task.steps_used + 1}", color = Color(0xFFB23B3B), fontFamily = LiveFont,
                      fontSize = 24.sp, fontWeight = FontWeight.Bold)
                 Spacer(Modifier.height(14.dp))
                 LazyColumn(state = list, modifier = Modifier.fillMaxSize()) {
-                    itemsIndexed(rows) { i, (mark, text) ->
+                    itemsIndexed(rows) { i, (kind, text) ->
                         val last = i == rows.lastIndex
+                        val col = if (kind == "tool") Color(0xFFB23B3B) else Ink
                         Row(verticalAlignment = Alignment.Top) {
-                            Text(mark, color = Ink, fontSize = 18.sp, lineHeight = lineH, modifier = Modifier.width(30.dp))
-                            Text(text + if (last) " ✍️" else "", color = if (mark == "🔧") Color(0xFFB23B3B) else Ink,
-                                 fontFamily = LiveFont, fontSize = 21.sp, lineHeight = lineH,
-                                 modifier = Modifier.weight(1f).offset(y = if (last) bob.dp / 3 else 0.dp))
+                            Box(Modifier.width(30.dp).height(with(LocalDensity.current) { lineH.toDp() }),
+                                contentAlignment = Alignment.CenterStart) {
+                                when (kind) {
+                                    "thought" -> Icon(Icons.Default.Lightbulb, null, tint = Ink, modifier = Modifier.size(20.dp))
+                                    "tool" -> Icon(Icons.Default.Build, null, tint = col, modifier = Modifier.size(20.dp))
+                                    else -> Text("•", color = Ink, fontSize = 18.sp, lineHeight = lineH)
+                                }
+                            }
+                            PenText(text, last, col, 21.sp, lineH,
+                                    modifier = Modifier.weight(1f).offset(y = if (last) bob.dp / 3 else 0.dp))
                         }
                     }
                     item { Spacer(Modifier.height(40.dp)) }
@@ -553,7 +602,7 @@ fun LiveBrain(task: AgentTask, m: LiveMode.Thinking) {
     val NEURONS = net.neurons
     val SYNAPSES = net.synapses
     Column(Modifier.fillMaxSize()) {
-        SceneHeader("🧠 ${m.note}", m.who, "$secs dtk" + (task.live?.tps?.let { " · $it tok/dtk" } ?: ""))
+        SceneHeader(LiveIcons.Think, m.note, m.who, "$secs dtk" + (task.live?.tps?.let { " · $it tok/dtk" } ?: ""))
         // Jaringan tumbuh: mulai sedikit neuron, makin lama berpikir makin banyak (sampai berpikir selesai).
         // Tiap sesi berpikir baru, LiveBrain masuk-ulang → time mulai 0 lagi → kembali dari sedikit.
         val visible = grownCount(time)
@@ -669,7 +718,7 @@ fun LivePlanning(task: AgentTask, m: LiveMode.Planning) {
     LaunchedEffect(steps.size, steps.lastOrNull()?.text?.length) { if (steps.isNotEmpty()) list.animateScrollToItem(steps.size) }
 
     Column(Modifier.fillMaxSize()) {
-        SceneHeader(if (m.writing) "📝 Menulis rencana…" else "📝 Rencana tersimpan", m.who,
+        SceneHeader(LiveIcons.Note, if (m.writing) "Menulis rencana…" else "Rencana tersimpan", m.who,
                     "$secs dtk · ${steps.size} langkah")
         Box(Modifier.weight(1f).fillMaxWidth().notebookPaper(lineHPx)) {
             Column(Modifier.fillMaxSize().padding(start = 56.dp, end = 14.dp, top = 16.dp)) {
@@ -685,14 +734,13 @@ fun LivePlanning(task: AgentTask, m: LiveMode.Planning) {
                         Row(verticalAlignment = Alignment.Top) {
                             Text(mark, color = if (s.status == "done") InkDone else Ink, fontFamily = LiveFont,
                                  fontSize = 22.sp, lineHeight = lineH, modifier = Modifier.width(30.dp))
-                            Text(s.text + if (last && m.writing) " ✍️" else "", color = Ink, fontFamily = LiveFont,
-                                 fontSize = 21.sp, lineHeight = lineH,
-                                 modifier = Modifier.weight(1f).offset(y = if (last && m.writing) bob.dp / 3 else 0.dp))
+                            PenText(s.text, last && m.writing, Ink, 21.sp, lineH,
+                                    modifier = Modifier.weight(1f).offset(y = if (last && m.writing) bob.dp / 3 else 0.dp))
                         }
                     }
                     if (steps.isEmpty()) item {
-                        Text(if (m.writing) "✍️ …" else "(rencana kosong)", color = Ink, fontFamily = LiveFont,
-                             fontSize = 22.sp, lineHeight = lineH, modifier = Modifier.offset(y = bob.dp / 3))
+                        PenText(if (m.writing) "…" else "(rencana kosong)", m.writing, Ink, 22.sp, lineH, penFirst = true,
+                                modifier = Modifier.offset(y = bob.dp / 3))
                     }
                     item { Spacer(Modifier.height(40.dp)) }
                 }
@@ -715,7 +763,7 @@ fun LiveLoading(task: AgentTask, m: LiveMode.Loading) {
     val fill = (0.95f * (1f - exp(-secs / 35f))).coerceIn(0.03f, 0.95f)
 
     Column(Modifier.fillMaxSize()) {
-        SceneHeader("🧠 Memuat model ke RAM…", m.who, "$secs dtk · ±${(fill * 100).toInt()}%")
+        SceneHeader(LiveIcons.Ram, "Memuat model ke RAM…", m.who, "$secs dtk · ±${(fill * 100).toInt()}%")
         Box(Modifier.weight(1f).fillMaxWidth().padding(16.dp)) {
             Canvas(Modifier.fillMaxSize()) {
                 val W = size.width
@@ -788,8 +836,11 @@ fun LiveLoading(task: AgentTask, m: LiveMode.Loading) {
                 drawRoundRect(Brush.horizontalGradient(listOf(Color(0xFF00E5FF), Color(0xFF69F0AE))), Offset(ramX, barY),
                               Size(ramW * fill, 14f), CornerRadius(7f))
             }
-            Text("📦 ${m.model.ifBlank { "model" }}", color = SceneFg, fontSize = 12.sp, maxLines = 1,
-                 overflow = TextOverflow.Ellipsis, modifier = Modifier.align(Alignment.TopCenter).padding(top = 4.dp))
+            Row(Modifier.align(Alignment.TopCenter).padding(top = 4.dp), verticalAlignment = Alignment.CenterVertically) {
+                Icon(LiveIcons.Model, null, tint = SceneFg, modifier = Modifier.size(14.dp))
+                Spacer(Modifier.width(4.dp))
+                Text(m.model.ifBlank { "model" }, color = SceneFg, fontSize = 12.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
+            }
             Text("RAM", color = Color(0xFFC8E6C9), fontSize = 13.sp, fontWeight = FontWeight.Bold,
                  modifier = Modifier.align(Alignment.BottomStart).padding(start = 14.dp, bottom = 4.dp))
         }

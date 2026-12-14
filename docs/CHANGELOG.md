@@ -1,5 +1,27 @@
 # Changelog
 
+## 1.26.0 — 2026-12-15
+Tampilan layar **AI Live** (AI Agent, AI Chat, Uji Model) mengikuti gaya beranda baru. Backend tidak berubah (hanya
+nomor versi), jadi server Pi 5/Pi 3 tidak perlu diperbarui.
+
+### Bingkai & kontrol ikut tema
+- Latar luar, header (LIVE/OFF, chip mode, judul, tombol Tutup, progres) dan bar bawah memakai colorScheme
+  (background/surface) dengan aksen kelompok AI beranda (ungu); bila Pengaturan › Tampilan › Warna ikon menu =
+  *Ikut tema*, aksen = warna aksen tema (termasuk Dinamis). Tombol "Ikuti baris terbaru" ikut aksen.
+- Semua teks/ikon bingkai dijamin kontras ≥ 4,5:1 di mode terang & gelap (`MenuColors.ensureContrast`); diuji untuk
+  semua kombinasi aksen × latar × terang/gelap × AMOLED × gaya ikon (`LiveColorsTest`).
+- Kartu status task (AgentStatusHero): warna fase/tahap/eskalasi dibuat terbaca di kartu (mis. ungu "Berpikir" di
+  tema gelap).
+
+### Isi adegan tetap
+- Editor, terminal, kertas catatan, "Isi pikiran" dan efek neuron tetap memakai palet ilustrasinya sendiri, kini
+  di dalam "panggung" gelap bersudut membulat; logika & animasi adegan tidak berubah (AgentLiveModeTest 28 tes).
+
+### Ikon
+- Emoji label diganti Material Icons: chip mode, jejak tool di bar bawah, judul adegan, nama model (robot),
+  lembar konteks, berkas model, status editor (menulis/mencari/tersimpan/gagal/menunggu), pena tulisan tangan,
+  baris pikiran/alat, serta baris model/eskalasi/isi pikiran/waktu di kartu status task.
+
 ## 1.25.0 — 2026-12-15
 Server: dukungan mesin RAM kecil (Raspberry Pi 3 1 GB) dan perapian kode berkompleksitas tinggi. APK tidak berubah.
 
