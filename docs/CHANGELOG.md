@@ -1,5 +1,11 @@
 # Changelog
 
+## 1.22.2 — 2026-12-14
+### Terminal
+- **Prompt lebih pendek**: hanya nama proyek (+ subfolder bila ada), mis. `kalkulator-7ae650$` atau
+  `kalkulator-7ae650/src$`, bukan lagi `coding_server:~/Coding_server/workspace/projects/…$` yang memakan dua baris di HP.
+  Berlaku untuk sesi terminal baru.
+
 ## 1.22.1 — 2026-12-12
 ### Terminal (APK)
 - **Tombol tambahan gaya Termux**: 2 baris tetap × 7 tombol, lebar sama, tanpa geser —

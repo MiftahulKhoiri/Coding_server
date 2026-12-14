@@ -237,7 +237,8 @@ def test_terminal_cwd_pip_venv_and_deps(client, auth, token, project):
         seg = re.search(rf"==={m}=\$\?(.*?)==={m}=\d", out, re.S).group(1)
         return seg.split(f"==={m}=$?")[-1]
 
-    assert "Tip: 'deps'" in out and "coding_server:" in out, out[-800:]
+    proj_name = client.app.state.services.projects.project_dir(project).resolve().name
+    assert "Tip: 'deps'" in out and f"{proj_name}/app$ " in out, out[-800:]   # prompt pendek: proyek/subfolder
     assert part("A").strip().endswith("/app"), repr(part("A"))                  # terminal dibuka di subfolder
     assert "/.venv/" in part("B") and "/app/.venv" not in part("B"), part("B")  # pip memakai .venv di akar proyek
     assert "===C=0" in out and "package-lock.json" in part("D"), out[-800:]

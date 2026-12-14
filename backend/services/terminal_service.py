@@ -33,6 +33,14 @@ log = get_logger("terminal")
 #    ("externally-managed-environment");
 #  * `deps` memasang semua dependensi proyek (requirements.txt/pyproject.toml, package.json, go.mod, composer.json).
 TERMINAL_RC = r"""
+# Prompt pendek: nama proyek (+ subfolder bila ada), bukan path lengkap dari home.
+_cs_pwd() {
+  case "$PWD" in
+    "$CS_PROJECT") printf '%s' "${CS_PROJECT##*/}" ;;
+    "$CS_PROJECT"/*) printf '%s' "${CS_PROJECT##*/}/${PWD#"$CS_PROJECT"/}" ;;
+    *) printf '%s' "${PWD/#"$HOME"/\~}" ;;
+  esac
+}
 PS1="${CS_PS1:-$PS1}"
 [ -f "$CS_PROJECT/.venv/bin/activate" ] && . "$CS_PROJECT/.venv/bin/activate"
 _cs_venv() {
@@ -174,7 +182,7 @@ class TerminalService:
         spec = SandboxSpec(
             cwd=cwd, writable=rw, readonly=ro,
             network=self.s.terminal_network, new_session=False,
-            env={"CS_PS1": r"\[\e[32m\]coding_server\[\e[0m\]:\[\e[34m\]\w\[\e[0m\]$ ", "HISTFILE": "/dev/null",
+            env={"CS_PS1": r"\[\e[32m\]$(_cs_pwd)\[\e[0m\]$ ", "HISTFILE": "/dev/null",
                  "GOCACHE": str(self.s.cache_dir / "lang" / "go-build"), "GOPATH": str(self.s.cache_dir / "lang" / "gopath"),
                  "DOTNET_CLI_TELEMETRY_OPTOUT": "1", "DOTNET_NOLOGO": "1", "DOTNET_EnableWriteXorExecute": "0",
                  "DOTNET_CLI_HOME": str(self.s.cache_dir / "lang" / "dotnet-home")},

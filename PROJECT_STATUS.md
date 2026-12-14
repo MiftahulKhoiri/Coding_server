@@ -1,4 +1,4 @@
-# PROJECT_STATUS — CODING_SERVER 1.22.1
+# PROJECT_STATUS — CODING_SERVER 1.22.2
 
 Terakhir diperbarui: 14 Des 2026. Status berdasarkan uji nyata di Raspberry Pi 5 (aarch64), CI GitHub, dan
 pemakaian APK oleh pemilik proyek di HP.
