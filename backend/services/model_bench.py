@@ -427,6 +427,49 @@ def summarize(results: list[dict]) -> dict:
     }
 
 
+class _CaseStream:
+    """Jawaban satu kasus Uji Model yang sedang di-stream: potongan teks + status layar Live."""
+
+    def __init__(self, bench: "ModelBench", run_id: str, case: Case, cid: str, model: str, approx_prompt: int):
+        self.bench, self.run_id, self.cid, self.model = bench, run_id, cid, model
+        self.parts: list[str] = []
+        self.rparts: list[str] = []
+        self.started = time.time()
+        self.live = {"phase": "prompt", "case": case.title, "started": self.started, "tokens": 0,
+                     "reasoning_tokens": 0, "first_token_s": None, "tps": None, "text": "",
+                     "approx_prompt_tokens": approx_prompt, "model": model, "_parts": self.parts,
+                     "_prompt": "\n\n".join(str(m.get("content") or "") for m in case.messages if m.get("role") == "user")}
+
+    async def collect(self, prov, messages: list[dict], opts: dict) -> None:
+        async for kind, text in prov.stream_chat(self.model, messages, opts["temperature"], opts["max_tokens"],
+                                                 opts.get("extra")):
+            self._chunk(kind, text)
+
+    def _chunk(self, kind: str, text: str) -> None:
+        live, log_ = self.live, self.bench._log
+        now = time.time()
+        if live["first_token_s"] is None:
+            live["first_token_s"] = round(now - self.started, 1)
+            log_(self.run_id, f"💡 Selesai membaca prompt dalam {live['first_token_s']} dtk, mulai "
+                              f"{'berpikir' if kind == 'reasoning' else 'menulis jawaban'}", "first")
+        if kind == "reasoning":
+            self.rparts.append(text)
+            if live["phase"] != "thinking":
+                live["phase"] = "thinking"
+            live["reasoning_tokens"] += max(1, len(text) // 4)
+        else:
+            if live["phase"] == "thinking":
+                log_(self.run_id, f"🧠 Selesai berpikir (±{live['reasoning_tokens']} token), menulis jawaban", "think")
+            live["phase"] = "writing"
+            self.parts.append(text)
+            live["tokens"] += max(1, len(text) // 4)
+        live["text"] = (live["text"] + text)[-700:]
+        gen = now - self.started - (live["first_token_s"] or 0)
+        if gen > 0.5:
+            live["tps"] = round((live["tokens"] + live["reasoning_tokens"]) / gen, 2)
+        self.bench.svc.ai.touch(self.cid, self.model)
+
+
 class ModelBench:
     def __init__(self, settings: Settings, db: Database, services_ref):
         self.s = settings
@@ -754,77 +797,67 @@ class ModelBench:
             [{"role": "system", "content": CHAT_PROMPT if case.chat else system_prompt(ALL_PERMS)}, *case.messages],
             opts.get("prompt_extra") or "")
         approx_prompt = sum(len(m["content"]) for m in messages) // 4
-        parts: list[str] = []
-        rparts: list[str] = []
-        started = time.time()
-        live = {"phase": "prompt", "case": case.title, "started": started, "tokens": 0, "reasoning_tokens": 0,
-                "first_token_s": None, "tps": None, "text": "", "approx_prompt_tokens": approx_prompt,
-                "model": model, "_parts": parts,
-                "_prompt": "\n\n".join(str(m.get("content") or "") for m in case.messages if m.get("role") == "user")}
-        self._live[run_id] = live
+        stream = _CaseStream(self, run_id, case, cid, model, approx_prompt)
+        self._live[run_id] = stream.live
         self._log(run_id, f"📨 Mengirim prompt ±{approx_prompt} token — model membaca konteks dulu "
                           f"(di CPU Pi ini bagian paling lama)", "prompt")
-
-        async def collect() -> None:
-            async for kind, text in prov.stream_chat(model, messages, opts["temperature"], opts["max_tokens"], opts.get("extra")):
-                now = time.time()
-                if live["first_token_s"] is None:
-                    live["first_token_s"] = round(now - started, 1)
-                    self._log(run_id, f"💡 Selesai membaca prompt dalam {live['first_token_s']} dtk, mulai "
-                                      f"{'berpikir' if kind == 'reasoning' else 'menulis jawaban'}", "first")
-                if kind == "reasoning":
-                    rparts.append(text)
-                    if live["phase"] != "thinking":
-                        live["phase"] = "thinking"
-                    live["reasoning_tokens"] += max(1, len(text) // 4)
-                else:
-                    if live["phase"] == "thinking":
-                        self._log(run_id, f"🧠 Selesai berpikir (±{live['reasoning_tokens']} token), menulis jawaban", "think")
-                    live["phase"] = "writing"
-                    parts.append(text)
-                    live["tokens"] += max(1, len(text) // 4)
-                live["text"] = (live["text"] + text)[-700:]
-                gen = now - started - (live["first_token_s"] or 0)
-                if gen > 0.5:
-                    live["tps"] = round((live["tokens"] + live["reasoning_tokens"]) / gen, 2)
-                self.svc.ai.touch(cid, model)
-
         res = {"id": case.id, "title": case.title, "category": case.category, "format_ok": False, "score": 0.0,
                "note": "", "tool": None, "seconds": 0.0, "tokens": 0, "tps": None, "prompt_tokens": None, "output": "",
                "thinking_tokens": 0, "empty": False}
+        failed = await self._stream_case(run_id, prov, messages, opts, stream)
+        if failed is not None:
+            note, icon = failed
+            res.update(seconds=round(time.time() - stream.started, 1), note=note)
+            self._log(run_id, f"{icon} {note}", "error")
+            return res
+        text = self._case_answer(run_id, res, stream, prov)
+        stream.live["phase"] = "checking"
+        if case.chat:
+            score, note = await case.check(self, {"text": text}, None)
+            res.update(format_ok=bool(text.strip()), score=round(score, 2), note=note)
+            return res
+        return await self._score_tool_answer(run_id, case, res, text, prov, model, messages, opts)
+
+    # ---------- bagian _run_case: streaming jawaban, statistik, penilaian jawaban tool ----------
+    async def _stream_case(self, run_id: str, prov, messages: list[dict], opts: dict,
+                           stream: _CaseStream) -> tuple[str, str] | None:
+        """Kumpulkan jawaban model (coba ulang saat koneksi putus sesaat). None = berhasil; selain itu
+        (catatan kasus, ikon log) untuk kasus yang gagal."""
         note_tok = ai_providers.rate_limit_note.set(lambda m: self._log(run_id, m, "wait"))
         try:
-            for attempt in range(len(TRANSIENT_WAITS) + 1):
-                try:
-                    await asyncio.wait_for(collect(), self.s.agent_model_timeout)
-                    break
-                except AppError as e:
-                    if parts or not ai_providers.is_transient(e) or attempt >= len(TRANSIENT_WAITS):
-                        raise
-                    self._log(run_id, f"⚠ Koneksi ke model terganggu, coba lagi dalam {int(TRANSIENT_WAITS[attempt])} dtk",
-                              "wait")
-                    rparts.clear()
-                    await asyncio.sleep(TRANSIENT_WAITS[attempt])
+            await self._collect_with_retry(run_id, prov, messages, opts, stream)
         except asyncio.TimeoutError:
-            res.update(seconds=round(time.time() - started, 1), note=f"tidak menjawab dalam {self.s.agent_model_timeout} dtk")
-            self._log(run_id, f"⏱ {res['note']}", "error")
-            return res
+            return f"tidak menjawab dalam {self.s.agent_model_timeout} dtk", "⏱"
         except AppError as e:
             if _MODEL_FAULT.search(e.message or ""):
                 # Penyedia menolak JAWABAN model (mis. gpt-oss di Groq memanggil tool di soal chat): itu kesalahan
                 # model pada kasus ini, bukan server mati → kasus bernilai 0 dan uji berlanjut.
-                res.update(seconds=round(time.time() - started, 1),
-                           note=f"jawaban model ditolak penyedia (memanggil tool / format rusak): {e.message[:200]}")
-                self._log(run_id, f"❌ {res['note']}", "error")
-                return res
-            res.update(seconds=round(time.time() - started, 1), note=f"error penyedia: {e.message}")
-            self._log(run_id, f"⚠ {res['note']}", "error")
-            return res
+                return f"jawaban model ditolak penyedia (memanggil tool / format rusak): {e.message[:200]}", "❌"
+            return f"error penyedia: {e.message}", "⚠"
         finally:
             ai_providers.rate_limit_note.reset(note_tok)
-        secs = time.time() - started
-        raw = "".join(parts)
-        text = answer_or_reasoning(raw, "".join(rparts))
+        return None
+
+    async def _collect_with_retry(self, run_id: str, prov, messages: list[dict], opts: dict,
+                                  stream: _CaseStream) -> None:
+        for attempt in range(len(TRANSIENT_WAITS) + 1):
+            try:
+                await asyncio.wait_for(stream.collect(prov, messages, opts), self.s.agent_model_timeout)
+                return
+            except AppError as e:
+                if stream.parts or not ai_providers.is_transient(e) or attempt >= len(TRANSIENT_WAITS):
+                    raise
+                self._log(run_id, f"⚠ Koneksi ke model terganggu, coba lagi dalam {int(TRANSIENT_WAITS[attempt])} dtk",
+                          "wait")
+                stream.rparts.clear()
+                await asyncio.sleep(TRANSIENT_WAITS[attempt])
+
+    def _case_answer(self, run_id: str, res: dict, stream: _CaseStream, prov) -> str:
+        """Teks jawaban akhir + statistik (token, tok/dtk, waktu) ke ``res``."""
+        live = stream.live
+        secs = time.time() - stream.started
+        raw = "".join(stream.parts)
+        text = answer_or_reasoning(raw, "".join(stream.rparts))
         st = dict(prov.last_stats)
         tokens = int(st.get("completion_tokens") or max(1, len(text) // 4))
         res.update(seconds=round(secs, 1), tokens=tokens, output=text[:4000], prompt_tokens=st.get("prompt_tokens"),
@@ -837,11 +870,10 @@ class ModelBench:
         if text != raw:
             self._log(run_id, "↪ JSON tool ditulis di isi pikiran (jawaban kosong) — diambil dari sana, seperti di agent",
                       "check")
-        live["phase"] = "checking"
-        if case.chat:
-            score, note = await case.check(self, {"text": text}, None)
-            res.update(format_ok=bool(text.strip()), score=round(score, 2), note=note)
-            return res
+        return text
+
+    async def _score_tool_answer(self, run_id: str, case: Case, res: dict, text: str, prov, model: str,
+                                 messages: list[dict], opts: dict) -> dict:
         try:
             call, code = extract_call(text)
         except ValueError as e:
@@ -856,26 +888,8 @@ class ModelBench:
         continued = False
         if (call.get("tool") == "write_file" and args.get("content") is None and code is None
                 and isinstance(args.get("path"), str)):
-            self._log(run_id, f"↪ write_file tanpa isi — meminta isi {args['path']} (seperti di agent)", "check")
-            msgs2 = messages + [{"role": "assistant", "content": text},
-                                {"role": "user", "content": continuation_prompt(args["path"])}]
-            parts2: list[str] = []
-
-            async def collect2() -> None:
-                async for kind2, t2 in prov.stream_chat(model, msgs2, opts["temperature"], opts["max_tokens"],
-                                                        opts.get("extra")):
-                    if kind2 == "delta":
-                        parts2.append(t2)
-
-            note_tok2 = ai_providers.rate_limit_note.set(lambda m: self._log(run_id, m, "wait"))
-            try:
-                await asyncio.wait_for(collect2(), self.s.agent_model_timeout)
-                code = parse_continuation("".join(parts2))
-                continued = code is not None
-            except (AppError, asyncio.TimeoutError) as e:
-                self._log(run_id, f"⚠ Lanjutan gagal: {getattr(e, 'message', e) or 'timeout'}", "error")
-            finally:
-                ai_providers.rate_limit_note.reset(note_tok2)
+            code = await self._ask_continuation(run_id, prov, model, messages, text, args["path"], opts)
+            continued = code is not None
         if case.category == "kode" and res["tool"] in ("write_file", "edit_file"):
             self._log(run_id, "🧪 Menerapkan editan & menjalankan tes tersembunyi di sandbox…", "check")
         try:
@@ -886,6 +900,30 @@ class ModelBench:
             score, note = score * 0.9, note + " (isi file diminta lanjutan, seperti di agent)"
         res.update(score=round(score, 2), note=note)
         return res
+
+    async def _ask_continuation(self, run_id: str, prov, model: str, messages: list[dict], text: str, path: str,
+                                opts: dict) -> str | None:
+        """Minta isi file write_file yang tidak disertakan model. None bila gagal / tidak ada isi."""
+        self._log(run_id, f"↪ write_file tanpa isi — meminta isi {path} (seperti di agent)", "check")
+        msgs2 = messages + [{"role": "assistant", "content": text},
+                            {"role": "user", "content": continuation_prompt(path)}]
+        parts2: list[str] = []
+
+        async def collect2() -> None:
+            async for kind2, t2 in prov.stream_chat(model, msgs2, opts["temperature"], opts["max_tokens"],
+                                                    opts.get("extra")):
+                if kind2 == "delta":
+                    parts2.append(t2)
+
+        note_tok2 = ai_providers.rate_limit_note.set(lambda m: self._log(run_id, m, "wait"))
+        try:
+            await asyncio.wait_for(collect2(), self.s.agent_model_timeout)
+            return parse_continuation("".join(parts2))
+        except (AppError, asyncio.TimeoutError) as e:
+            self._log(run_id, f"⚠ Lanjutan gagal: {getattr(e, 'message', e) or 'timeout'}", "error")
+            return None
+        finally:
+            ai_providers.rate_limit_note.reset(note_tok2)
 
     async def run_python(self, files: dict[str, str], test: str, timeout: int = 20) -> tuple[bool, str]:
         """Jalankan kode buatan model + tes tersembunyi di sandbox (fail closed seperti eksekusi biasa)."""
