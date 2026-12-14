@@ -1,5 +1,26 @@
 # Changelog
 
+## 1.25.0 — 2026-12-15
+Server: dukungan mesin RAM kecil (Raspberry Pi 3 1 GB) dan perapian kode berkompleksitas tinggi. APK tidak berubah.
+
+### Mesin RAM kecil (Pi 3)
+- Langkah build/kompilasi (run & debug) memakai batas RAM sendiri: setengah RAM mesin, maks. 1024 MB, tidak pernah
+  di bawah batas program. Di Pi 3 (batas program 238 MB) "hello world" Go kini bisa dikompilasi (batas build 477 MB).
+  Mesin ≥ 4 GB (Pi 5) tidak berubah: build tetap 1024 MB.
+- Go di mesin < 2 GB: kompilasi tidak paralel (`GOFLAGS=-p=1`, `GOGC=50`). Mesin besar tidak berubah.
+- Status bahasa: executable kosong / salah arsitektur CPU dilaporkan jelas ("rusak … pasang ulang").
+- `install_runtimes.sh`: gopls dibangun di folder disk (bukan tmpfs `/tmp` yang kecil di Pi 3) dan mode hemat RAM.
+- Autostart tanpa sudo (cron `@reboot`): `start.sh`/`stop.sh`/`status.sh` memeriksa PID file benar-benar milik
+  `run_server.sh` instalasi ini. PID file basi setelah reboot tidak lagi membuat server dianggap sudah jalan, dan
+  `stop.sh` tidak mengirim sinyal ke proses lain yang kebetulan mendapat nomor PID yang sama.
+
+### Perapian kode (refactor murni, perilaku sama)
+- `AgentService._loop` (kompleksitas F 44 → B 7), `ModelBench._run_case` (E 36 → B 7), `ExecutionService._run`
+  (E 32 → B 6), `FormatService._extra_tool` (E 31 → A 4, tabel dispatch per bahasa), `ModelBench._run` (D 28 → A 4).
+- Tes karakterisasi ditulis lebih dulu untuk jalur yang jarang terjadi (jeda antar langkah, batas langkah, eskalasi
+  saat model gagal/berakhir, coba ulang koneksi, timeout, lanjutan write_file, pembatalan job, jembatan port, dll.).
+  Tes backend: 353 → 388.
+
 ## 1.24.0 — 2026-12-15
 Rombakan navigasi APK: menu samping (drawer) diganti **beranda gaya launcher Android** + **panel cepat**.
 Backend tidak berubah (hanya nomor versi), jadi server di Pi 3 tidak perlu diperbarui.

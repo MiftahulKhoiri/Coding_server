@@ -8,7 +8,7 @@ menguji, dan memperbaiki kode dari HP. Kodenya tersimpan dan dijalankan di Pi, d
 
 | | |
 |---|---|
-| Versi server | **1.24.0** (FastAPI, Python 3) |
+| Versi server | **1.25.0** (FastAPI, Python 3) |
 | Aplikasi | Android 8.0+ (Kotlin + Jetpack Compose), dibangun otomatis oleh GitHub Actions |
 | Platform uji | Raspberry Pi 5 16 GB · Raspberry Pi 3 B+ 1 GB · Debian 13 (trixie) aarch64 |
 | Port bawaan | `8800` · API `/api/v1` · dokumentasi interaktif `/docs` (nyalakan `CS_API_DOCS=true`) · pratinjau HTML `8801` |
@@ -155,6 +155,8 @@ kosong, tanpa jaringan, dan hanya folder proyek yang bisa ditulis. Output dikiri
   | ≥ 8 GB | 2–4 | 1024 MB | 6 | Pi 5 16 GB, PC |
 
   Nilai bisa ditimpa di `coding_server.env` (`CS_MAX_CONCURRENT_JOBS`, `CS_MEMORY_LIMIT_MB`, ...).
+  Kompilasi (go build, g++, rustc, ...) mendapat batas RAM sendiri: setengah RAM mesin, maks. 1024 MB (Pi 3: ±477 MB),
+  dan di mesin < 2 GB Go dikompilasi tanpa paralel (1.25.0).
 - Paket wajib: `git bubblewrap curl python3-venv` (installer menawarkan memasangnya bila ada sudo).
 - Bahasa pemrograman **dipilih sendiri**: dari aplikasi (Monitor › Bahasa pemrograman) atau saat instalasi.
   Node.js, TypeScript, Go, Rust, Java (JDK 21), .NET 8, PHP, Dart, dan Zig dipasang tanpa sudo ke `~/.local/opt`

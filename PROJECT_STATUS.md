@@ -1,6 +1,6 @@
-# PROJECT_STATUS — CODING_SERVER 1.24.0
+# PROJECT_STATUS — CODING_SERVER 1.25.0
 
-Terakhir diperbarui: 15 Des 2026 (1.24.0 — navigasi APK gaya launcher, backend tidak berubah). Status berdasarkan uji nyata di Raspberry Pi 5 (aarch64), CI GitHub, dan
+Terakhir diperbarui: 15 Des 2026 (1.25.0 — dukungan Pi 3 RAM kecil + autostart cron tanpa sudo, perapian kode backend). Status berdasarkan uji nyata di Raspberry Pi 5 (aarch64), CI GitHub, dan
 pemakaian APK oleh pemilik proyek di HP.
 
 **Status proyek: SELESAI.** 1.6.0 menyempurnakan fungsi utama aplikasi: **Code Editor sebagai IDE** (lihat
