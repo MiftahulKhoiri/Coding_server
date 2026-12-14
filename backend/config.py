@@ -71,6 +71,22 @@ def auto_resources(total_mb: int | None = None, cpus: int | None = None) -> dict
     }
 
 
+def build_memory_limit_mb(settings) -> int:
+    """Batas RAM langkah build/kompilasi (go build, g++, rustc, javac, ...).
+
+    Compiler butuh RAM lebih besar daripada program biasa. Di mesin kecil (mis. Pi 3 1 GB, batas program
+    238 MB) "hello world" Go pun gagal dikompilasi, jadi build memakai setengah RAM mesin (maks. 1024 MB).
+    Tidak pernah lebih kecil dari ``memory_limit_mb``. Mesin >= 4 GB: sama dengan bawaan lama (1024 MB).
+    """
+    total = int(getattr(settings, "total_memory_mb", 0) or _total_memory_mb())
+    return max(int(settings.memory_limit_mb), min(1024, total // 2))
+
+
+def is_low_memory(total_mb: int | None = None) -> bool:
+    """Mesin RAM kecil (< 2 GB): compiler dibuat hemat RAM (kompilasi tidak paralel)."""
+    return (total_mb if total_mb is not None else _total_memory_mb()) < 2048
+
+
 def resource_profile_name(total_mb: int | None = None) -> str:
     total = total_mb if total_mb is not None else _total_memory_mb()
     return "kecil (<2 GB)" if total < 2048 else "sedang (2-8 GB)" if total < 8192 else "besar (>=8 GB)"

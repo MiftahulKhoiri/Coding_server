@@ -167,8 +167,8 @@ main() {
   # --- 3. Hentikan proses yang tersisa (mode supervisor, uvicorn, terminal/sandbox) ---
   echo "-- Proses"
   if [ -f "$PID_FILE" ]; then
-    local pid; pid="$(cat "$PID_FILE" 2>/dev/null)"
-    if [ -n "$pid" ] && kill -0 "$pid" 2>/dev/null; then
+    local pid
+    if pid=$(supervisor_pid); then
       run kill -TERM -- "-$pid" 2>/dev/null || run kill -TERM "$pid" 2>/dev/null
     fi
   fi

@@ -7,8 +7,7 @@ if user_systemd_installed; then
   systemctl --user stop "$SERVICE" && c_ok "Service $SERVICE dihentikan (systemd --user)"
 fi
 if [ -f "$PID_FILE" ]; then
-  pid=$(cat "$PID_FILE")
-  if kill -0 "$pid" 2>/dev/null; then
+  if pid=$(supervisor_pid); then
     kill -TERM -- "-$pid" 2>/dev/null || kill -TERM "$pid"
     for _ in $(seq 1 15); do kill -0 "$pid" 2>/dev/null || break; sleep 1; done
     kill -KILL -- "-$pid" 2>/dev/null || true

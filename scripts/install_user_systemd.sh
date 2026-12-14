@@ -15,10 +15,11 @@ sed -e '/^User=/d' -e '/^Group=/d' -e "s|@BASE@|$BASE|g" -e "s|@HOME@|$HOME|g" \
     -e '/^ProtectSystem=/d' -e '/^ProtectControlGroups=/d' -e '/^ProtectKernelModules=/d' -e '/^PrivateTmp=/d' \
     "$BASE/deployment/systemd/coding-server.service.template" > "$USER_UNIT"
 # Matikan mode supervisor/cron lama bila ada
-if [ -f "$PID_FILE" ]; then
-  pid=$(cat "$PID_FILE"); kill -TERM -- "-$pid" 2>/dev/null || kill -TERM "$pid" 2>/dev/null || true
-  sleep 2; rm -f "$PID_FILE"
+if pid=$(supervisor_pid); then
+  kill -TERM -- "-$pid" 2>/dev/null || kill -TERM "$pid" 2>/dev/null || true
+  sleep 2
 fi
+rm -f "$PID_FILE"
 cron_remove_mine 2>/dev/null || true
 systemctl --user daemon-reload
 systemctl --user enable "$SERVICE" >/dev/null

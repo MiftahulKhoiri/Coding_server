@@ -5,8 +5,8 @@ if systemd_installed; then
 elif user_systemd_installed; then
   systemctl --user start "$SERVICE" && c_ok "Service $SERVICE dijalankan (systemd --user)" || { c_err "Gagal start"; exit 1; }
 else
-  if [ -f "$PID_FILE" ] && kill -0 "$(cat "$PID_FILE")" 2>/dev/null; then
-    c_warn "Server sudah berjalan (PID $(cat "$PID_FILE"))"; exit 0
+  if pid=$(supervisor_pid); then
+    c_warn "Server sudah berjalan (PID $pid)"; exit 0
   fi
   setsid nohup "$BASE/scripts/run_server.sh" >/dev/null 2>&1 < /dev/null &
   echo $! > "$PID_FILE"

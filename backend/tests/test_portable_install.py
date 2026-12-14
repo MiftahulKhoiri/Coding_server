@@ -7,7 +7,7 @@ from pathlib import Path
 
 import pytest
 
-from backend.config import auto_resources, build_settings
+from backend.config import auto_resources, build_memory_limit_mb, build_settings
 from backend.services import runtime_service as rs
 from backend.services.ai_providers import env_connection_kind
 
@@ -23,6 +23,41 @@ ROOT = Path(__file__).resolve().parents[2]
 def test_auto_resources(mem, cpu, jobs, limit, free):
     r = auto_resources(mem, cpu)
     assert (r["max_concurrent_jobs"], r["memory_limit_mb"], r["min_free_memory_mb"]) == (jobs, limit, free)
+
+
+@pytest.mark.parametrize("mem,run_limit,build_limit", [
+    (954, 238, 477),      # Pi 3 1 GB: build (go/g++/rustc) dapat setengah RAM
+    (2048, 512, 1024),    # Pi 4 2 GB
+    (4096, 1024, 1024),   # Pi 5 4 GB: sama dengan bawaan lama
+    (8192, 1024, 1024),   # Pi 5 8 GB: sama dengan bawaan lama
+    (16384, 1024, 1024),  # Pi 5 16 GB: sama dengan bawaan lama
+])
+def test_build_memory_limit(mem, run_limit, build_limit):
+    class S:
+        total_memory_mb = mem
+        memory_limit_mb = auto_resources(mem, 4)["memory_limit_mb"]
+    assert S.memory_limit_mb == run_limit
+    assert build_memory_limit_mb(S) == build_limit
+
+
+def test_build_memory_limit_never_below_run_limit():
+    class S:
+        total_memory_mb = 954
+        memory_limit_mb = 800  # admin menaikkan batas program
+    assert build_memory_limit_mb(S) == 800
+
+
+def test_go_env_low_memory(monkeypatch, tmp_path):
+    from backend.engines import go_engine
+    from backend.engines.base_engine import EngineContext
+    ctx = EngineContext(project_dir=tmp_path, file=tmp_path / "main.go", build_dir=tmp_path, cache_dir=tmp_path,
+                        args=[], run_timeout=10, build_timeout=10, memory_mb=238, network=False)
+    monkeypatch.setattr(go_engine, "is_low_memory", lambda: True)
+    env = go_engine.GoEngine()._env(ctx)
+    assert "-p=1" in env["GOFLAGS"] and env["GOGC"] == "50"
+    monkeypatch.setattr(go_engine, "is_low_memory", lambda: False)
+    env = go_engine.GoEngine()._env(ctx)
+    assert "-p=1" not in env["GOFLAGS"] and "GOGC" not in env
 
 
 def test_explicit_value_beats_auto_and_auto_keyword():
@@ -127,3 +162,34 @@ def test_envset(tmp_path):
     # bash bisa source tanpa mengeksekusi apa pun & nilai terbaca utuh
     out = subprocess.run(["bash", "-c", f"set -a; . '{f}'; echo \"$CS_AI_API_KEY\""], capture_output=True, text=True)
     assert out.stdout.strip() == "sk a$b"
+
+
+@pytest.mark.skipif(not Path("/proc/self/cmdline").exists(), reason="butuh /proc (Linux)")
+def test_supervisor_pid_ignores_stale_pid_file(tmp_path):
+    """PID file basi sesudah reboot (nomor PID dipakai proses lain) tidak dianggap server yang berjalan."""
+    base = tmp_path / "inst"
+    (base / "scripts").mkdir(parents=True)
+    (base / "scripts" / "common.sh").write_text((ROOT / "scripts" / "common.sh").read_text())
+    (base / "scripts" / "run_server.sh").write_text("#!/usr/bin/env bash\nsleep 30\n")
+    pid_file = base / "workspace" / "coding_server.pid"
+
+    def check(content: str) -> str:
+        pid_file.parent.mkdir(parents=True, exist_ok=True)
+        pid_file.write_text(content)
+        r = subprocess.run(["bash", "-c", f". '{base}/scripts/common.sh'; supervisor_pid || echo NONE"],
+                           capture_output=True, text=True, env={**os.environ, "HOME": str(tmp_path)})
+        return r.stdout.strip()
+
+    other = subprocess.Popen(["sleep", "30"])
+    server = subprocess.Popen(["bash", str(base / "scripts" / "run_server.sh")])
+    try:
+        time.sleep(0.2)
+        assert check(str(server.pid)) == str(server.pid)
+        assert check(str(other.pid)) == "NONE"     # PID hidup tetapi bukan run_server.sh instalasi ini
+        assert check("") == "NONE" and check("abc") == "NONE"
+        server.kill(); server.wait()
+        assert check(str(server.pid)) == "NONE"    # proses sudah mati
+    finally:
+        for p in (other, server):
+            p.kill()
+            p.wait()

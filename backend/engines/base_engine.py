@@ -125,6 +125,14 @@ class BaseEngine(ABC):
         else:
             ver = self.get_version()
             ok = bool(ver) and not ver.startswith("error:")
+            if not ok:
+                try:
+                    empty = Path(exe).resolve().stat().st_size == 0
+                except OSError:
+                    empty = False
+                if empty or "Exec format error" in (ver or ""):
+                    why = "berkas kosong" if empty else "bukan untuk arsitektur CPU ini"
+                    ver = f"rusak ({why}): {exe} — pasang ulang dari Monitor › Bahasa pemrograman"
             st = {"status": EngineStatus.AVAILABLE if ok else EngineStatus.ERROR, "version": ver, "executable": exe}
         info = {
             "engine_id": self.language_id,

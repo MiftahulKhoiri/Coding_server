@@ -10,7 +10,7 @@ import uuid
 from dataclasses import dataclass, field
 from pathlib import Path
 
-from backend.config import Settings
+from backend.config import Settings, build_memory_limit_mb
 from backend.core.exceptions import AppError, NotFound
 from backend.core.job_queue import JobQueue
 from backend.core import port_bridge
@@ -412,10 +412,11 @@ class ExecutionService:
                         job.bridge_dir = bdir
                         run_argv = port_bridge.wrap_argv(step.argv, bdir)
                 argv, env = wrap(run_argv, spec, enabled=sandbox_on)
-                limits = Limits(timeout=step.timeout, memory_mb=ctx.memory_mb, address_space_limit=step.address_space_limit)
+                mem_mb = build_memory_limit_mb(self.s) if step.phase == "build" else ctx.memory_mb
+                limits = Limits(timeout=step.timeout, memory_mb=mem_mb, address_space_limit=step.address_space_limit)
                 res = await run_step(
                     argv, cwd=str(step.cwd), env=env, preexec=make_preexec(limits), timeout=step.timeout,
-                    memory_limit_mb=ctx.memory_mb, on_output=lambda s, t: self._output(job, s, t), handle=job.handle,
+                    memory_limit_mb=mem_mb, on_output=lambda s, t: self._output(job, s, t), handle=job.handle,
                     stdin_data=stdin if (step.phase == "run" and last) else None,
                     interactive=interactive and step.phase == "run" and last,
                 )

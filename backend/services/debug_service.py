@@ -26,7 +26,7 @@ import time
 from pathlib import Path
 from typing import Awaitable, Callable
 
-from backend.config import Settings
+from backend.config import Settings, build_memory_limit_mb
 from backend.core.exceptions import AppError, ServiceUnavailable
 from backend.core.compat import gdb_problem, gdb_version
 from backend.core.logging import get_logger
@@ -165,11 +165,12 @@ class DebugSession:
             argv = [cc, "-g", "-C", "opt-level=0", "--edition", "2021", str(self.file), "-o", str(out)]
         spec = self._spec(self.file.parent, {}, self._runtime_dirs(cc))
         wargv, env = wrap(argv, spec, enabled=self.s.sandbox_enabled)
-        limits = Limits(timeout=self.s.build_timeout, memory_mb=self.s.memory_limit_mb, address_space_limit=False)
+        build_mb = build_memory_limit_mb(self.s)
+        limits = Limits(timeout=self.s.build_timeout, memory_mb=build_mb, address_space_limit=False)
         p = await asyncio.create_subprocess_exec(*wargv, stdout=asyncio.subprocess.PIPE, stderr=asyncio.subprocess.STDOUT,
                                                  env=env, cwd=str(self.file.parent), preexec_fn=make_preexec(limits))
         over: list[float] = []
-        guard = asyncio.create_task(memory_guard(p.pid, self.s.memory_limit_mb, over.append, interval=0.5))
+        guard = asyncio.create_task(memory_guard(p.pid, build_mb, over.append, interval=0.5))
         try:
             data, _ = await asyncio.wait_for(p.communicate(), self.s.build_timeout)
         except asyncio.TimeoutError:
@@ -178,7 +179,7 @@ class DebugSession:
         finally:
             guard.cancel()
         if over:
-            raise AppError(f"Kompilasi debug memakai {over[0]:.0f} MB RAM, melebihi batas {self.s.memory_limit_mb} MB",
+            raise AppError(f"Kompilasi debug memakai {over[0]:.0f} MB RAM, melebihi batas {build_mb} MB",
                            code="debug_build_memory")
         text = data.decode("utf-8", "replace").replace(str(self.root) + "/", "")
         if text.strip():

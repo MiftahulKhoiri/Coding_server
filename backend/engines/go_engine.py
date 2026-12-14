@@ -1,5 +1,6 @@
 from pathlib import Path
 
+from backend.config import is_low_memory
 from backend.engines.base_engine import BaseEngine, EngineContext, Step
 
 
@@ -16,7 +17,9 @@ class GoEngine(BaseEngine):
             "GOPATH": str(ctx.cache_dir / "gopath"),
             "GOTOOLCHAIN": "local",
             "GOTELEMETRY": "off",
-            "GOFLAGS": "-buildvcs=false",
+            # RAM < 2 GB: kompilasi paket satu per satu & GC lebih rajin agar build tidak melewati batas RAM.
+            "GOFLAGS": "-buildvcs=false -p=1" if is_low_memory() else "-buildvcs=false",
+            **({"GOGC": "50"} if is_low_memory() else {}),
             **({} if ctx.network else {"GOPROXY": "off"}),
         }
 

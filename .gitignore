@@ -41,3 +41,4 @@ htmlcov/
 
 # Cache Kotlin dari build lokal
 android/.kotlin/
+.cache/

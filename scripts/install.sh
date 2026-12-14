@@ -35,7 +35,7 @@ while [ $# -gt 0 ]; do
     --install-deps) INSTALL_DEPS=1 ;;
     --no-start) START=0 ;;
     -y|--yes) YES=1 ;;
-    -h|--help) sed -n '2,20p' "$0" | sed 's/^# \{0,1\}//'; exit 0 ;;
+    -h|--help) sed -n '2,/^[^#]/p' "$0" | sed '$d' | sed 's/^# \{0,1\}//'; exit 0 ;;
     *) c_err "Opsi tidak dikenal: $1 (lihat --help)"; exit 2 ;;
   esac
   shift

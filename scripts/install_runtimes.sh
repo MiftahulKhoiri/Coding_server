@@ -34,11 +34,22 @@ npm_tool vscode-langservers-extracted@4 node_modules/vscode-langservers-extracte
 npm_tool bash-language-server@5 node_modules/bash-language-server/out/cli.js "LSP Bash"
 if [ -x "$BASE/.lsp/bin/gopls" ]; then c_ok "gopls sudah ada (LSP Go)"
 elif command -v go >/dev/null; then
-  c_info "Memasang gopls (LSP Go, kompilasi ±5 menit di Pi)..."
-  GP=$(mktemp -d)
-  mkdir -p "$BASE/.lsp/bin" && GOBIN="$BASE/.lsp/bin" GOPATH="$GP" GOFLAGS=-modcacherw go install golang.org/x/tools/gopls@latest \
-    && c_ok "gopls terpasang" || c_warn "gopls gagal dipasang (opsional)"
-  rm -rf "$GP"
+  # Folder kerja di disk, bukan /tmp: di Raspberry Pi OS /tmp adalah tmpfs (setengah RAM; Pi 3 cuma ±478 MB)
+  # sehingga unduhan toolchain + file sementara compiler membuat "no space left on device".
+  GP="$BASE/.cache/gopls-build"; rm -rf "$GP"; mkdir -p "$GP/tmp" "$BASE/.lsp/bin"
+  GOENV_EXTRA=(GOFLAGS=-modcacherw)
+  MEM_MB=$(awk '/MemTotal/ {print int($2/1024)}' /proc/meminfo 2>/dev/null || echo 4096)
+  if [ "${MEM_MB:-4096}" -lt 2048 ]; then
+    # RAM kecil: kompilasi satu paket sekali jalan + GC lebih rajin (lebih lambat, tapi tidak kehabisan RAM).
+    GOENV_EXTRA=("GOFLAGS=-modcacherw -p=1" GOGC=50 GOMAXPROCS=2)
+    c_info "Memasang gopls (LSP Go; RAM ${MEM_MB} MB → mode hemat RAM, bisa 15-30 menit di Pi 3)..."
+  else
+    c_info "Memasang gopls (LSP Go, kompilasi ±5 menit di Pi)..."
+  fi
+  env GOBIN="$BASE/.lsp/bin" GOPATH="$GP" GOTMPDIR="$GP/tmp" GOCACHE="$GP/cache" GOTELEMETRY=off "${GOENV_EXTRA[@]}" \
+    go install golang.org/x/tools/gopls@latest \
+    && c_ok "gopls terpasang" || c_warn "gopls gagal dipasang (opsional; ulangi: ./scripts/install_runtimes.sh)"
+  chmod -R u+w "$GP" 2>/dev/null; rm -rf "$GP"
 else c_warn "go tidak ada: gopls dilewati (sudo apt install golang)"; fi
 # LSP & formatter untuk Rust, Zig, Lua, Ruby, Perl (Dart bawaan SDK) — hanya bahasa yang runtimenya sudah ada.
 if [ -x "$PY" ]; then

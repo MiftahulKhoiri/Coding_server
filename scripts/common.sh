@@ -41,3 +41,13 @@ cron_remove_mine() {
   crontab -l >/dev/null 2>&1 || return 0
   crontab -l 2>/dev/null | awk -v m="$CRON_MARK" -v b="$BASE/" '!(index($0,m) && index($0,b))' | crontab -
 }
+# PID supervisor (mode tanpa systemd, mis. cron @reboot) yang MASIH hidup dan memang run_server.sh instalasi ini.
+# PID file basi sesudah reboot bisa menunjuk proses lain (nomor PID dipakai ulang): dianggap tidak berjalan,
+# sehingga start.sh tetap menjalankan server dan stop.sh tidak mengirim sinyal ke proses yang salah.
+supervisor_pid() {
+  local pid; pid="$(cat "$PID_FILE" 2>/dev/null)"
+  case "$pid" in ''|*[!0-9]*) return 1 ;; esac
+  kill -0 "$pid" 2>/dev/null || return 1
+  tr '\0' ' ' < "/proc/$pid/cmdline" 2>/dev/null | grep -qF "$BASE/scripts/run_server.sh" || return 1
+  echo "$pid"
+}
