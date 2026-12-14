@@ -38,3 +38,6 @@ android/captures/
 .vscode/
 .coverage
 htmlcov/
+
+# Cache Kotlin dari build lokal
+android/.kotlin/

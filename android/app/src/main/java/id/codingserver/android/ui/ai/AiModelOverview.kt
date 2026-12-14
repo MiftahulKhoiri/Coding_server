@@ -67,7 +67,8 @@ fun ActiveModelCard(vm: AppViewModel, hub: AiModelHubState, isAdmin: Boolean, on
     val scope = rememberCoroutineScope()
     var confirmUnload by remember { mutableStateOf(false) }
     val st = hub.status
-    AiSection("Model aktif", "Model yang dipakai AI Chat (dan AI Agent bila peran agent kosong).\n\n" +
+    val summary = st?.let { if (it.status == "ready") it.model ?: aiStatusText(it).first else aiStatusText(it).first }
+    AiSection("🟢 Model aktif", summary = summary, key = "model_aktif", info = "Model yang dipakai AI Chat (dan AI Agent bila peran agent kosong).\n\n" +
         "Model lokal dibongkar otomatis dari RAM bila tidak dipakai selama ${st?.settings?.idle_unload_minutes ?: "-"} menit " +
         "(atur di Konfigurasi → Parameter Chat). Model yang sedang dipakai agent / Uji Model tidak bisa dibongkar sampai selesai.") {
         if (st == null) {
@@ -147,7 +148,10 @@ fun AiModelOverview(vm: AppViewModel, hub: AiModelHubState, isAdmin: Boolean, on
         ActiveModelCard(vm, hub, isAdmin, onOpenChat)
 
         // ---- RAM & koneksi ----
-        AiSection("Model & koneksi", "Jumlah koneksi yang terdaftar dan model lokal yang saat ini ada di RAM Pi " +
+        val connSummary = hub.conns?.let { l ->
+            "${l.count { it.location == "local" }} lokal · ${l.count { it.location == "online" }} online"
+        }
+        AiSection("🔌 Model & koneksi", summary = connSummary, info = "Jumlah koneksi yang terdaftar dan model lokal yang saat ini ada di RAM Pi " +
             "(dibaca dari llama-server). Batas model termuat bersamaan diatur di bagian AI Agent → Pengelolaan RAM.") {
             val list = hub.conns
             if (list == null) Text("Memuat koneksi…", style = MaterialTheme.typography.bodySmall)
@@ -170,7 +174,9 @@ fun AiModelOverview(vm: AppViewModel, hub: AiModelHubState, isAdmin: Boolean, on
         }
 
         // ---- AI Agent ----
-        AiSection("AI Agent", "Model per peran agent, eskalasi online, dan proses yang sedang berjalan di server.") {
+        val busy = (activeTasks ?: 0) + (runningBench ?: 0)
+        val agentSummary = if (busy > 0) "$busy proses berjalan" else hub.agent?.let { if (it.allow_online) "online diizinkan" else "100% lokal" }
+        AiSection("🤖 AI Agent", summary = agentSummary, info = "Model per peran agent, eskalasi online, dan proses yang sedang berjalan di server.") {
             val a = hub.agent
             if (a == null) {
                 if (hub.agentError != null) Text(hub.agentError ?: "", color = ErrRed, style = MaterialTheme.typography.bodySmall)
@@ -195,7 +201,7 @@ fun AiModelOverview(vm: AppViewModel, hub: AiModelHubState, isAdmin: Boolean, on
         }
 
         // ---- akses cepat ----
-        Text("Akses cepat", style = MaterialTheme.typography.titleSmall)
+        AiSection("⚡ Akses cepat", "Pintasan ke bagian lain Model AI dan ke daftar task agent.") {
         FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
             QuickButton(Icons.Default.SmartToy, "AI Chat", onOpenChat)
             if (isAdmin) {
@@ -206,6 +212,7 @@ fun AiModelOverview(vm: AppViewModel, hub: AiModelHubState, isAdmin: Boolean, on
                 QuickButton(Icons.Default.Tune, "Profil model") { vm.selectAiConfigSection("profil"); onOpen(AiModelTab.CONFIG) }
             }
             QuickButton(Icons.Default.AutoFixHigh, "Task agent", onOpenAgentTasks)
+        }
         }
         Spacer(Modifier.height(16.dp))
     }

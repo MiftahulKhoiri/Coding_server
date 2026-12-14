@@ -139,8 +139,24 @@ fun AgentModelsSection(vm: AppViewModel, hub: AiModelHubState, isAdmin: Boolean,
         if (a == null) {
             if (hub.agentError == null) CircularProgressIndicator(Modifier.size(24.dp), strokeWidth = 2.dp)
         } else {
+            // ---- peran ----
+            AiSection("🤖 Peran model",
+                summary = "${listOf(PLANNER, EXECUTOR, REVIEWER).count { a.role(it.key) != null }}/3 diatur",
+                info = "Setiap peran punya model DAN prompt sendiri. Prompt peran ditambahkan ke " +
+                "aturan dasar agent saat peran itu bekerja (mis. Perencana fokus menyusun rencana, Peninjau bersikap " +
+                "kritis).\n\nTiap peran bisa punya banyak prompt; pilih satu yang dipakai. Prompt asli (🔒) tidak bisa " +
+                "dihapus atau diubah, tapi bisa disalin lalu salinannya diedit.\n\nModel eskalasi online memakai " +
+                "prompt Perencana.") {
+                listOf(PLANNER, EXECUTOR, REVIEWER).forEachIndexed { i, r ->
+                    if (i > 0) HorizontalDivider()
+                    RoleRow(r, a.role(r.key), isAdmin, promptName = a.prompt_names[r.key] ?: "${r.title.substringBefore(" (")} (asli)",
+                            onEditPrompt = { editingPrompt = r }) { picking = r }
+                }
+            }
+
             // ---- izin agent ----
-            AiSection("🔐 Izin agent mengubah file", "Menentukan apakah agent boleh langsung menerapkan perubahan " +
+            AiSection("🔐 Izin agent mengubah file", summary = APPROVAL_OPTIONS.firstOrNull { it.first == a.approval_mode }?.second?.substringBefore(" ("),
+                info = "Menentukan apakah agent boleh langsung menerapkan perubahan " +
                 "file lalu menjalankan/menguji kode, atau harus menunggu persetujuanmu di Approval Center.\n\n" +
                 "Selama ada perubahan yang menunggu persetujuan, agent BERHENTI sebelum menjalankan, build, atau test " +
                 "(status \"Menunggu persetujuan\"). Pilih Otomatis/Penuh bila agent sering kamu tinggal.\n\n" +
@@ -164,21 +180,44 @@ fun AgentModelsSection(vm: AppViewModel, hub: AiModelHubState, isAdmin: Boolean,
                     "dll.) juga langsung diterapkan tanpa kamu baca dulu.", color = WarnAmber, style = MaterialTheme.typography.labelSmall)
             }
 
-            // ---- peran ----
-            AiSection("Peran model", "Setiap peran punya model DAN prompt sendiri. Prompt peran ditambahkan ke " +
-                "aturan dasar agent saat peran itu bekerja (mis. Perencana fokus menyusun rencana, Peninjau bersikap " +
-                "kritis).\n\nTiap peran bisa punya banyak prompt; pilih satu yang dipakai. Prompt asli (🔒) tidak bisa " +
-                "dihapus atau diubah, tapi bisa disalin lalu salinannya diedit.\n\nModel eskalasi online memakai " +
-                "prompt Perencana.") {
-                listOf(PLANNER, EXECUTOR, REVIEWER).forEachIndexed { i, r ->
-                    if (i > 0) HorizontalDivider()
-                    RoleRow(r, a.role(r.key), isAdmin, promptName = a.prompt_names[r.key] ?: "${r.title.substringBefore(" (")} (asli)",
-                            onEditPrompt = { editingPrompt = r }) { picking = r }
+            // ---- konteks model ----
+            ModelContextSection(vm, hub.c, hub.conns, isAdmin)
+
+            // ---- RAM ----
+            AiSection("🧠 Pengelolaan RAM", summary = "maks ${a.max_loaded_models} model",
+                info = "Batas model lokal yang boleh ada di RAM sekaligus (termasuk model chat). Bila " +
+                "penuh, model yang paling lama tidak dipakai dibongkar dulu. Pi 16 GB: 2 cukup untuk model 9B + 4B. Model yang " +
+                "sedang dipakai agent / Uji Model tidak pernah dibongkar.") {
+                Stepper("Model lokal termuat bersamaan", "model (RAM Pi)", a.max_loaded_models, 1..4, isAdmin && !saving,
+                        info = "Makin besar makin jarang bongkar-muat (lebih cepat), tapi butuh RAM lebih banyak. " +
+                            "Bila RAM tidak cukup, llama-server gagal memuat model.") {
+                    save(JsonObject(mapOf("max_loaded_models" to JsonPrimitive(it))))
                 }
+                Text("Efek: dengan batas ${a.max_loaded_models}, Perencana & Pelaksana " +
+                         (if (a.max_loaded_models >= 2) "bisa tetap di RAM bersamaan." else "bergantian dimuat (lebih lambat, hemat RAM)."),
+                     style = MaterialTheme.typography.bodySmall)
+                hub.status?.settings?.let {
+                    Text("Bongkar otomatis model chat bila idle: " +
+                             (if (it.idle_unload_minutes > 0) "${it.idle_unload_minutes} menit" else "tidak pernah") +
+                             " (atur di Konfigurasi → Parameter Chat)", style = MaterialTheme.typography.labelSmall)
+                }
+                val loaded = hub.loaded
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    Text(when {
+                        loaded == null -> "Memeriksa model di RAM…"
+                        !hub.loadedSupported -> "Status RAM tidak dilaporkan koneksi lokal."
+                        loaded.isEmpty() -> "Tidak ada model lokal di RAM."
+                        else -> "Di RAM sekarang (${loaded.size}/${a.max_loaded_models}):"
+                    }, style = MaterialTheme.typography.labelMedium, modifier = Modifier.weight(1f))
+                    TextButton(enabled = !hub.loadedChecking, onClick = { scope.launch { hub.refreshLoaded() } }) { Text("Periksa") }
+                }
+                loaded?.forEach { Text("• ${it.model} (${it.connection.name})", style = MaterialTheme.typography.bodySmall) }
+                if (isAdmin) UnloadAllButton(vm, hub)
             }
 
             // ---- eskalasi online ----
-            AiSection("🌐 Eskalasi online", "Mati (bawaan): 100% lokal, model online tidak pernah dipakai.\n\nNyala: bila model " +
+            AiSection("🌐 Eskalasi online", summary = if (a.allow_online) "Nyala" else "Mati",
+                info = "Mati (bawaan): 100% lokal, model online tidak pernah dipakai.\n\nNyala: bila model " +
                 "lokal (termasuk Perencana) tetap gagal, langkah itu dikirim ke model eskalasi online. Isi kode proyek ikut " +
                 "terkirim ke penyedia online dan bisa berbayar.") {
                 Row(verticalAlignment = Alignment.CenterVertically) {
@@ -215,42 +254,8 @@ fun AgentModelsSection(vm: AppViewModel, hub: AiModelHubState, isAdmin: Boolean,
             // ---- cadangan model online (kuota habis) ----
             OnlineFallbackSection(vm, hub, isAdmin)
 
-            // ---- RAM ----
-            AiSection("🧠 Pengelolaan RAM", "Batas model lokal yang boleh ada di RAM sekaligus (termasuk model chat). Bila " +
-                "penuh, model yang paling lama tidak dipakai dibongkar dulu. Pi 16 GB: 2 cukup untuk model 9B + 4B. Model yang " +
-                "sedang dipakai agent / Uji Model tidak pernah dibongkar.") {
-                Stepper("Model lokal termuat bersamaan", "model (RAM Pi)", a.max_loaded_models, 1..4, isAdmin && !saving,
-                        info = "Makin besar makin jarang bongkar-muat (lebih cepat), tapi butuh RAM lebih banyak. " +
-                            "Bila RAM tidak cukup, llama-server gagal memuat model.") {
-                    save(JsonObject(mapOf("max_loaded_models" to JsonPrimitive(it))))
-                }
-                Text("Efek: dengan batas ${a.max_loaded_models}, Perencana & Pelaksana " +
-                         (if (a.max_loaded_models >= 2) "bisa tetap di RAM bersamaan." else "bergantian dimuat (lebih lambat, hemat RAM)."),
-                     style = MaterialTheme.typography.bodySmall)
-                hub.status?.settings?.let {
-                    Text("Bongkar otomatis model chat bila idle: " +
-                             (if (it.idle_unload_minutes > 0) "${it.idle_unload_minutes} menit" else "tidak pernah") +
-                             " (atur di Konfigurasi → Parameter Chat)", style = MaterialTheme.typography.labelSmall)
-                }
-                val loaded = hub.loaded
-                Row(verticalAlignment = Alignment.CenterVertically) {
-                    Text(when {
-                        loaded == null -> "Memeriksa model di RAM…"
-                        !hub.loadedSupported -> "Status RAM tidak dilaporkan koneksi lokal."
-                        loaded.isEmpty() -> "Tidak ada model lokal di RAM."
-                        else -> "Di RAM sekarang (${loaded.size}/${a.max_loaded_models}):"
-                    }, style = MaterialTheme.typography.labelMedium, modifier = Modifier.weight(1f))
-                    TextButton(enabled = !hub.loadedChecking, onClick = { scope.launch { hub.refreshLoaded() } }) { Text("Periksa") }
-                }
-                loaded?.forEach { Text("• ${it.model} (${it.connection.name})", style = MaterialTheme.typography.bodySmall) }
-                if (isAdmin) UnloadAllButton(vm, hub)
-            }
-
-            // ---- konteks model ----
-            ModelContextSection(vm, hub.c, hub.conns, isAdmin)
-
             // ---- rekomendasi & task ----
-            AiSection("Rekomendasi model", "Laboratorium Model menguji model dengan kasus yang meniru kerja agent, lalu " +
+            AiSection("⭐ Rekomendasi model", info = "Laboratorium Model menguji model dengan kasus yang meniru kerja agent, lalu " +
                 "merekomendasikan model terbaik untuk tiap peran (dapat diterapkan dengan satu ketukan).") {
                 Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                     OutlinedButton(onClick = onOpenLab, modifier = Modifier.weight(1f)) { Text("🧪 Laboratorium") }

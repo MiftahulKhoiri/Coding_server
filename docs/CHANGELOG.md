@@ -1,5 +1,20 @@
 # Changelog
 
+## 1.22.3 — 2026-12-14
+### Model AI (APK) — tampilan dropdown
+- Semua kartu di Ringkasan, Model & Koneksi, AI Agent, dan Konfigurasi menjadi **dropdown**: semua tertutup saat
+  tab pertama dibuka, **hanya satu bagian terbuka per tab** (membuka satu menutup yang lain), animasi buka-tutup,
+  dan kartu yang dibuka otomatis digulir supaya terlihat. Laboratorium tidak berubah.
+- Judul dropdown menampilkan **ringkasan nilai** di kanan (mis. Eskalasi online "Mati", RAM "maks 2 model",
+  Konteks "16K token", Izin "Otomatis", status model aktif) beserta tombol ⓘ.
+- Bagian yang terakhir terbuka **diingat per tab** saat pindah tab atau ke AI Chat lalu kembali.
+- **Isian yang belum disimpan tidak hilang** saat bagian ditutup: isi bagian tetap tersusun (disembunyikan), jadi
+  draf bisa dilanjutkan saat dibuka lagi.
+- AI Agent diurutkan ulang: Peran model, Izin, Konteks, RAM, Eskalasi online, Ganti model saat kuota habis,
+  Rekomendasi. Ringkasan: "Akses cepat" juga menjadi dropdown.
+- Konfigurasi: chip Profil Model / Parameter Chat diganti dua dropdown; bagian yang terbuka mengisi sisa layar.
+- Unit test baru aturan dropdown (AccordionTest).
+
 ## 1.22.2 — 2026-12-14
 ### Terminal
 - **Prompt lebih pendek**: hanya nama proyek (+ subfolder bila ada), mis. `kalkulator-7ae650$` atau

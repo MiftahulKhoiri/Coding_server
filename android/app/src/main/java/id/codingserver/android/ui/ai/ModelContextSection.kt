@@ -83,7 +83,8 @@ fun ModelContextSection(vm: AppViewModel, c: ApiClient, conns: List<AIConnection
         }
     }
 
-    AiSection("📏 Konteks model", "Ukuran konteks = berapa banyak teks (riwayat kerja agent, isi file, instruksi) yang " +
+    AiSection("📏 Konteks model", summary = st?.default_ctx?.let { if (it >= 1024) "${it / 1024}K token" else "$it token" },
+        info = "Ukuran konteks = berapa banyak teks (riwayat kerja agent, isi file, instruksi) yang " +
         "bisa dilihat model sekaligus. Terlalu kecil → agent sering lupa isi file dan mengulang langkah; terlalu besar → " +
         "butuh RAM lebih banyak dan sedikit lebih lambat.\n\nPerkiraan RAM tambahan: tiap +8K token ≈ +0,5–1 GB per model " +
         "yang termuat. Pi 16 GB dengan 1 model 7B: 16K aman. Dengan 2 model termuat bersamaan, tetap 8K.\n\n" +

@@ -27,6 +27,7 @@ import id.codingserver.android.ui.common.TitleWithInfo
 /**
  * Model AI — pusat pengelolaan model, dibagi per fungsi:
  * Ringkasan · Model & Koneksi · AI Agent · Laboratorium (Uji Model/kalibrasi) · Konfigurasi (Profil & Parameter).
+ * Kartu di semua bagian kecuali Laboratorium berupa dropdown: semua tertutup di awal, hanya satu terbuka per tab.
  */
 @Composable
 fun AiModelScreen(vm: AppViewModel, onOpenChat: () -> Unit, onOpenAgentTasks: () -> Unit) {
@@ -50,11 +51,13 @@ fun AiModelScreen(vm: AppViewModel, onOpenChat: () -> Unit, onOpenAgentTasks: ()
         }
         Box(Modifier.weight(1f).fillMaxWidth()) {
             when (tab) {
-                AiModelTab.OVERVIEW -> AiModelOverview(vm, hub, isAdmin, onOpenChat = onOpenChat, onOpen = ::open,
-                                                       onOpenAgentTasks = onOpenAgentTasks)
-                AiModelTab.MODELS -> AiModelConnections(vm, hub, isAdmin, onOpenChat = onOpenChat)
-                AiModelTab.AGENT -> AgentModelsSection(vm, hub, isAdmin, onOpenLab = { open(AiModelTab.LAB) },
-                                                       onOpenAgentTasks = onOpenAgentTasks)
+                AiModelTab.OVERVIEW -> AiAccordionHost(vm, tab) {
+                    AiModelOverview(vm, hub, isAdmin, onOpenChat = onOpenChat, onOpen = ::open, onOpenAgentTasks = onOpenAgentTasks)
+                }
+                AiModelTab.MODELS -> AiAccordionHost(vm, tab) { AiModelConnections(vm, hub, isAdmin, onOpenChat = onOpenChat) }
+                AiModelTab.AGENT -> AiAccordionHost(vm, tab) {
+                    AgentModelsSection(vm, hub, isAdmin, onOpenLab = { open(AiModelTab.LAB) }, onOpenAgentTasks = onOpenAgentTasks)
+                }
                 AiModelTab.LAB -> ModelBenchScreen(vm, onOpenProfiles = {
                     vm.selectAiConfigSection("profil"); open(AiModelTab.CONFIG)
                 })
@@ -64,9 +67,24 @@ fun AiModelScreen(vm: AppViewModel, onOpenChat: () -> Unit, onOpenAgentTasks: ()
     }
 }
 
-/** Kartu bagian dengan judul + tombol info; dipakai seragam di semua bagian Model AI. */
+/**
+ * Kartu bagian dengan judul + tombol info; dipakai seragam di semua bagian Model AI.
+ * Di dalam [AiAccordionHost] kartu menjadi dropdown satu-terbuka ([summary] tampil di kanan judul saat dilipat);
+ * [key] membedakan bagian (bawaan: judul).
+ */
 @Composable
-fun AiSection(title: String, info: String? = null, modifier: Modifier = Modifier, content: @Composable ColumnScope.() -> Unit) {
+fun AiSection(title: String, info: String? = null, modifier: Modifier = Modifier, summary: String? = null,
+              key: String = title, content: @Composable ColumnScope.() -> Unit) {
+    val acc = LocalAiAccordion.current
+    if (acc != null) {
+        val open = acc.openKey == key
+        val requester = rememberSectionRequester()
+        Card(modifier.fillMaxWidth().sectionRequester(requester)) {
+            AccordionHeader(title, info, summary, open) { acc.onToggle(key) }
+            AccordionBody(open, requester, content)
+        }
+        return
+    }
     Card(modifier.fillMaxWidth()) {
         Column(Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
             if (info != null) TitleWithInfo(title, info, style = MaterialTheme.typography.titleSmall)

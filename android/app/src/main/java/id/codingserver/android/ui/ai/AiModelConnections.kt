@@ -84,7 +84,8 @@ fun AiModelConnections(vm: AppViewModel, hub: AiModelHubState, isAdmin: Boolean,
         hub.connError?.let { ErrorCard(it) { scope.launch { hub.loadConnections() } } }
 
         // ---- koneksi ----
-        AiSection("Koneksi", "Server/penyedia tempat model berada.\n\nLokal: model berjalan di Raspberry Pi (llama-server) " +
+        val connCount = hub.conns?.count { it.location == hub.location }
+        AiSection("🔌 Koneksi", summary = connCount?.let { "${locationLabel(hub.location)} · $it" }, info = "Server/penyedia tempat model berada.\n\nLokal: model berjalan di Raspberry Pi (llama-server) " +
             "atau PC lain di jaringanmu — gratis & data tidak keluar.\n\nOnline: memakai API penyedia (OpenAI, OpenRouter, " +
             "Groq, DeepSeek, Anthropic, Gemini…) — butuh internet & API key, bisa berbayar.\n\n\"Uji\" mencoba mengambil " +
             "daftar model dari koneksi tersebut.") {
@@ -113,8 +114,8 @@ fun AiModelConnections(vm: AppViewModel, hub: AiModelHubState, isAdmin: Boolean,
 
         // ---- daftar model & pengelolaan ----
         val cid = hub.selConn
-        if (cid != null) AiSection("Daftar model",
-            "Pilih model lalu tekan Terapkan.\n\n" +
+        if (cid != null) AiSection("📋 Daftar model", summary = hub.selModel,
+            info = "Pilih model lalu tekan Terapkan.\n\n" +
                 (if (hub.location == "local") "Model lokal dimuat ke RAM Pi saat diterapkan; model chat sebelumnya dibongkar " +
                     "(kecuali sedang dipakai agent / Uji Model). Status: termuat = sudah di RAM, belum dimuat = masih di disk."
                  else "Model online langsung aktif (butuh internet & API key).")) {

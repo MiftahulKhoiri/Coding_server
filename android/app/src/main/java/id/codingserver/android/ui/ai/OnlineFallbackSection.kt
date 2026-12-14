@@ -63,7 +63,8 @@ fun OnlineFallbackSection(vm: AppViewModel, hub: AiModelHubState, isAdmin: Boole
         save(FallbackIn(chain = chain.map { FallbackTarget(it.connection_id, it.model) }), msg)
 
     AiSection("🔁 Ganti model online saat kuota habis",
-        "Khusus model ONLINE (Groq, Gemini, OpenRouter, dll.). Bila model yang dipakai kehabisan kuota/token gratis " +
+        summary = state?.let { if (it.enabled) "Nyala · ${it.chain.size} cadangan" else "Mati" },
+        info = "Khusus model ONLINE (Groq, Gemini, OpenRouter, dll.). Bila model yang dipakai kehabisan kuota/token gratis " +
             "(HTTP 429/402, \"quota\", \"credits\"), model itu diistirahatkan dan pekerjaan yang SAMA langsung " +
             "dilanjutkan model cadangan berikutnya:\n\n" +
             "• AI Chat: jawaban yang terputus dilanjutkan model cadangan dari titik terakhir.\n" +

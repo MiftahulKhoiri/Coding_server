@@ -161,10 +161,18 @@ class AppViewModel(application: Application) : AndroidViewModel(application) {
     val aiModelTab: StateFlow<String> = _aiModelTab.asStateFlow()
     fun selectAiModelTab(key: String) { _aiModelTab.value = key }
 
-    /** Sub-bagian Konfigurasi AI: "profil" (Profil Model) atau "parameter" (Parameter Chat). */
-    private val _aiConfigSection = MutableStateFlow("profil")
-    val aiConfigSection: StateFlow<String> = _aiConfigSection.asStateFlow()
-    fun selectAiConfigSection(key: String) { _aiConfigSection.value = key }
+    /** Bagian dropdown yang terbuka per tab Model AI (kunci tab → kunci bagian); tab tanpa entri = semua tertutup.
+     *  Bertahan saat pindah tab / ke AI Chat lalu kembali. */
+    private val _aiOpenSections = MutableStateFlow<Map<String, String>>(emptyMap())
+    val aiOpenSections: StateFlow<Map<String, String>> = _aiOpenSections.asStateFlow()
+    fun toggleAiSection(tab: String, key: String) {
+        _aiOpenSections.value = id.codingserver.android.ui.ai.Accordion.tap(_aiOpenSections.value, tab, key)
+    }
+
+    /** Buka sub-bagian Konfigurasi AI: "profil" (Profil Model) atau "parameter" (Parameter Chat). */
+    fun selectAiConfigSection(key: String) {
+        _aiOpenSections.value = id.codingserver.android.ui.ai.Accordion.open(_aiOpenSections.value, "konfigurasi", key)
+    }
 
     /** Nyalakan pemantau latar belakang bila masih ada task agent / Uji Model yang berjalan di server. */
     private fun resumeAgentMonitor(c: ApiClient) {

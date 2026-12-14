@@ -3,6 +3,7 @@ package id.codingserver.android.ui.ai
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ColumnScope
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
@@ -16,13 +17,14 @@ import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.Button
 import androidx.compose.material3.CircularProgressIndicator
-import androidx.compose.material3.FilterChip
+import androidx.compose.material3.Card
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Slider
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -30,6 +32,7 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.unit.dp
 import id.codingserver.android.data.api.AISettings
@@ -38,18 +41,39 @@ import id.codingserver.android.ui.AppViewModel
 import id.codingserver.android.ui.theme.ErrRed
 import kotlinx.coroutines.launch
 
-/** Konfigurasi AI: Profil Model (per model) dan Parameter Chat (global AI Chat). */
+/**
+ * Konfigurasi AI: dua bagian dropdown — Profil Model (per model) dan Parameter Chat (global AI Chat).
+ * Bagian yang terbuka mengisi sisa layar (Profil Model berupa daftar panjang, jadi tidak ditaruh di dalam gulir lain).
+ * Keduanya tertutup di awal; isi tetap tersusun saat tertutup supaya isian yang belum disimpan tidak hilang.
+ */
 @Composable
 fun AiModelSettings(vm: AppViewModel, hub: AiModelHubState, isAdmin: Boolean, onOpenLab: () -> Unit) {
-    val section by vm.aiConfigSection.collectAsState()
-    Column(Modifier.fillMaxSize()) {
-        Row(Modifier.padding(horizontal = 10.dp, vertical = 6.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-            FilterChip(section == "profil", { vm.selectAiConfigSection("profil") }, label = { Text("🎛 Profil Model") })
-            FilterChip(section == "parameter", { vm.selectAiConfigSection("parameter") }, label = { Text("💬 Parameter Chat") })
+    val state by vm.aiOpenSections.collectAsState()
+    val tab = AiModelTab.CONFIG.key
+    val open = state[tab]
+    Column(Modifier.fillMaxSize().padding(horizontal = 10.dp, vertical = 8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+        ConfigPane("🎛 Profil Model", "Pengaturan per model (suhu, max token, sampling, dll.) hasil Uji Model; bisa " +
+                       "diimpor, diekspor, dan diaktifkan per model.",
+                   summary = null, open = open == "profil", onToggle = { vm.toggleAiSection(tab, "profil") }) {
+            ModelProfilesScreen(vm, onOpenBench = onOpenLab)
         }
-        Box(Modifier.weight(1f).fillMaxWidth()) {
-            if (section == "parameter") ChatParams(vm, hub, isAdmin)
-            else ModelProfilesScreen(vm, onOpenBench = onOpenLab)
+        val ps = hub.status?.settings
+        ConfigPane("💬 Parameter Chat", "System prompt, suhu, max token, riwayat pesan, dan bongkar otomatis untuk AI Chat.",
+                   summary = ps?.let { "suhu ${"%.2f".format(it.temperature)} · ${it.max_tokens} token" },
+                   open = open == "parameter", onToggle = { vm.toggleAiSection(tab, "parameter") }) {
+            ChatParams(vm, hub, isAdmin)
+        }
+    }
+}
+
+/** Kartu dropdown Konfigurasi: saat terbuka mengisi sisa tinggi layar; saat tertutup isinya tingginya 0. */
+@Composable
+private fun ColumnScope.ConfigPane(title: String, info: String, summary: String?, open: Boolean, onToggle: () -> Unit,
+                                   content: @Composable () -> Unit) {
+    Card(Modifier.fillMaxWidth().then(if (open) Modifier.weight(1f) else Modifier)) {
+        AccordionHeader(title, info, summary, open, onToggle)
+        Box(Modifier.fillMaxWidth().then(if (open) Modifier.weight(1f) else Modifier.height(0.dp).clearAndSetSemantics {})) {
+            CompositionLocalProvider(LocalAiAccordion provides null) { content() }
         }
     }
 }
