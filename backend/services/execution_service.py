@@ -24,6 +24,8 @@ from backend.engines.registry import EngineRegistry
 log = get_logger("execution")
 
 TERMINAL_STATES = {"COMPLETED", "FAILED", "TIMEOUT", "CANCELLED"}
+# Alasan berhentinya langkah (process_manager.StepResult.reason) -> status akhir job
+_REASON_STATUS = {"timeout": "TIMEOUT", "cancelled": "CANCELLED", "memory": "FAILED", "error": "FAILED"}
 
 
 @dataclass
@@ -356,20 +358,8 @@ class ExecutionService:
         return job
 
     async def _run(self, job: Job, engine, ctx: EngineContext, steps, stdin, interactive) -> None:
-        acquired = False
-        try:
-            await self.queue.acquire()
-            acquired = True
-        except asyncio.CancelledError:
-            # A queued job may be cancelled while waiting for a semaphore slot.
-            job.error = "Dibatalkan sebelum berjalan"
-            await self._finish(job, "CANCELLED")
+        if not await self._acquire_slot(job):
             return
-        except AppError as e:
-            job.error = e.message
-            await self._finish(job, "FAILED")
-            return
-
         try:
             if job.handle.cancel_event.is_set():
                 await self._finish(job, "CANCELLED")
@@ -378,90 +368,113 @@ class ExecutionService:
             job.start_time = time.time()
             sandbox_on = self.s.sandbox_enabled
             ctx.cache_dir.mkdir(parents=True, exist_ok=True)
-            final_status = "COMPLETED"
-            for i, step in enumerate(steps):
-                if job.handle.cancel_event.is_set():
-                    job.error = "Dihentikan oleh pengguna"
-                    final_status = "CANCELLED"
-                    break
-                if job.status != "RUNNING":
-                    await self._set_status(job, "RUNNING")
-                if step.resolve is not None:
-                    try:
-                        step.argv = step.resolve()
-                    except AppError as e:
-                        job.error = e.message
-                        final_status = "FAILED"
-                        break
-                    job.command = [s.argv for s in steps]
-                await self._emit(job, {"type": "phase", "phase": step.phase, "index": i, "argv": step.argv})
-                spec = SandboxSpec(
-                    cwd=step.cwd,
-                    writable=[ctx.project_dir, ctx.build_dir, ctx.cache_dir, *engine.extra_writable()],
-                    readonly=engine.runtime_dirs(),
-                    network=step.network,
-                    env=step.env,
-                )
-                run_argv = step.argv
-                if (last := i == len(steps) - 1) and job.action == "run" and sandbox_on and not step.network:
-                    # Server web di sandbox tanpa jaringan: buka lewat jembatan Unix socket (lihat port_bridge).
-                    bdir = self.s.cache_dir / "bridge" / job.id
-                    if port_bridge.bridge_supported(bdir):
-                        bdir.mkdir(parents=True, exist_ok=True, mode=0o700)
-                        spec.writable.append(bdir)
-                        job.bridge_dir = bdir
-                        run_argv = port_bridge.wrap_argv(step.argv, bdir)
-                argv, env = wrap(run_argv, spec, enabled=sandbox_on)
-                mem_mb = build_memory_limit_mb(self.s) if step.phase == "build" else ctx.memory_mb
-                limits = Limits(timeout=step.timeout, memory_mb=mem_mb, address_space_limit=step.address_space_limit)
-                res = await run_step(
-                    argv, cwd=str(step.cwd), env=env, preexec=make_preexec(limits), timeout=step.timeout,
-                    memory_limit_mb=mem_mb, on_output=lambda s, t: self._output(job, s, t), handle=job.handle,
-                    stdin_data=stdin if (step.phase == "run" and last) else None,
-                    interactive=interactive and step.phase == "run" and last,
-                )
-                job.exit_code = res.exit_code
-                if res.reason == "timeout":
-                    job.error = res.message
-                    final_status = "TIMEOUT"
-                    break
-                if res.reason == "cancelled":
-                    job.error = res.message
-                    final_status = "CANCELLED"
-                    break
-                if res.reason in ("memory", "error"):
-                    job.error = res.message
-                    final_status = "FAILED"
-                    break
-                if res.exit_code != 0:
-                    if step.phase == "build":
-                        job.error = "Kompilasi/pemeriksaan gagal"
-                    final_status = "FAILED"
-                    break
+            final_status = await self._run_steps(job, engine, ctx, steps, stdin, interactive, sandbox_on)
             if job.error:
                 await self._output(job, "stderr", f"\n[{job.error}]\n")
             await self._finish(job, final_status)
         except asyncio.CancelledError:
-            # Cancellation after acquiring must still terminate any child process
-            # and persist a terminal state before releasing the queue slot.
-            job.handle.cancel_event.set()
-            if job.handle.proc and job.handle.proc.returncode is None:
-                from backend.core.process_manager import kill_tree
-                kill_tree(job.handle.proc.pid)
-                try:
-                    await asyncio.wait_for(job.handle.proc.wait(), timeout=3)
-                except asyncio.TimeoutError:
-                    pass
-            job.error = "Dibatalkan sebelum proses selesai"
-            await self._finish(job, "CANCELLED")
+            await self._cancel_running(job)
             raise
         except Exception as e:  # jangan biarkan job menggantung
             log.exception("Job %s error", job.id)
             job.error = f"Kesalahan internal: {e}"
             await self._finish(job, "FAILED")
         finally:
-            if acquired:
-                self.queue.release()
+            self.queue.release()
+
+    # ---------- bagian _run: antrean, langkah-langkah, pembatalan ----------
+    async def _acquire_slot(self, job: Job) -> bool:
+        """Ambil slot antrean. False = job sudah diakhiri (dibatalkan saat menunggu / antrean menolak)."""
+        try:
+            await self.queue.acquire()
+            return True
+        except asyncio.CancelledError:
+            # A queued job may be cancelled while waiting for a semaphore slot.
+            job.error = "Dibatalkan sebelum berjalan"
+            await self._finish(job, "CANCELLED")
+        except AppError as e:
+            job.error = e.message
+            await self._finish(job, "FAILED")
+        return False
+
+    async def _run_steps(self, job: Job, engine, ctx: EngineContext, steps, stdin, interactive,
+                         sandbox_on: bool) -> str:
+        """Jalankan langkah berurutan (berhenti di yang gagal); kembalikan status akhir job."""
+        for i, step in enumerate(steps):
+            if job.handle.cancel_event.is_set():
+                job.error = "Dihentikan oleh pengguna"
+                return "CANCELLED"
+            if job.status != "RUNNING":
+                await self._set_status(job, "RUNNING")
+            if step.resolve is not None:
+                try:
+                    step.argv = step.resolve()
+                except AppError as e:
+                    job.error = e.message
+                    return "FAILED"
+                job.command = [s.argv for s in steps]
+            await self._emit(job, {"type": "phase", "phase": step.phase, "index": i, "argv": step.argv})
+            last = i == len(steps) - 1
+            res = await self._run_one_step(job, engine, ctx, step, last, sandbox_on, stdin, interactive)
+            job.exit_code = res.exit_code
+            failed = self._step_failure(job, step, res)
+            if failed:
+                return failed
+        return "COMPLETED"
+
+    async def _run_one_step(self, job: Job, engine, ctx: EngineContext, step, last: bool, sandbox_on: bool,
+                            stdin, interactive):
+        spec = SandboxSpec(
+            cwd=step.cwd,
+            writable=[ctx.project_dir, ctx.build_dir, ctx.cache_dir, *engine.extra_writable()],
+            readonly=engine.runtime_dirs(),
+            network=step.network,
+            env=step.env,
+        )
+        run_argv = step.argv
+        if last and job.action == "run" and sandbox_on and not step.network:
+            # Server web di sandbox tanpa jaringan: buka lewat jembatan Unix socket (lihat port_bridge).
+            bdir = self.s.cache_dir / "bridge" / job.id
+            if port_bridge.bridge_supported(bdir):
+                bdir.mkdir(parents=True, exist_ok=True, mode=0o700)
+                spec.writable.append(bdir)
+                job.bridge_dir = bdir
+                run_argv = port_bridge.wrap_argv(step.argv, bdir)
+        argv, env = wrap(run_argv, spec, enabled=sandbox_on)
+        mem_mb = build_memory_limit_mb(self.s) if step.phase == "build" else ctx.memory_mb
+        limits = Limits(timeout=step.timeout, memory_mb=mem_mb, address_space_limit=step.address_space_limit)
+        return await run_step(
+            argv, cwd=str(step.cwd), env=env, preexec=make_preexec(limits), timeout=step.timeout,
+            memory_limit_mb=mem_mb, on_output=lambda s, t: self._output(job, s, t), handle=job.handle,
+            stdin_data=stdin if (step.phase == "run" and last) else None,
+            interactive=interactive and step.phase == "run" and last,
+        )
+
+    @staticmethod
+    def _step_failure(job: Job, step, res) -> str | None:
+        """Status akhir bila langkah gagal (dan isi job.error); None bila langkah berhasil."""
+        if res.reason in _REASON_STATUS:
+            job.error = res.message
+            return _REASON_STATUS[res.reason]
+        if res.exit_code != 0:
+            if step.phase == "build":
+                job.error = "Kompilasi/pemeriksaan gagal"
+            return "FAILED"
+        return None
+
+    async def _cancel_running(self, job: Job) -> None:
+        # Cancellation after acquiring must still terminate any child process
+        # and persist a terminal state before releasing the queue slot.
+        job.handle.cancel_event.set()
+        if job.handle.proc and job.handle.proc.returncode is None:
+            from backend.core.process_manager import kill_tree
+            kill_tree(job.handle.proc.pid)
+            try:
+                await asyncio.wait_for(job.handle.proc.wait(), timeout=3)
+            except asyncio.TimeoutError:
+                pass
+        job.error = "Dibatalkan sebelum proses selesai"
+        await self._finish(job, "CANCELLED")
 
     async def _finish(self, job: Job, status: str) -> None:
         job.end_time = time.time()
