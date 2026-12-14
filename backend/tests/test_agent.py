@@ -735,3 +735,40 @@ def test_agent_pauses_when_connection_stays_down(client, auth, project, model, m
     assert client.post(f"/api/v1/agent/tasks/{tid}/resume", headers=auth).status_code == 200
     t = wait_status(client, auth, tid, {"COMPLETED", "FAILED"})
     assert t["status"] == "COMPLETED", t
+
+
+def test_loop_max_steps_reached_is_incomplete(client, auth, project, model):
+    SCRIPT.extend([J("list_dir")] * 5)
+    tid = client.post("/api/v1/agent/tasks", json={"project_id": project, "description": "x", "max_steps": 3},
+                      headers=auth).json()["id"]
+    t = wait_status(client, auth, tid, {"COMPLETED", "FAILED"})
+    assert t["status"] == "FAILED" and t["steps_used"] == 3, t
+    assert t["error"] == "Batas 3 langkah tercapai sebelum agen memanggil finish"
+    assert t["report"]["incomplete"] == t["error"]
+    assert len(SEEN) == 3
+
+
+def test_loop_pause_between_steps_and_resume(client, auth, project, model, monkeypatch):
+    """Jeda yang diminta saat tool berjalan berlaku di awal putaran berikutnya (checkpoint tersimpan)."""
+    from backend.services import agent_tools
+
+    svc = client.app.state.services
+    orig = agent_tools.call
+
+    async def call(ctx, name, args):
+        out = await orig(ctx, name, args)
+        svc.agent._pause.add(ctx.task["id"])
+        return out
+
+    monkeypatch.setattr(agent_tools, "call", call)
+    SCRIPT.extend([J("list_dir")])
+    tid = client.post("/api/v1/agent/tasks", json={"project_id": project, "description": "jeda"},
+                      headers=auth).json()["id"]
+    t = wait_status(client, auth, tid, {"PAUSED", "COMPLETED", "FAILED"})
+    assert t["status"] == "PAUSED" and t["steps_used"] == 1 and t["current_op"] == "Dijeda pengguna", t
+    monkeypatch.setattr(agent_tools, "call", orig)
+    SCRIPT.extend([J("finish", summary="ok")])
+    assert client.post(f"/api/v1/agent/tasks/{tid}/resume", headers=auth).status_code == 200
+    t = wait_status(client, auth, tid, {"COMPLETED", "FAILED"})
+    assert t["status"] == "COMPLETED" and t["steps_used"] == 2, t
+

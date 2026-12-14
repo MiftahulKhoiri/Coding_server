@@ -24,6 +24,8 @@ async def _handler(request: httpx.Request) -> httpx.Response:
     BODIES.append(body)
     q = REPLIES.get(body["model"]) or []
     text = q.pop(0) if q else DEFAULT
+    if text == "__BAD400__":  # penyedia menolak permintaan (bukan gangguan sesaat)
+        return httpx.Response(400, json={"error": {"message": "permintaan ditolak (uji)"}})
     if text == "__TOOLFAIL__":  # Groq + gpt-oss: model memanggil tool di soal chat → penyedia menolak (400)
         return httpx.Response(400, json={"error": {"message": "Tool choice is none, but model called a tool",
                                                    "type": "invalid_request_error", "code": "tool_use_failed"}})
@@ -116,6 +118,42 @@ def test_escalation_on_bad_format(client, auth, conn, project):
     assert [m for m, _ in SEEN] == ["besar", "kecil", "kecil", "besar"]
     esc = [e["data"] for e in ev if e["kind"] == "escalation"]
     assert esc and esc[0]["to_role"] == "planner" and esc[0]["from_model"] == "kecil"
+
+
+def test_model_error_escalates_to_planner(client, auth, conn, project):
+    """Pelaksana gagal dipanggil (bukan gangguan sesaat): langkah diambil alih Perencana, task berlanjut."""
+    roles(client, auth, planner={"connection_id": conn, "model": "besar"}, executor={"connection_id": conn, "model": "kecil"})
+    REPLIES["besar"] = [PLAN, J("finish", summary="diambil alih perencana")]
+    REPLIES["kecil"] = ["__BAD400__"]
+    t, ev = run_task(client, auth, project)
+    assert t["status"] == "COMPLETED", t
+    assert [m for m, _ in SEEN] == ["besar", "kecil", "besar"]
+    errs = [e["data"]["message"] for e in ev if e["kind"] == "error"]
+    assert errs and errs[0].startswith("Model kecil gagal")
+    esc = [e["data"] for e in ev if e["kind"] == "escalation"]
+    assert esc[0]["to_role"] == "planner" and esc[0]["reason"].startswith("Model kecil gagal")
+    assert t["steps_used"] == 1  # update_plan gratis, panggilan yang gagal tidak dihitung
+
+
+def test_model_error_without_escalation_fails_task(client, auth, conn, project):
+    roles(client, auth, executor={"connection_id": conn, "model": "kecil"})
+    REPLIES["kecil"] = [PLAN, "__BAD400__"]
+    t, ev = run_task(client, auth, project)
+    assert t["status"] == "FAILED" and "Model kecil gagal" in t["error"], t
+
+
+def test_escalation_ends_after_esc_steps(client, auth, conn, project):
+    """Model eskalasi mengerjakan ESC_STEPS langkah lalu kembali ke Pelaksana (event escalation_end)."""
+    from backend.services.agent_service import ESC_STEPS
+
+    roles(client, auth, planner={"connection_id": conn, "model": "besar"}, executor={"connection_id": conn, "model": "kecil"})
+    REPLIES["besar"] = [PLAN] + [J("list_dir")] * ESC_STEPS
+    REPLIES["kecil"] = ["bingung", "tetap bingung", J("finish", summary="kembali ke pelaksana")]
+    t, ev = run_task(client, auth, project)
+    assert t["status"] == "COMPLETED", t
+    assert [m for m, _ in SEEN] == ["besar", "kecil", "kecil"] + ["besar"] * ESC_STEPS + ["kecil"]
+    ends = [e["data"] for e in ev if e["kind"] == "escalation_end"]
+    assert len(ends) == 1 and ends[0] == {"role": "planner", "model": "besar"}
 
 
 def test_online_escalation_only_when_allowed(client, auth, conn, project):
