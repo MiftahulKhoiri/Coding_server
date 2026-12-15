@@ -51,59 +51,94 @@ def _has_python_tests(root: Path) -> bool:
 
 
 def detect(root: Path, cache_dir: Path) -> list[DetectedTest]:
+    out: list[DetectedTest] = _python_tests(root)
+    for found in (_go_test(root, cache_dir), _cargo_test(root, cache_dir), _zig_test(root, cache_dir),
+                  _prove_test(root), _npm_test(root, cache_dir), _make_test(root)):
+        if found:
+            out.append(found)
+    return out
+
+
+def _python_tests(root: Path) -> list[DetectedTest]:
     from backend.services.deps_install import project_python, venv_has_module
 
-    out: list[DetectedTest] = []
     sys_py = find_executable("python3", "python")
     venv = project_python(root)
-    if sys_py and _has_python_tests(root):
-        # .venv proyek (hasil install_deps) diutamakan; pytest di venv dicek lewat filesystem saja.
-        py = str(venv) if venv else sys_py
-        has_pytest = venv_has_module(venv, "pytest") if venv else _python_has_pytest(sys_py)
-        where = ".venv proyek" if venv else "Python sistem"
-        if has_pytest:
-            out.append(DetectedTest("pytest", "pytest", [py, "-m", "pytest", "-q", "-rA", "-p", "no:cacheprovider"],
-                                   env={"PYTHONDONTWRITEBYTECODE": "1"}, note=where if venv else ""))
-        out.append(DetectedTest("unittest", "unittest", [py, "-m", "unittest", "discover", "-v"],
-                               env={"PYTHONDONTWRITEBYTECODE": "1"},
-                               note="" if out else f"pytest tidak terpasang di {where} (pasang dengan install_deps)"))
+    if not (sys_py and _has_python_tests(root)):
+        return []
+    # .venv proyek (hasil install_deps) diutamakan; pytest di venv dicek lewat filesystem saja.
+    py = str(venv) if venv else sys_py
+    has_pytest = venv_has_module(venv, "pytest") if venv else _python_has_pytest(sys_py)
+    where = ".venv proyek" if venv else "Python sistem"
+    out: list[DetectedTest] = []
+    if has_pytest:
+        out.append(DetectedTest("pytest", "pytest", [py, "-m", "pytest", "-q", "-rA", "-p", "no:cacheprovider"],
+                               env={"PYTHONDONTWRITEBYTECODE": "1"}, note=where if venv else ""))
+    out.append(DetectedTest("unittest", "unittest", [py, "-m", "unittest", "discover", "-v"],
+                           env={"PYTHONDONTWRITEBYTECODE": "1"},
+                           note="" if out else f"pytest tidak terpasang di {where} (pasang dengan install_deps)"))
+    return out
+
+
+def _go_test(root: Path, cache_dir: Path) -> DetectedTest | None:
     go = find_executable("go")
-    if go and (root / "go.mod").is_file():
-        out.append(DetectedTest("go", "go test", [go, "test", "-v", "./..."],
-                               env={"GOCACHE": str(cache_dir / "go-build"), "GOPATH": str(cache_dir / "gopath"),
-                                    "GOFLAGS": "-mod=mod", "GOTOOLCHAIN": "local"}))
+    if not (go and (root / "go.mod").is_file()):
+        return None
+    return DetectedTest("go", "go test", [go, "test", "-v", "./..."],
+                        env={"GOCACHE": str(cache_dir / "go-build"), "GOPATH": str(cache_dir / "gopath"),
+                             "GOFLAGS": "-mod=mod", "GOTOOLCHAIN": "local"})
+
+
+def _cargo_test(root: Path, cache_dir: Path) -> DetectedTest | None:
     cargo = find_executable("cargo")
-    if cargo and (root / "Cargo.toml").is_file():
-        out.append(DetectedTest("cargo", "cargo test", [cargo, "test", "--offline"],
-                               env={"CARGO_HOME": str(cache_dir / "cargo"),
-                                    "CARGO_TARGET_DIR": str(cache_dir / "cargo-target")}))
+    if not (cargo and (root / "Cargo.toml").is_file()):
+        return None
+    return DetectedTest("cargo", "cargo test", [cargo, "test", "--offline"],
+                        env={"CARGO_HOME": str(cache_dir / "cargo"), "CARGO_TARGET_DIR": str(cache_dir / "cargo-target")})
+
+
+def _zig_test(root: Path, cache_dir: Path) -> DetectedTest | None:
     zig = find_executable("zig")
-    if zig and (root / "build.zig").is_file():
-        out.append(DetectedTest("zig", "zig build test", [zig, "build", "test", "--summary", "all"],
-                               env={"ZIG_GLOBAL_CACHE_DIR": str(cache_dir / "zig-global"),
-                                    "ZIG_LOCAL_CACHE_DIR": str(cache_dir / "zig-local")}))
+    if not (zig and (root / "build.zig").is_file()):
+        return None
+    return DetectedTest("zig", "zig build test", [zig, "build", "test", "--summary", "all"],
+                        env={"ZIG_GLOBAL_CACHE_DIR": str(cache_dir / "zig-global"),
+                             "ZIG_LOCAL_CACHE_DIR": str(cache_dir / "zig-local")})
+
+
+def _prove_test(root: Path) -> DetectedTest | None:
     prove = find_executable("prove")
     if prove and (root / "t").is_dir() and any((root / "t").glob("*.t")):
-        out.append(DetectedTest("prove", "prove (Perl)", [prove, "-l", "-v", "t"]))
+        return DetectedTest("prove", "prove (Perl)", [prove, "-l", "-v", "t"])
+    return None
+
+
+def _npm_test(root: Path, cache_dir: Path) -> DetectedTest | None:
     pkg = root / "package.json"
     npm = find_executable("npm")
-    if npm and pkg.is_file():
-        try:
-            script = (json.loads(pkg.read_text(encoding="utf-8")).get("scripts") or {}).get("test")
-        except (OSError, ValueError):
-            script = None
-        if script and "no test specified" not in script:
-            out.append(DetectedTest("npm", "npm test", [npm, "test", "--silent"],
-                                   env={"npm_config_cache": str(cache_dir / "npm")}, note=script[:120]))
+    if not (npm and pkg.is_file()):
+        return None
+    try:
+        script = (json.loads(pkg.read_text(encoding="utf-8")).get("scripts") or {}).get("test")
+    except (OSError, ValueError):
+        script = None
+    if script and "no test specified" not in script:
+        return DetectedTest("npm", "npm test", [npm, "test", "--silent"],
+                            env={"npm_config_cache": str(cache_dir / "npm")}, note=script[:120])
+    return None
+
+
+def _make_test(root: Path) -> DetectedTest | None:
     make = find_executable("make")
     mk = root / "Makefile"
-    if make and mk.is_file():
-        try:
-            if any(line.startswith("test:") for line in mk.read_text(encoding="utf-8", errors="ignore").splitlines()):
-                out.append(DetectedTest("make", "make test", [make, "test"]))
-        except OSError:
-            pass
-    return out
+    if not (make and mk.is_file()):
+        return None
+    try:
+        if any(line.startswith("test:") for line in mk.read_text(encoding="utf-8", errors="ignore").splitlines()):
+            return DetectedTest("make", "make test", [make, "test"])
+    except OSError:
+        pass
+    return None
 
 
 # Argumen penyaring per framework (nilai filter pengguna selalu satu elemen argv, tidak pernah lewat shell).

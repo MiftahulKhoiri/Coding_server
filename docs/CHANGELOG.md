@@ -1,5 +1,39 @@
 # Changelog
 
+## 1.28.1 — 2026-12-15
+Perapian kode backend (refactor murni, **perilaku tidak berubah**): 8 fungsi rank D dipecah. Server perlu diperbarui
+hanya agar versinya sama dengan aplikasi.
+
+### Cara aman
+- Sebelum memecah: tes karakterisasi ditulis & dijalankan di kode LAMA sampai cakupan baris tiap fungsi ≥ 90%
+  (`~/tools/covrun.py` + `funccov.py`), lalu refactor, lalu tes yang sama harus tetap lulus.
+- `test_characterization_ask.py` (20 tes) mengunci `AgentService._ask_model_live`: pesan/temperature/max_tokens/extra
+  di SETIAP percobaan (normal, profil mati, konteks terlampaui dengan/tanpa ukuran, batas token per menit termasuk
+  lantai 512 & batas terlalu kecil), early-stop setelah tool call lengkap, urutan status task, event context_trim,
+  live, statistik, snapshot konteks, error akhir, timeout. Cakupan 95% → 100%.
+- `test_characterization_d.py` (golden master `data/characterization_d.json`, dibuat dari kode lama; 69 tes):
+  `_apply` 18 skenario (bongkar model lama/dipakai agent/gagal, muat/tunggu/gagal/timeout, online), `update_user`
+  24 kasus izin/validasi, `run_checks` 13 lingkungan mesin palsu, `detect` 20 proyek, `_finish`, `save_agent_models`
+  13 patch, `ModelBench.public` 14 baris.
+
+### Radon (cc) sebelum → sesudah
+| Fungsi | Sebelum | Sesudah | Cakupan sebelum refactor |
+|---|---|---|---|
+| AgentService._ask_model_live | D (28) | A (5) — bagian terbesar `_shrink_request` C (14), `_LiveStream._chunk` B (10) | 95% → 100% |
+| AIService._apply | D (28) | C (12) — `_load_local` B (9), `_release_previous` B (6) | 73% → 100% |
+| AuthService.update_user | D (30) | C (13) — `_guard_root_update` B (9), `_user_changes` B (7) | 83% → 100% |
+| compat.run_checks | D (29) | A (3) — 10 pemeriksaan terpisah, terbesar B (8) | 69% → 100% |
+| test_detect.detect | D (29) | A (3) — satu fungsi per framework, terbesar B (9) | 64% → 95% |
+| AgentService._finish | D (21) | B (9) — `_verified` B (10) | 100% |
+| AIService.save_agent_models | D (25) | B (10) — `_merged_prompts` B (7) | 83% → 100% |
+| ModelBench.public | D (23) | C (14) | 100% |
+
+Belum dipecah (rank D tersisa, dengan alasan): `AIService.chat_stream` (baru diubah di 1.28.0 untuk konteks asli —
+dirapikan setelah stabil), `HttpService.send` (cakupan 38%, jalur jaringan/SSRF), `GeminiProvider/AnthropicProvider
+._stream_once` (parser stream penyedia online, sulit diuji tanpa penyedia asli), `ws_chat` & `preview._proxy`
+(WebSocket/proxy), `LspService._extra_server`, `build_settings` (pemetaan env satu per satu, risiko rendah tapi
+manfaat kecil).
+
 ## 1.28.0 — 2026-12-15
 Layar **Membaca konteks** kini menampilkan konteks ASLI yang dikirim ke model (bukan rekonstruksi dari log), dan versi
 aplikasi disamakan dengan versi server. Backend berubah → server Pi 5/Pi 3 perlu diperbarui.

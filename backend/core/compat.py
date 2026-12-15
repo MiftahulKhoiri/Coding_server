@@ -177,105 +177,116 @@ def sandbox_check() -> dict:
 # ---------------------------------------------------------------- pemeriksaan
 def run_checks(base: Path | None = None) -> list[dict]:
     base = base or Path(__file__).resolve().parents[2]
-    checks: list[dict] = []
+    checks: list[dict] = [_os_check(), _arch_check()]
+    libc = _libc_check()
+    if libc:
+        checks.append(libc)
+    checks.append(_python_check())
+    checks += _ram_checks()
+    checks += _disk_checks(base)
+    checks.append(sandbox_check())
+    checks += [_pkg_check(), _autostart_check(), _git_check(), _debugger_check()]
+    return checks
 
-    # OS
+
+def _os_check() -> dict:
     rel = os_release()
     name = rel.get("PRETTY_NAME") or platform.system()
     if platform.system() != "Linux":
-        checks.append(_check("os", "Sistem operasi", FAIL, f"{name}: CODING_SERVER butuh Linux (bubblewrap, /proc).",
-                             "Pakai Linux (PC, Raspberry Pi, VPS) atau WSL2 di Windows.", "Seluruh server"))
-    else:
-        checks.append(_check("os", "Sistem operasi", OK, f"{name} · kernel {platform.release()}"))
+        return _check("os", "Sistem operasi", FAIL, f"{name}: CODING_SERVER butuh Linux (bubblewrap, /proc).",
+                      "Pakai Linux (PC, Raspberry Pi, VPS) atau WSL2 di Windows.", "Seluruh server")
+    return _check("os", "Sistem operasi", OK, f"{name} · kernel {platform.release()}")
 
-    # Arsitektur
+
+def _arch_check() -> dict:
     arch = platform.machine()
     if arch in ("aarch64", "arm64", "x86_64", "amd64"):
-        checks.append(_check("arch", "Arsitektur CPU", OK, arch))
-    elif arch in ("armv7l", "armv6l"):
-        checks.append(_check("arch", "Arsitektur CPU", WARN, f"{arch} (32-bit): .NET dan PHP statis tidak tersedia; "
-                             "sebagian paket Python mungkin dikompilasi saat instal (lambat).",
-                             "Pakai OS 64-bit bila perangkat mendukung (Pi 3/4/5 bisa).", "Sebagian bahasa"))
-    else:
-        checks.append(_check("arch", "Arsitektur CPU", WARN, f"{arch}: belum pernah diuji.", "", "Pengunduhan runtime"))
+        return _check("arch", "Arsitektur CPU", OK, arch)
+    if arch in ("armv7l", "armv6l"):
+        return _check("arch", "Arsitektur CPU", WARN, f"{arch} (32-bit): .NET dan PHP statis tidak tersedia; "
+                      "sebagian paket Python mungkin dikompilasi saat instal (lambat).",
+                      "Pakai OS 64-bit bila perangkat mendukung (Pi 3/4/5 bisa).", "Sebagian bahasa")
+    return _check("arch", "Arsitektur CPU", WARN, f"{arch}: belum pernah diuji.", "", "Pengunduhan runtime")
 
-    # libc
+
+def _libc_check() -> dict | None:
     libc = platform.libc_ver()[0] or ("musl" if list(Path("/lib").glob("ld-musl*")) else "")
-    if libc == "musl":
-        checks.append(_check("libc", "Pustaka C", WARN, "musl (mis. Alpine): runtime yang diunduh (Node, Go, JDK, "
-                             "PHP) dibuat untuk glibc dan bisa gagal.", "Pasang runtime lewat apk, atau pakai distro "
-                             "glibc (Debian/Ubuntu/Fedora).", "Pemasangan bahasa dari aplikasi"))
+    if libc != "musl":
+        return None
+    return _check("libc", "Pustaka C", WARN, "musl (mis. Alpine): runtime yang diunduh (Node, Go, JDK, "
+                  "PHP) dibuat untuk glibc dan bisa gagal.", "Pasang runtime lewat apk, atau pakai distro "
+                  "glibc (Debian/Ubuntu/Fedora).", "Pemasangan bahasa dari aplikasi")
 
-    # Python
+
+def _python_check() -> dict:
     v = sys.version_info
     if v < (3, 10):
-        checks.append(_check("python", "Python", FAIL, f"Python {v.major}.{v.minor}: butuh >= 3.10.",
-                             "Pasang Python 3.10 atau lebih baru.", "Seluruh server"))
-    else:
-        home = str(Path.home())
-        where = " (di $HOME: folder-nya ikut dibaca di sandbox)" if os.path.realpath(sys.executable).startswith(home + "/") else ""
-        checks.append(_check("python", "Python", OK, f"Python {v.major}.{v.minor}.{v.micro}{where}"))
+        return _check("python", "Python", FAIL, f"Python {v.major}.{v.minor}: butuh >= 3.10.",
+                      "Pasang Python 3.10 atau lebih baru.", "Seluruh server")
+    home = str(Path.home())
+    where = " (di $HOME: folder-nya ikut dibaca di sandbox)" if os.path.realpath(sys.executable).startswith(home + "/") else ""
+    return _check("python", "Python", OK, f"Python {v.major}.{v.minor}.{v.micro}{where}")
 
-    # RAM & disk
+
+def _ram_checks() -> list[dict]:
     try:
         total = int(next(line.split()[1] for line in Path("/proc/meminfo").read_text().splitlines()
                          if line.startswith("MemTotal:"))) // 1024
     except Exception:
         total = 0
     if total and total < 900:
-        checks.append(_check("ram", "RAM", WARN, f"{total} MB: sangat kecil; tutup editor/terminal yang tidak dipakai.",
-                             "", "Kinerja"))
-    elif total:
-        checks.append(_check("ram", "RAM", OK, f"{total} MB · {os.cpu_count() or 1} CPU · batas menyesuaikan otomatis"))
+        return [_check("ram", "RAM", WARN, f"{total} MB: sangat kecil; tutup editor/terminal yang tidak dipakai.",
+                       "", "Kinerja")]
+    if total:
+        return [_check("ram", "RAM", OK, f"{total} MB · {os.cpu_count() or 1} CPU · batas menyesuaikan otomatis")]
+    return []
+
+
+def _disk_checks(base: Path) -> list[dict]:
     try:
         free = shutil.disk_usage(base).free // 2**20
     except OSError:
-        free = -1
-    if 0 <= free < 500:
-        checks.append(_check("disk", "Ruang disk", FAIL, f"Sisa {free} MB di {base}.", "Kosongkan disk (butuh >= 2 GB).",
-                             "Instalasi, backup"))
-    elif 0 <= free < 2048:
-        checks.append(_check("disk", "Ruang disk", WARN, f"Sisa {free} MB: cukup untuk server, sempit untuk runtime "
-                             "bahasa & backup.", "Sediakan >= 2 GB.", "Pemasangan bahasa, backup"))
-    elif free >= 0:
-        checks.append(_check("disk", "Ruang disk", OK, f"Sisa {free / 1024:.1f} GB"))
+        return []
+    if free < 500:
+        return [_check("disk", "Ruang disk", FAIL, f"Sisa {free} MB di {base}.", "Kosongkan disk (butuh >= 2 GB).",
+                       "Instalasi, backup")]
+    if free < 2048:
+        return [_check("disk", "Ruang disk", WARN, f"Sisa {free} MB: cukup untuk server, sempit untuk runtime "
+                       "bahasa & backup.", "Sediakan >= 2 GB.", "Pemasangan bahasa, backup")]
+    return [_check("disk", "Ruang disk", OK, f"Sisa {free / 1024:.1f} GB")]
 
-    # Sandbox
-    checks.append(sandbox_check())
 
-    # Manajer paket
+def _pkg_check() -> dict:
     pm = package_manager()
     if pm == "apt":
-        checks.append(_check("pkg", "Manajer paket", OK, "apt (paket sistem bisa dipasang otomatis dengan --install-deps)"))
-    elif pm:
-        checks.append(_check("pkg", "Manajer paket", OK, f"{pm} (install.sh --install-deps memakai {pm})"))
-    else:
-        checks.append(_check("pkg", "Manajer paket", WARN, "Tidak dikenali: paket sistem harus dipasang manual.",
-                             "Pasang git, bubblewrap, curl, python3-venv secara manual.", "Instalasi otomatis"))
+        return _check("pkg", "Manajer paket", OK, "apt (paket sistem bisa dipasang otomatis dengan --install-deps)")
+    if pm:
+        return _check("pkg", "Manajer paket", OK, f"{pm} (install.sh --install-deps memakai {pm})")
+    return _check("pkg", "Manajer paket", WARN, "Tidak dikenali: paket sistem harus dipasang manual.",
+                  "Pasang git, bubblewrap, curl, python3-venv secara manual.", "Instalasi otomatis")
 
-    # Start otomatis
+
+def _autostart_check() -> dict:
     if shutil.which("systemctl") and Path("/run/systemd/system").is_dir():
-        checks.append(_check("autostart", "Jalan otomatis saat boot", OK, "systemd tersedia"))
-    else:
-        checks.append(_check("autostart", "Jalan otomatis saat boot", WARN, "Tanpa systemd: dipakai cron @reboot.",
-                             "Pastikan cron aktif, atau jalankan ./scripts/start.sh manual.", "Auto-start"))
+        return _check("autostart", "Jalan otomatis saat boot", OK, "systemd tersedia")
+    return _check("autostart", "Jalan otomatis saat boot", WARN, "Tanpa systemd: dipakai cron @reboot.",
+                  "Pastikan cron aktif, atau jalankan ./scripts/start.sh manual.", "Auto-start")
 
-    # Git
+
+def _git_check() -> dict:
     if shutil.which("git"):
-        checks.append(_check("git", "Git", OK, "git tersedia"))
-    else:
-        checks.append(_check("git", "Git", WARN, "git belum terpasang.", install_hint("git"), "Fitur Git, profil model"))
+        return _check("git", "Git", OK, "git tersedia")
+    return _check("git", "Git", WARN, "git belum terpasang.", install_hint("git"), "Fitur Git, profil model")
 
-    # Debugger
+
+def _debugger_check() -> dict:
     gdb = shutil.which("gdb")
     prob = gdb_problem(gdb)
     if prob is None:
         ver = gdb_version(gdb)
-        checks.append(_check("debugger", "Debugger C/C++/Rust", OK, f"gdb {ver[0]}.{ver[1]}"))
-    else:
-        checks.append(_check("debugger", "Debugger C/C++/Rust", WARN, prob,
-                             install_hint("gdb") if not gdb else "", "Debugger C/C++/Rust (Python tetap bisa)"))
-    return checks
+        return _check("debugger", "Debugger C/C++/Rust", OK, f"gdb {ver[0]}.{ver[1]}")
+    return _check("debugger", "Debugger C/C++/Rust", WARN, prob, install_hint("gdb") if not gdb else "",
+                  "Debugger C/C++/Rust (Python tetap bisa)")
 
 
 def summary(checks: list[dict]) -> dict:

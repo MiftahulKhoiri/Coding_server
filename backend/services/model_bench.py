@@ -534,23 +534,13 @@ class ModelBench:
         results = json.loads(row["results"] or "[]")
         variants = json.loads(row.get("variants") or "[]")
         out["mode"] = row.get("mode") or "cepat"
-        total = len(self._selected(row))
-        if row["status"] == "COMPLETED" and results:  # riwayat lama: jumlah kasus saat itu
-            total = len(results)
         out["case_ids"] = json.loads(row.get("cases") or "[]")
-        if variants:  # kalibrasi: progres dihitung dari semua varian
-            out["done_cases"] = sum(len(v.get("results") or []) for v in variants)
-            out["total_cases"] = total * len(variants)
-        else:
-            out["done_cases"] = len(results)
-            out["total_cases"] = total
+        out["done_cases"], out["total_cases"] = self._progress_counts(row, results, variants)
         out["summary"] = json.loads(row["summary"]) if row.get("summary") else None
         live = self._live.get(row["id"])
         out["live"] = self._live_public(live) if live else None
         out["context_rev"] = self.contexts.rev(row["id"])
-        prof = json.loads(row["profile"]) if row.get("profile") else None
-        out["profile_decision"] = ({k: prof[k] for k in ("saved", "status", "saran", "pilihan") if k in prof}
-                                   if prof else None)
+        out["profile_decision"] = self._profile_decision(row.get("profile"))
         out["variants"] = [{k: v.get(k) for k in ("key", "label", "params", "summary", "describe")} for v in variants]
         if detail:
             out["results"] = results
@@ -558,6 +548,20 @@ class ModelBench:
             for o, v in zip(out["variants"], variants):
                 o["results"] = v.get("results") or []
         return out
+
+    def _progress_counts(self, row: dict, results: list, variants: list) -> tuple[int, int]:
+        """(kasus selesai, total kasus); kalibrasi dihitung dari semua varian."""
+        total = len(self._selected(row))
+        if row["status"] == "COMPLETED" and results:  # riwayat lama: jumlah kasus saat itu
+            total = len(results)
+        if variants:
+            return sum(len(v.get("results") or []) for v in variants), total * len(variants)
+        return len(results), total
+
+    @staticmethod
+    def _profile_decision(raw: str | None) -> dict | None:
+        prof = json.loads(raw) if raw else None
+        return {k: prof[k] for k in ("saved", "status", "saran", "pilihan") if k in prof} if prof else None
 
     def _update(self, run_id: str, **f) -> None:
         cols = ", ".join(f"{k}=?" for k in f)
