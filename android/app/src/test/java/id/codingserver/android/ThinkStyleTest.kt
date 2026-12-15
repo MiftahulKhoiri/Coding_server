@@ -3,7 +3,10 @@ package id.codingserver.android
 import androidx.datastore.preferences.core.mutablePreferencesOf
 import androidx.datastore.preferences.core.stringPreferencesKey
 import id.codingserver.android.data.settings.AppThemePrefs
+import id.codingserver.android.ui.agent.BUBBLE_MAX_CHARS
 import id.codingserver.android.ui.agent.MAX_STARS
+import id.codingserver.android.ui.agent.bubbleThought
+import id.codingserver.android.ui.agent.cleanThought
 import id.codingserver.android.ui.agent.constellationLayout
 import id.codingserver.android.ui.agent.constellationLinks
 import id.codingserver.android.ui.agent.starCount
@@ -137,5 +140,54 @@ class ThinkStyleTest {
         val links = constellationLinks(a)
         assertEquals(-1, links[0])
         for (i in 1 until MAX_STARS) assertTrue(links[i] in 0 until i)
+    }
+
+    // ---- Gelembung pikiran (1.28.2): potongan kalimat pikiran terkini ----
+
+    @Test fun bubbleThoughtShortTextKeptWhole() {
+        assertEquals("Baca main.py dulu.", bubbleThought("Baca main.py dulu."))
+        assertEquals("Baca main.py dulu, lalu uji.", bubbleThought("  Baca   main.py dulu,\n\n  lalu uji.  "))
+    }
+
+    @Test fun bubbleThoughtEmpty() {
+        assertEquals("", bubbleThought(""))
+        assertEquals("", bubbleThought("   \n\t \n"))
+        assertEquals("", bubbleThought("```\n```"))
+        assertEquals("", bubbleThought("- \n1. \n#"))
+    }
+
+    @Test fun bubbleThoughtStripsMarkdownAndLists() {
+        val t = "## Rencana\n1. Baca `main.py`\n- **Perbaiki** bug di *parser*\n" +
+            "```python\nx = a * b\n```\n> Lihat [dokumen](https://contoh.id/doc) dulu.\n- [ ] jalankan __init__ test"
+        assertEquals("Rencana. Baca main.py. Perbaiki bug di parser. x = a * b. Lihat dokumen dulu. jalankan __init__ test",
+                     bubbleThought(t))
+        assertEquals("Satu. Dua", cleanThought("* Satu.\n2) Dua"))
+    }
+
+    @Test fun bubbleThoughtLongCutsAtSentenceStart() {
+        val text = (1..40).joinToString(" ") { "Kalimat nomor $it sudah selesai diperiksa." }
+        val b = bubbleThought(text)
+        assertTrue(b.length <= BUBBLE_MAX_CHARS)
+        assertTrue(b.length >= BUBBLE_MAX_CHARS / 3)
+        assertTrue(b.startsWith("Kalimat nomor "))
+        assertTrue(b.endsWith("Kalimat nomor 40 sudah selesai diperiksa."))
+        // Token baru yang tidak menggeser batas kalimat → awal potongan tetap (tidak reflow tiap token).
+        assertEquals(b.take(30), bubbleThought("$text Lalu").take(30))
+    }
+
+    @Test fun bubbleThoughtLongWithoutPunctuationCutsAtWord() {
+        val words = (1..300).map { "kata$it" }
+        val b = bubbleThought(words.joinToString(" "))
+        assertTrue(b.startsWith("…"))
+        assertTrue(b.length <= BUBBLE_MAX_CHARS + 1)
+        assertTrue(b.endsWith("kata300"))
+        assertTrue(b.removePrefix("…").split(' ').first() in words)  // dipotong di awal kata utuh
+    }
+
+    @Test fun bubbleThoughtVeryLongOnlyScansTail() {
+        val text = "Awal yang sangat lama. ".repeat(500) + "Sekarang memeriksa test_parser.py dengan teliti."
+        val b = bubbleThought(text)
+        assertTrue(b.endsWith("Sekarang memeriksa test_parser.py dengan teliti."))
+        assertTrue(b.length <= BUBBLE_MAX_CHARS)
     }
 }

@@ -1,6 +1,6 @@
-# PROJECT_STATUS — CODING_SERVER 1.28.1
+# PROJECT_STATUS — CODING_SERVER 1.28.2
 
-Terakhir diperbarui: 15 Des 2026 (1.28.1 — 8 fungsi rank D dirapikan dengan tes karakterisasi; 1.28.0 — layar Membaca konteks menampilkan konteks ASLI yang dikirim ke model + endpoint `…/context`; versi APK = versi server). Status berdasarkan uji nyata di Raspberry Pi 5 (aarch64), CI GitHub, dan
+Terakhir diperbarui: 15 Des 2026 (1.28.2 — gaya Gelembung pikiran: awan lebar berisi kalimat pikiran yang bergulir otomatis, APK saja; 1.28.1 — 8 fungsi rank D dirapikan dengan tes karakterisasi; 1.28.0 — layar Membaca konteks menampilkan konteks ASLI yang dikirim ke model + endpoint `…/context`; versi APK = versi server). Status berdasarkan uji nyata di Raspberry Pi 5 (aarch64), CI GitHub, dan
 pemakaian APK oleh pemilik proyek di HP.
 
 **Status proyek: SELESAI.** 1.6.0 menyempurnakan fungsi utama aplikasi: **Code Editor sebagai IDE** (lihat

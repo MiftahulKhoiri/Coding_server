@@ -6,6 +6,7 @@ import androidx.compose.animation.core.tween
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
@@ -34,6 +35,8 @@ import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.PathEffect
 import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.graphics.drawscope.clipRect
+import androidx.compose.ui.graphics.drawscope.translate
 import androidx.compose.ui.graphics.drawscope.rotate
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
@@ -42,6 +45,7 @@ import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.drawText
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.rememberTextMeasurer
+import androidx.compose.ui.unit.Constraints
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import id.codingserver.android.ui.home.MenuColors
@@ -54,13 +58,16 @@ import id.codingserver.android.ui.theme.ThinkStyle
 import id.codingserver.android.ui.theme.pickThinkStyle
 import kotlinx.coroutines.delay
 import kotlin.math.PI
+import kotlin.math.abs
 import kotlin.math.cos
 import kotlin.math.floor
 import kotlin.math.min
+import kotlin.math.sign
 import kotlin.math.sin
 
 // =====================================================================================
-// Gaya animasi berpikir (1.27.0): Orbit, Gelombang, Konstelasi, Kata kunci mengalir, Gelembung pikiran.
+// Gaya animasi berpikir (1.27.0): Orbit, Gelombang, Konstelasi, Kata kunci mengalir, Gelembung pikiran
+// (1.28.2: awan lebar berisi kalimat pikiran yang bergulir otomatis).
 // "Jaringan neuron" ada di AgentLiveScenes.kt (NeuralScene). Semua di panggung gelap LiveFrameColors.STAGE.
 // =====================================================================================
 
@@ -266,7 +273,7 @@ fun ThinkAnimation(style: ThinkStyle, text: String, notes: Int, key: String, mod
             ThinkStyle.WAVE -> WaveScene(clock, accent, m)
             ThinkStyle.CONSTELLATION -> ConstellationScene(clock, accent, notes, key, reduce, m)
             ThinkStyle.KEYWORDS -> KeywordScene(clock, accent, text, reduce, m)
-            ThinkStyle.BUBBLE -> BubbleScene(clock, accent, m)
+            ThinkStyle.BUBBLE -> BubbleScene(clock, accent, text, reduce, m)
         }
     }
 }
@@ -467,32 +474,181 @@ private fun androidx.compose.ui.graphics.drawscope.DrawScope.pulsingDots(t: Floa
 
 // ------------------------------------------------------------------ 6. Gelembung pikiran ---------------
 
+/** Panjang maksimal "kalimat yang sedang dipikirkan" di dalam awan (karakter, setelah dibersihkan). */
+const val BUBBLE_MAX_CHARS = 300
+private const val BUBBLE_SCAN_CHARS = 2000   // hanya ekor teks ini yang dibersihkan (hemat untuk pikiran panjang)
+private const val BUBBLE_SCAN_STEP = 500     // awal jendela pindai digeser per 500 karakter → potongan stabil
+private const val BUBBLE_CUT_STEP = 60       // potongan tanpa batas kalimat bergeser per 60 karakter → jarang reflow
+private val MD_FENCE = Regex("""^\s*(```|~~~).*$""")
+private val MD_LINE_PREFIX = Regex("""^\s*(?:#{1,6}(?:\s+|$)|>\s*|[-*+•]\s+|\d{1,3}[.)]\s+|\[[ xX]]\s+)+""")
+private val MD_LINK = Regex("""\[([^\]\n]+)]\([^)\s]*\)""")
+private val MD_EMPH = Regex("""\*\*|`+|(?<=\S)\*|\*(?=\S)""")
+private val MULTI_SPACE = Regex("""\s+""")
+private val SENTENCE_GAP = Regex("""(?<=[.!?…:;])\s+(?=\S)""")
+
+/**
+ * Bersihkan isi pikiran untuk gelembung: buang pagar kode, heading/kutipan/penanda daftar (`-`, `1.`, `[ ]`),
+ * tebal/miring/backtick, link markdown → teksnya; baris digabung jadi satu aliran kalimat (". " bila baris tidak
+ * berakhir tanda baca), spasi berlebih dirapatkan.
+ */
+fun cleanThought(text: String): String {
+    val sb = StringBuilder()
+    for (line in text.split('\n')) {
+        if (MD_FENCE.matches(line)) continue
+        var l = MD_LINE_PREFIX.replaceFirst(line, "")
+        l = MD_LINK.replace(l, "$1")
+        l = MD_EMPH.replace(l, "")
+        l = MULTI_SPACE.replace(l, " ").trim()
+        if (l.isEmpty()) continue
+        if (sb.isNotEmpty()) sb.append(if (sb.last() in ".!?…:;,") " " else ". ")
+        sb.append(l)
+    }
+    return sb.toString()
+}
+
+/**
+ * "Kalimat yang sedang dipikirkan" untuk gaya Gelembung pikiran: ekor isi pikiran ASLI yang sudah dibersihkan
+ * ([cleanThought]), maksimal [maxChars]. Dipotong di awal kalimat bila bisa; bila tidak (satu kalimat sangat panjang)
+ * dipotong di awal kata dengan awalan "…". Titik potong sengaja "melompat" (awal kalimat / kelipatan 60 karakter)
+ * agar teks di awan tidak di-reflow tiap token. Teks kosong → "" (awan menampilkan titik berdenyut).
+ */
+fun bubbleThought(text: String, maxChars: Int = BUBBLE_MAX_CHARS): String {
+    if (text.isBlank()) return ""
+    val from = if (text.length > BUBBLE_SCAN_CHARS) (text.length - BUBBLE_SCAN_CHARS) / BUBBLE_SCAN_STEP * BUBBLE_SCAN_STEP else 0
+    val clean = cleanThought(if (from > 0) text.substring(from) else text)
+    if (clean.length <= maxChars) return clean
+    val minStart = clean.length - maxChars
+    var m = SENTENCE_GAP.find(clean, (minStart - 1).coerceAtLeast(0))
+    while (m != null && m.range.last + 1 < minStart) m = m.next()
+    if (m != null && clean.length - (m.range.last + 1) >= maxChars / 3) return clean.substring(m.range.last + 1)
+    // Tanpa awal kalimat yang pas: potong di kelipatan BUBBLE_CUT_STEP lalu maju ke awal kata berikutnya.
+    val cut = (minStart + BUBBLE_CUT_STEP - 1) / BUBBLE_CUT_STEP * BUBBLE_CUT_STEP
+    val sp = clean.indexOf(' ', cut - 1)
+    val start = if (sp in 0 until clean.length - 1) sp + 1 else cut
+    return "…" + clean.substring(start.coerceAtMost(clean.length))
+}
+
+/** Status teleprompter awan: field biasa yang diperbarui di fase gambar (tanpa recomposition per frame). */
+private class BubbleTele {
+    var text: String? = null
+    var width = -1
+    var style: TextStyle? = null
+    var layout: TextLayoutResult? = null
+    var scroll = 0f
+    var lastT = -1f
+    var fadeKey = Float.NaN
+    var fadeTop: Brush? = null
+    var fadeBottom: Brush? = null
+}
+
+/**
+ * Awan lebar (±90% panggung) berisi kalimat pikiran terkini yang bergulir sendiri seperti teleprompter: teks baru
+ * muncul di bawah dan gulungan menyusul pelan; berhenti di akhir saat stream berhenti; pendek → diam di tengah.
+ */
 @Composable
-private fun BubbleScene(c: ThinkClock, accent: Color, modifier: Modifier) {
-    Box(modifier) {
-        Canvas(Modifier.fillMaxSize()) {
-            c.frame.longValue
-            val boxS = 52.dp.toPx(); val m = 18.dp.toPx()
-            val robotTop = size.height - m - boxS
-            val robotRight = m + boxS
-            fun bob(phase: Float) = sin(TAU * (c.t / 3f + phase)) * 4.dp.toPx()
-            drawCircle(BubbleBox, 5.dp.toPx(), Offset(robotRight + 8.dp.toPx(), robotTop - 4.dp.toPx() + bob(0f)))
-            drawCircle(BubbleBox, 9.dp.toPx(), Offset(robotRight + 26.dp.toPx(), robotTop - 24.dp.toPx() + bob(0.15f)))
-            // awan besar
-            val left = robotRight + 36.dp.toPx()
-            val w = min(210.dp.toPx(), size.width - left - 16.dp.toPx()).coerceAtLeast(90.dp.toPx())
-            val h = 74.dp.toPx()
-            val top = (robotTop - 34.dp.toPx() - h).coerceAtLeast(26.dp.toPx()) + bob(0.3f)
-            drawRoundRect(CloudFill, Offset(left, top), Size(w, h), CornerRadius(h / 2))
-            for (k in 0 until 3) {
-                val r = h * (0.36f + 0.06f * (k % 2))
-                drawCircle(CloudFill, r, Offset(left + w * (0.28f + 0.22f * k), top + h * 0.22f))
-            }
-            pulsingDots(c.t, Offset(left + w / 2, top + h * 0.55f), accent)
+private fun BubbleScene(c: ThinkClock, accent: Color, text: String, reduce: Boolean, modifier: Modifier) {
+    val thought = remember(text) { bubbleThought(text) }
+    val measurer = rememberTextMeasurer(cacheSize = 0)
+    val fill = remember(accent) { MenuColors.mix(CloudFill, accent, 0.10f) }
+    val ink = remember(accent, fill) { MenuColors.ensureContrast(MenuColors.mix(accent, Color.White, 0.82f), fill, 4.5) }
+    val tele = remember { BubbleTele() }
+    BoxWithConstraints(modifier) {
+        val compact = maxHeight < 200.dp  // pratinjau Pengaturan (150 dp)
+        val robot = if (compact) 30.dp else 40.dp
+        val robotPad = if (compact) 8.dp else 12.dp
+        val style = remember(compact, ink) {
+            TextStyle(fontFamily = LiveFont, fontSize = if (compact) 12.sp else 15.sp,
+                      lineHeight = if (compact) 16.sp else 21.sp, color = ink)
         }
-        Box(Modifier.align(Alignment.BottomStart).padding(18.dp).size(52.dp).clip(RoundedCornerShape(14.dp))
+        Canvas(Modifier.fillMaxSize()) {
+            c.frame.longValue  // berlangganan frame (hanya menggambar ulang)
+            val sw = size.width; val sh = size.height
+            val sc = (sh / 250.dp.toPx()).coerceIn(0.55f, 1.2f)
+            fun bob(phase: Float) = sin(TAU * (c.t / 3.2f + phase)) * 3.dp.toPx() * sc
+            val robotPx = robot.toPx(); val padPx = robotPad.toPx()
+            // --- geometri awan (tanpa ayunan; ayunan lewat translate agar kuas fade bisa di-cache)
+            val left = sw * 0.05f; val w = sw * 0.90f
+            val bodyTop = sh * 0.14f; val bodyH = sh * 0.46f; val bodyBottom = bodyTop + bodyH
+            val r = bodyH * 0.34f; val r2 = r * 0.6f
+            // --- dua gelembung kecil dari robot (kiri bawah) ke awan
+            val ox = padPx + robotPx * 0.9f; val oy = sh - padPx - robotPx
+            val tx0 = left + w * 0.14f; val ty0 = bodyBottom + r2 * 0.3f
+            drawCircle(fill, 4.dp.toPx() * sc, Offset(ox + (tx0 - ox) * 0.3f, oy + (ty0 - oy) * 0.3f + bob(0f)))
+            drawCircle(fill, 7.dp.toPx() * sc, Offset(ox + (tx0 - ox) * 0.68f, oy + (ty0 - oy) * 0.68f + bob(0.15f)))
+            // --- teks: ukur ulang hanya saat potongan kalimat / lebar / gaya berubah
+            val padX = w * 0.08f
+            val tx = left + padX; val tw = w - padX * 2
+            val ty = bodyTop + bodyH * 0.10f; val th = bodyH * 0.80f
+            val twI = tw.toInt().coerceAtLeast(1)
+            if (thought.isEmpty()) {
+                tele.text = null; tele.layout = null
+            } else if (tele.text != thought || tele.width != twI || tele.style !== style) {
+                val old = tele.layout; val oldText = tele.text
+                val nl = measurer.measure(thought, style, constraints = Constraints(maxWidth = twI))
+                if (old != null && oldText != null && tele.width == twI && tele.style === style && !reduce) {
+                    // Awal potongan maju (kalimat lama dibuang): geser gulungan agar teks yang terlihat tidak melompat.
+                    val k = oldText.indexOf(thought.removePrefix("…").take(24))
+                    if (k > 0) tele.scroll -= old.getLineTop(old.getLineForOffset(k))
+                } else {
+                    tele.scroll = maxOf(0f, nl.size.height - th)  // tampil pertama: langsung di akhir
+                }
+                tele.layout = nl; tele.text = thought; tele.width = twI; tele.style = style
+            }
+            val dt = if (tele.lastT < 0f) 0f else (c.t - tele.lastT).coerceIn(0f, 0.1f)
+            tele.lastT = c.t
+            val lay = tele.layout
+            val content = lay?.size?.height?.toFloat() ?: 0f
+            val target = maxOf(0f, content - th)
+            if (lay == null || content <= th) tele.scroll = 0f
+            else if (reduce) tele.scroll = target
+            else {
+                val diff = target - tele.scroll
+                val step = (abs(diff) * 1.8f).coerceIn(14.dp.toPx() * sc, 160.dp.toPx()) * dt
+                tele.scroll = if (abs(diff) <= step) target else tele.scroll + sign(diff) * step
+            }
+            translate(0f, bob(0.3f)) {
+                // badan awan: pil lebar + tonjolan di atas & bawah
+                for (k in 0 until 4) {
+                    val rad = r * (if (k % 2 == 0) 1f else 0.82f)
+                    drawCircle(fill, rad, Offset(left + w * (0.16f + 0.22f * k), bodyTop + rad * 0.45f))
+                }
+                for (k in 0 until 3) drawCircle(fill, r2, Offset(left + w * (0.3f + 0.25f * k), bodyBottom - r2 * 0.45f))
+                drawRoundRect(fill, Offset(left, bodyTop), Size(w, bodyH), CornerRadius(bodyH * 0.45f))
+                if (lay == null) {
+                    pulsingDots(c.t, Offset(left + w / 2, bodyTop + bodyH / 2), accent)
+                    return@translate
+                }
+                val fits = content <= th
+                val x = if (lay.lineCount == 1) tx + (tw - lay.getLineRight(0)) / 2 else tx
+                val y = if (fits) ty + (th - content) / 2 else ty - tele.scroll
+                clipRect(tx - 2f, ty, tx + tw + 2f, ty + th) {
+                    drawText(lay, topLeft = Offset(x, y))
+                    if (!reduce && c.energy > 0.15f) { // titik "masih menulis" di ujung kalimat
+                        val last = lay.lineCount - 1
+                        val cy = y + (lay.getLineTop(last) + lay.getLineBottom(last)) / 2
+                        val cx = x + lay.getLineRight(last) + 5.dp.toPx() * sc
+                        val blink = 0.5f + 0.5f * sin(TAU * c.t / 0.9f)
+                        drawCircle(accent.copy(alpha = c.energy * (0.35f + 0.65f * blink)), 2.6.dp.toPx() * sc,
+                                   Offset(cx.coerceAtMost(tx + tw), cy))
+                    }
+                }
+                if (!fits) {
+                    // tepi atas/bawah memudar ke warna awan (kuas di-cache per geometri)
+                    val fadeH = style.lineHeight.toPx() * 0.9f
+                    val key = ty * 31f + th * 7f + fadeH + fill.hashCode()
+                    if (tele.fadeKey != key) {
+                        tele.fadeKey = key
+                        tele.fadeTop = Brush.verticalGradient(listOf(fill, fill.copy(alpha = 0f)), ty, ty + fadeH)
+                        tele.fadeBottom = Brush.verticalGradient(listOf(fill.copy(alpha = 0f), fill), ty + th - fadeH, ty + th)
+                    }
+                    if (tele.scroll > 1f) drawRect(tele.fadeTop!!, Offset(tx - 2f, ty), Size(tw + 4f, fadeH))
+                    if (tele.scroll < target - 1f) drawRect(tele.fadeBottom!!, Offset(tx - 2f, ty + th - fadeH), Size(tw + 4f, fadeH))
+                }
+            }
+        }
+        Box(Modifier.align(Alignment.BottomStart).padding(robotPad).size(robot).clip(RoundedCornerShape(robot * 0.3f))
             .background(BubbleBox), contentAlignment = Alignment.Center) {
-            Icon(Icons.Default.SmartToy, null, tint = accent, modifier = Modifier.size(30.dp))
+            Icon(Icons.Default.SmartToy, null, tint = accent, modifier = Modifier.size(robot * 0.6f))
         }
     }
 }

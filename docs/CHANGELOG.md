@@ -1,5 +1,27 @@
 # Changelog
 
+## 1.28.2 — 2026-12-15
+Perbaikan tampilan APK saja (**backend tidak berubah**; server tidak wajib diperbarui — Pengaturan akan menampilkan
+server 1.28 · aplikasi 1.28 tanpa peringatan karena hanya beda patch). Versi dinaikkan agar nomor versi APK ikut naik.
+
+### Gaya animasi "Gelembung pikiran" (layar Live → Berpikir)
+- **Awan jauh lebih lebar**: ±90% lebar panggung dan ±46% tinggi area animasi, tetap berbentuk awan (tonjolan di atas &
+  bawah), naik-turun pelan. Robot di kiri bawah dikecilkan (40 dp; 30 dp di pratinjau) dengan dua gelembung kecil ke awan.
+- **Berisi teks pikiran**, bukan hanya 3 titik: "kalimat yang sedang dipikirkan" = ±300 karakter terakhir isi pikiran
+  ASLI, dipotong di awal kalimat (atau awal kata dengan "…"), markdown/penanda daftar/backtick/link dibersihkan
+  (`bubbleThought` / `cleanThought`). Sengaja berbeda dari panel ISI PIKIRAN (daftar catatan): awan = aliran kalimat
+  terkini seperti "suara hati".
+- **Teks berjalan sendiri** (gaya teleprompter): token baru muncul di bawah, gulungan menyusul pelan & halus; tepi atas/
+  bawah memudar ke warna awan; teks pendek diam di tengah; stream berhenti → gulungan berhenti di akhir. Titik kecil
+  berkedip di ujung kalimat selama token masih masuk. Teks kosong → 3 titik berdenyut seperti sebelumnya.
+- Font Nunito 15 sp (12 sp di pratinjau Pengaturan), warna terang dengan kontras ≥ 4.5:1 terhadap awan; mengikuti aksen
+  tema bila Warna ikon menu = Ikut tema. "Hapus animasi" → potongan terakhir statis tanpa gulir.
+- Hemat: teks diukur ulang hanya saat potongan kalimat berubah (titik potong sengaja melompat per kalimat/60 karakter
+  agar tidak reflow tiap token), kuas fade di-cache, tanpa recomposition per frame.
+- Pratinjau di Pengaturan › Tampilan › Animasi berpikir otomatis memakai tampilan baru dengan contoh teks yang ada.
+- Tes unit baru di `ThinkStyleTest` (teks pendek, panjang dengan/ tanpa tanda baca, markdown/daftar, kosong, teks
+  sangat panjang).
+
 ## 1.28.1 — 2026-12-15
 Perapian kode backend (refactor murni, **perilaku tidak berubah**): 8 fungsi rank D dipecah. Server perlu diperbarui
 hanya agar versinya sama dengan aplikasi.
