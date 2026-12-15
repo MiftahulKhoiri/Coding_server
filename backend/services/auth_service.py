@@ -209,25 +209,44 @@ class AuthService:
                     password: str | None = None, *, actor: dict | None = None, display_name: str | None = None,
                     email: str | None = None) -> dict:
         row = self._get(user_id)
+        profile = display_name is not None or email is not None
         if row["is_root"]:
-            if role is not None and role != "admin":
-                raise _root_forbidden("Peran admin utama tidak bisa diubah")
-            if is_active is not None and not is_active:
-                raise _root_forbidden("Admin utama tidak bisa dinonaktifkan")
-            if password is not None:
-                raise _root_forbidden("Sandi admin utama hanya bisa diubah di server (CS_ADMIN_PASSWORD), lalu restart")
-            if actor is not None and actor["id"] != row["id"] and (display_name is not None or email is not None):
-                raise _root_forbidden("Profil admin utama hanya bisa diubah oleh admin utama sendiri")
+            self._guard_root_update(row, actor, role, is_active, password, profile)
         elif actor is not None and not self._is_root(actor):
-            if row["role"] == "admin" and row["id"] != actor["id"]:
-                raise _root_forbidden("Hanya admin utama yang boleh mengubah akun admin lain")
-            if role == "admin":
-                raise _root_forbidden("Hanya admin utama yang boleh menjadikan akun sebagai admin")
+            self._guard_admin_update(row, actor, role)
         if actor is not None and actor["id"] == row["id"]:
             if is_active is not None and not is_active:
                 raise AppError("Tidak bisa menonaktifkan akun sendiri", code="self_protected")
             if role is not None and role != row["role"]:
                 raise AppError("Tidak bisa mengubah peran akun sendiri", code="self_protected")
+        sets = self._user_changes(row, role, is_active, password, display_name, email)
+        if sets:
+            sets["updated_at"] = time.time()
+            cols = ", ".join(f"{k}=?" for k in sets)
+            self.db.execute(f"UPDATE users SET {cols} WHERE id=?", (*sets.values(), user_id))
+        return self.public(self._get(user_id))
+
+    @staticmethod
+    def _guard_root_update(row: dict, actor: dict | None, role, is_active, password, profile: bool) -> None:
+        if role is not None and role != "admin":
+            raise _root_forbidden("Peran admin utama tidak bisa diubah")
+        if is_active is not None and not is_active:
+            raise _root_forbidden("Admin utama tidak bisa dinonaktifkan")
+        if password is not None:
+            raise _root_forbidden("Sandi admin utama hanya bisa diubah di server (CS_ADMIN_PASSWORD), lalu restart")
+        if actor is not None and actor["id"] != row["id"] and profile:
+            raise _root_forbidden("Profil admin utama hanya bisa diubah oleh admin utama sendiri")
+
+    @staticmethod
+    def _guard_admin_update(row: dict, actor: dict, role) -> None:
+        """Admin biasa: tidak boleh mengubah admin lain atau menjadikan akun admin."""
+        if row["role"] == "admin" and row["id"] != actor["id"]:
+            raise _root_forbidden("Hanya admin utama yang boleh mengubah akun admin lain")
+        if role == "admin":
+            raise _root_forbidden("Hanya admin utama yang boleh menjadikan akun sebagai admin")
+
+    def _user_changes(self, row: dict, role, is_active, password, display_name, email) -> dict:
+        """Kolom yang diubah (sudah divalidasi); sandi baru mencabut semua sesi lama."""
         sets: dict = {}
         if role is not None:
             if role not in ROLES:
@@ -241,13 +260,9 @@ class AuthService:
             sets["token_version"] = int(row.get("token_version") or 0) + 1  # cabut semua sesi lama
         prof = self._profile_fields(display_name, email, None)
         if "email" in prof:
-            prof.update(self._check_email(user_id, prof["email"]))
+            prof.update(self._check_email(row["id"], prof["email"]))
         sets.update(prof)
-        if sets:
-            sets["updated_at"] = time.time()
-            cols = ", ".join(f"{k}=?" for k in sets)
-            self.db.execute(f"UPDATE users SET {cols} WHERE id=?", (*sets.values(), user_id))
-        return self.public(self._get(user_id))
+        return sets
 
     def delete_user(self, actor: dict, user_id: int) -> dict:
         """Hapus akun. Proyek miliknya dipindahkan ke admin utama supaya tidak ada data yang hilang."""

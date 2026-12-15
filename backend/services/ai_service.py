@@ -275,43 +275,53 @@ class AIService:
         out["default"] = {"connection_id": d[0], "model": d[1]} if d else None
         return out
 
+    # Batas nilai pengaturan agent bernilai angka: kunci -> (min, max); max_steps memakai batas server.
+    _AGENT_NUM_LIMITS = {"escalate_after_failures": (1, 10), "max_loaded_models": (1, 4)}
+
     def save_agent_models(self, patch: dict) -> dict:
         cur = self.agent_models()
         for k, v in patch.items():
             if k in AGENT_ROLES:
-                if not v:
-                    cur[k] = None
-                else:
-                    self._conn_row(v["connection_id"])
-                    if not str(v.get("model") or "").strip():
-                        raise AppError("Model wajib dipilih", code="no_model")
-                    cur[k] = {"connection_id": v["connection_id"], "model": str(v["model"]).strip()}
-            elif k == "allow_online" and v is not None:
+                cur[k] = self._role_target_value(v)
+            elif v is None:
+                continue  # selain peran: null = tidak diubah
+            elif k == "allow_online":
                 cur[k] = bool(v)
-            elif k == "escalate_after_failures" and v is not None:
-                cur[k] = max(1, min(int(v), 10))
-            elif k == "max_loaded_models" and v is not None:
-                cur[k] = max(1, min(int(v), 4))
-            elif k == "max_steps" and v is not None:
+            elif k in self._AGENT_NUM_LIMITS:
+                lo, hi = self._AGENT_NUM_LIMITS[k]
+                cur[k] = max(lo, min(int(v), hi))
+            elif k == "max_steps":
                 cur[k] = max(MIN_TASK_STEPS, min(int(v), self.s.agent_max_steps))
-            elif k == "approval_mode" and v is not None:
+            elif k == "approval_mode":
                 if v not in APPROVAL_MODES:
                     raise AppError("Mode izin agent tidak dikenal", code="bad_approval_mode")
                 cur[k] = v
-            elif k == "prompts" and v is not None:
-                prompts = dict(cur.get("prompts") or {})
-                for role, pid in v.items():  # hanya peran yang dikirim yang berubah; null = prompt asli
-                    if role not in PROMPT_ROLES:
-                        raise AppError("Peran prompt tidak dikenal", code="bad_prompt_role")
-                    if not pid or self.prompts.is_builtin(pid):
-                        prompts.pop(role, None)
-                        continue
-                    if self.prompts.get(pid)["role"] != role:
-                        raise AppError("Prompt itu untuk peran lain", code="prompt_wrong_role")
-                    prompts[role] = pid
-                cur[k] = prompts
+            elif k == "prompts":
+                cur[k] = self._merged_prompts(cur.get("prompts"), v)
         self.save_settings({"agent_models": cur})
         return self.public_agent_models()
+
+    def _role_target_value(self, v) -> dict | None:
+        if not v:
+            return None
+        self._conn_row(v["connection_id"])
+        if not str(v.get("model") or "").strip():
+            raise AppError("Model wajib dipilih", code="no_model")
+        return {"connection_id": v["connection_id"], "model": str(v["model"]).strip()}
+
+    def _merged_prompts(self, current: dict | None, changes: dict) -> dict:
+        """Hanya peran yang dikirim yang berubah; null / prompt asli = kembali ke prompt asli."""
+        prompts = dict(current or {})
+        for role, pid in changes.items():
+            if role not in PROMPT_ROLES:
+                raise AppError("Peran prompt tidak dikenal", code="bad_prompt_role")
+            if not pid or self.prompts.is_builtin(pid):
+                prompts.pop(role, None)
+                continue
+            if self.prompts.get(pid)["role"] != role:
+                raise AppError("Prompt itu untuk peran lain", code="prompt_wrong_role")
+            prompts[role] = pid
+        return prompts
 
     def role_prompt(self, role: str) -> str:
         """Teks instruksi peran untuk agent (prompt terpilih atau prompt asli).
@@ -479,42 +489,12 @@ class AIService:
     async def _apply(self, row: dict, prov: Provider, cid: str, model: str) -> None:
         async with self._lock:
             old_cid, old_model, ours = self.state["connection_id"], self.state["model"], self.state["loaded_by_us"]
-            loaded_by_us = False
+            loaded = [False]  # model dimuat oleh permintaan ini → dibongkar lagi bila gagal
             try:
-                if ours and old_model and (old_cid, old_model) != (cid, model) and self.in_use((old_cid, old_model)):
-                    # masih dipakai agent / Uji Model: jangan dibongkar sekarang; dibersihkan nanti (idle/LRU)
-                    self._agent_loaded[(old_cid, old_model)] = time.time()
-                elif ours and old_model and (old_cid, old_model) != (cid, model):
-                    try:
-                        _, old_prov = self.provider(old_cid)
-                        log.info("Membongkar model sebelumnya: %s", old_model)
-                        await old_prov.unload(old_model)
-                    except Exception as e:  # koneksi lama mungkin sudah dihapus
-                        log.warning("Gagal membongkar %s: %s", old_model, e)
+                await self._release_previous(old_cid, old_model, ours, cid, model)
                 if prov.supports_load:
-                    st = await prov.model_status(model)
-                    if st is None:
-                        raise AppError(f"Model {model} tidak ada di {row['name']}", code="no_model")
-                    if st != "loaded":
-                        await self._make_room((cid, model))
-                        if st != "loading":
-                            log.info("Memuat model %s di %s", model, row["base_url"])
-                            await prov.load(model)
-                        loaded_by_us = True
-                        start = time.time()
-                        while True:
-                            await asyncio.sleep(2)
-                            st = await prov.model_status(model)
-                            self.state["message"] = f"Memuat {model} … {int(time.time() - start)} dtk"
-                            if st == "loaded":
-                                break
-                            if st == "failed":
-                                raise AppError("llama-server gagal memuat model (RAM kurang / berkas rusak?)",
-                                               code="load_failed")
-                            if time.time() - start > 300:
-                                raise AppError("Model belum siap setelah 5 menit", code="load_timeout")
-                    elif old_model == model and old_cid == cid and ours:
-                        loaded_by_us = True
+                    await self._load_local(row, prov, cid, model, old_model == model and old_cid == cid and ours,
+                                           loaded)
                 else:
                     models = [m["id"] for m in await prov.list_models()]
                     if models and model not in models:
@@ -522,18 +502,59 @@ class AIService:
                 # Model yang tadinya dimuat agent kini jadi model chat aktif (tetap "milik kita").
                 was_agent = self._agent_loaded.pop((cid, model), None) is not None
                 self.state.update(status="ready", connection_id=cid, model=model, message="", target=None,
-                                  loaded_by_us=loaded_by_us or was_agent, last_activity=time.time())
+                                  loaded_by_us=loaded[0] or was_agent, last_activity=time.time())
                 log.info("Model AI siap: %s (%s)", model, row["name"])
             except Exception as e:
                 msg = e.message if isinstance(e, AppError) else str(e)
                 log.error("Gagal menerapkan model %s: %s", model, msg)
-                if loaded_by_us:
+                if loaded[0]:
                     try:
                         await prov.unload(model)
                     except Exception:
                         pass
                 self.state.update(status="error", connection_id=cid, model=None, message=msg, target=None,
                                   loaded_by_us=False)
+
+    async def _release_previous(self, old_cid, old_model, ours: bool, cid: str, model: str) -> None:
+        """Model chat lama yang kita muat: bongkar, kecuali masih dipakai agent / Uji Model (dibersihkan nanti)."""
+        if not (ours and old_model and (old_cid, old_model) != (cid, model)):
+            return
+        if self.in_use((old_cid, old_model)):
+            self._agent_loaded[(old_cid, old_model)] = time.time()
+            return
+        try:
+            _, old_prov = self.provider(old_cid)
+            log.info("Membongkar model sebelumnya: %s", old_model)
+            await old_prov.unload(old_model)
+        except Exception as e:  # koneksi lama mungkin sudah dihapus
+            log.warning("Gagal membongkar %s: %s", old_model, e)
+
+    async def _load_local(self, row: dict, prov: Provider, cid: str, model: str, same_ours: bool,
+                          loaded: list[bool]) -> None:
+        """llama-server: pastikan model termuat (muat & tunggu bila perlu). loaded[0] = model dimuat oleh kita."""
+        st = await prov.model_status(model)
+        if st is None:
+            raise AppError(f"Model {model} tidak ada di {row['name']}", code="no_model")
+        if st == "loaded":
+            if same_ours:
+                loaded[0] = True
+            return
+        await self._make_room((cid, model))
+        if st != "loading":
+            log.info("Memuat model %s di %s", model, row["base_url"])
+            await prov.load(model)
+        loaded[0] = True
+        start = time.time()
+        while True:
+            await asyncio.sleep(2)
+            st = await prov.model_status(model)
+            self.state["message"] = f"Memuat {model} … {int(time.time() - start)} dtk"
+            if st == "loaded":
+                return
+            if st == "failed":
+                raise AppError("llama-server gagal memuat model (RAM kurang / berkas rusak?)", code="load_failed")
+            if time.time() - start > 300:
+                raise AppError("Model belum siap setelah 5 menit", code="load_timeout")
 
     async def unload(self) -> dict:
         async with self._lock:
