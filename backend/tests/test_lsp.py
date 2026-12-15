@@ -250,3 +250,52 @@ def test_lsp_rejects_bad_language(client, token, project):
     with client.websocket_connect(f"/ws/lsp?project_id={project}&language=cobol&token={token}") as ws:
         m = ws.receive_json()
         assert m["method"] == "cs/error" and m["params"]["code"] == "lsp_unavailable"
+
+
+def test_node_install_under_home_is_bound_readonly(tmp_path, monkeypatch):
+    """node di bawah $HOME (Pi 3: ~/.local/opt/node) harus ikut diikat read-only ke sandbox (pyright & server node)."""
+    from pathlib import Path
+
+    from backend.services import lsp_service
+
+    home = tmp_path / "home"
+    node = home / ".local" / "opt" / "node" / "bin" / "node"
+    node.parent.mkdir(parents=True)
+    node.write_text("#!/bin/sh\n")
+    node.chmod(0o755)
+    monkeypatch.setattr(Path, "home", classmethod(lambda cls: home))
+    assert lsp_service._node_ro(str(node)) == [home / ".local" / "opt" / "node"]
+    assert lsp_service._node_ro("/usr/bin/node") == []
+    s = get_settings()
+    js = s.base_dir / ".lsp" / "node_modules" / "pyright" / "langserver.index.js"
+    monkeypatch.setattr(lsp_service.shutil, "which", lambda name: str(node) if name == "node" else None)
+    if js.is_file():
+        info = LspService(s).server_for("python")
+        assert home / ".local" / "opt" / "node" in info.readonly
+    monkeypatch.setattr(lsp_service, "_pyright", lambda settings: (node, js))
+    info = LspService(s).server_for("python")
+    assert info is not None and home / ".local" / "opt" / "node" in info.readonly
+
+
+def test_early_exit_logs_stderr(caplog):
+    """Server LSP yang langsung keluar: baris stderr terakhir masuk log (dulu DEVNULL total)."""
+    import asyncio
+    import logging
+
+    from backend.services import lsp_service
+
+    class Sess:
+        _stopping = False
+        project_id = "p1"
+
+        class info:
+            id = "pyright"
+
+    async def run():
+        proc = await asyncio.create_subprocess_exec(
+            "sh", "-c", "echo 'bwrap: Can not find node' >&2; exit 1", stderr=asyncio.subprocess.PIPE)
+        await lsp_service._watch_stderr(proc, Sess(), time.time())
+
+    with caplog.at_level(logging.WARNING):
+        asyncio.run(run())
+    assert any("keluar sendiri" in r.getMessage() and "Can not find node" in r.getMessage() for r in caplog.records)

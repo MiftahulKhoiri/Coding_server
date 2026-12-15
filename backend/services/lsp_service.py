@@ -86,6 +86,42 @@ def _pyright(settings: Settings) -> tuple[Path, Path] | None:
     return None
 
 
+def _node_ro(node: Path | str | None) -> list[Path]:
+    """Folder instalasi node bila berada di $HOME (mis. Pi 3: ~/.local/opt/node/bin/node): harus diikat read-only
+    ke sandbox, kalau tidak proses node langsung mati (bwrap tidak menemukan binary/library-nya)."""
+    if not node:
+        return []
+    h = et.home_of(Path(os.path.realpath(node)))
+    return [h] if h else []
+
+
+LSP_EARLY_EXIT = 1.0   # detik: server yang keluar secepat ini hampir pasti gagal start (sandbox/binary)
+LSP_STDERR_LINES = 20  # baris stderr terakhir yang disimpan untuk log saat server keluar tak terduga
+
+
+async def _watch_stderr(proc: asyncio.subprocess.Process, sess: "LspSession", started: float) -> None:
+    """Kuras stderr language server (supaya pipe tidak penuh) & simpan beberapa baris terakhir. Bila server keluar
+    sendiri (bukan ditutup) — terutama < LSP_EARLY_EXIT dtk setelah mulai — baris itu ditulis ke log."""
+    from collections import deque
+    tail: deque[str] = deque(maxlen=LSP_STDERR_LINES)
+    try:
+        if proc.stderr is not None:
+            while True:
+                line = await proc.stderr.readline()
+                if not line:
+                    break
+                tail.append(line.decode(errors="replace").rstrip()[:300])
+        code = await proc.wait()
+    except asyncio.CancelledError:
+        return
+    except Exception:
+        return
+    secs = time.time() - started
+    if secs < LSP_EARLY_EXIT or (code and not sess._stopping):
+        log.warning("LSP %s untuk %s keluar sendiri setelah %.1f dtk (kode %s). stderr terakhir:\n%s",
+                    sess.info.id, sess.project_id, secs, code, "\n".join(tail) or "(kosong)")
+
+
 class LspService:
     def __init__(self, settings: Settings):
         self.s = settings
@@ -110,7 +146,7 @@ class LspService:
                 return None
             node, js = found
             return ServerInfo("pyright", [str(node), "--max-old-space-size=512", str(js), "--stdio"],
-                              [self.s.base_dir / ".lsp"], {})
+                              [self.s.base_dir / ".lsp", *_node_ro(node)], {})
         if kind in NODE_SERVERS:
             node = shutil.which("node")
             rel, args = NODE_SERVERS[kind]
@@ -118,7 +154,7 @@ class LspService:
             if not node or not js.is_file():
                 return None
             return ServerInfo(kind, [os.path.realpath(node), "--max-old-space-size=512", str(js), *args],
-                              [self.s.base_dir / ".lsp"], {})
+                              [self.s.base_dir / ".lsp", *_node_ro(node)], {})
         if kind == "gopls":
             exe = self.s.base_dir / ".lsp" / "bin" / "gopls"
             go = shutil.which("go")
@@ -182,7 +218,7 @@ class LspService:
             if not node or not js or not pl:
                 return None
             return ServerInfo(kind, [os.path.realpath(node), "--max-old-space-size=512", str(js), "--stdio"],
-                              [lsp, *ro(pl)], {})
+                              [lsp, *ro(pl), *_node_ro(node)], {})
         return None
 
     def status(self) -> dict:
@@ -210,7 +246,7 @@ class LspService:
         # proses hidup lama: batas waktu CPU total 2 jam (sesi idle ditutup jauh sebelum itu)
         limits = Limits(timeout=3600, memory_mb=1024, address_space_limit=False, cpu_seconds=7200, nice=10)
         proc = await asyncio.create_subprocess_exec(
-            *argv, stdin=asyncio.subprocess.PIPE, stdout=asyncio.subprocess.PIPE, stderr=asyncio.subprocess.DEVNULL,
+            *argv, stdin=asyncio.subprocess.PIPE, stdout=asyncio.subprocess.PIPE, stderr=asyncio.subprocess.PIPE,
             env=env, cwd=str(project_dir), preexec_fn=make_preexec(limits), limit=MAX_MESSAGE,
         )
         self.active += 1
@@ -223,6 +259,7 @@ class LspService:
                         info.id, project_id, rss, limit)
 
         sess._mem_task = asyncio.create_task(memory_guard(proc.pid, limit, exceeded))
+        sess._err_task = asyncio.create_task(_watch_stderr(proc, sess, time.time()))
         return sess
 
 
@@ -237,6 +274,8 @@ class LspSession:
         self._closed = False
         self._reaping = False
         self._mem_task: asyncio.Task | None = None
+        self._err_task: asyncio.Task | None = None
+        self._stopping = False
         # server yang hanya mendukung "pull diagnostics" (textDocument/diagnostic): proxy meminta diagnostik sendiri
         # setelah didOpen/didChange lalu meneruskannya ke editor sebagai publishDiagnostics biasa.
         self._pull = info.id in PULL_DIAGNOSTICS
@@ -448,6 +487,7 @@ class LspSession:
         self._closed = True
         if self._mem_task is not None:
             self._mem_task.cancel()
+        self._stopping = True  # _err_task selesai sendiri saat stderr EOF (tidak dibatalkan agar log awal tetap tercatat)
         for t in self._diag_timers.values():
             t.cancel()
         self._diag_timers.clear()
