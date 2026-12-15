@@ -20,7 +20,7 @@ llama-server juga bisa. Isi file boleh ditulis di blok kode setelah JSON agar mo
 | Tool | Izin | Keterangan |
 |---|---|---|
 | project_info, list_dir, read_file, search, list_tests | read | Inspeksi. `read_file` memberi nomor baris, maks 400 baris/panggilan |
-| update_plan | read | Rencana: id, deskripsi, file, dependensi, risiko, verifikasi, status |
+| update_plan | read | Rencana lengkap sekali (`steps`: id, deskripsi, file, dependensi, risiko, verifikasi, status), lalu perubahan saja: `done: [id]`, `status: {id: status}`, `add: [{description}]` |
 | write_file, edit_file | write | Selalu menjadi **proposal** di Approval Center (dengan diff & risiko) |
 | delete_file | delete | Peran `ai` tidak punya `delete` → selalu ditolak untuk agen |
 | build_file, run_file | build / execute | Lewat `ExecutionService.submit` (antrean, sandbox fail-closed, batas RAM/CPU/waktu) |
@@ -47,7 +47,7 @@ langsung berlaku). Hasil tool dipotong (12 000 karakter) sebelum dikirim ke mode
 - Batas: `max_steps` per task (default 30, maks `CS_AGENT_MAX_STEPS`=60), `CS_AGENT_MODEL_TIMEOUT` (600 dtk per jawaban),
   `CS_AGENT_TASK_TIMEOUT` (7200 dtk per sesi). 3 balasan berturut-turut tanpa JSON valid → FAILED.
 - Batalkan: tugas asyncio dibatalkan; job eksekusi yang sedang berjalan ikut dihentikan.
-- Konteks: hasil tool lama dipangkas bila percakapan > 48 000 karakter; file asli tetap sumber kebenaran (agen
+- Konteks: hasil tool lama dipangkas bila percakapan mendekati batas konteks model (48 000 karakter bila ukurannya tidak diketahui); file asli tetap sumber kebenaran (agen
   diminta membaca ulang).
 
 ## Laporan
@@ -65,6 +65,20 @@ langsung berlaku). Hasil tool dipotong (12 000 karakter) sebelum dikirim ke mode
 | GET | /agent/tasks/{id}/proposals | read |
 | POST | /agent/tasks/{id}/pause · /resume · /cancel | execute |
 | DELETE | /agent/tasks/{id} | execute (task tidak aktif) |
+
+## Kecepatan di llama-server (cache prompt)
+Di mesin tanpa GPU, membaca ulang konteks adalah bagian paling lambat. Sejak 1.29 agent menjaga awalan (prefix) prompt
+tetap sama antar langkah supaya llama-server hanya memproses token baru:
+- **Pemangkasan berhisteresis & dibekukan**: anggaran mengikuti ukuran konteks server (`/props` `n_ctx`), dipangkas
+  baru pada 85% anggaran, sekaligus ke 60%, lalu hasilnya disimpan di riwayat task (event `context_compact`).
+- **System prompt sama untuk semua peran**; instruksi peran dikirim sebagai pesan `[peran]` di akhir riwayat.
+- **Slot tetap per task** (`id_slot` + `cache_prompt`). Info slot ditanyakan ulang tiap ±20 detik, jadi llama-server
+  boleh dijalankan ulang dengan jumlah slot lain.
+- Templat Qwen3.5 membuang blok `<think>` dari jawaban lama; hasil tool dibungkus `<tool_response>` agar tidak terjadi.
+
+**Saran (opsional, setelan pemilik):** bila llama-server hanya melayani satu agent, tambahkan `-np 1`
+pada perintah layanannya (bukan di file preset: file itu ditimpa oleh menu Konteks model). Satu slot memakai RAM lebih sedikit dan cache prompt tidak berpindah slot.
+Akibatnya permintaan lain (AI Chat, Uji Model) mengantre selama agent menjawab.
 
 ## Keterbatasan
 - Kualitas hasil bergantung pada model; model lokal kecil sering perlu langkah lebih banyak.

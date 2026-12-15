@@ -1,5 +1,31 @@
 # Changelog
 
+## 1.29.0 — 2026-12-15
+Hasil uji AI Agent mandiri (Qwen3.5-9B di Pi 5, 110 menit, task tidak selesai): sebagian besar waktunya habis karena
+server, bukan model. **Server dan aplikasi perlu diperbarui.**
+
+### Agent lebih cepat di llama-server
+- **Cache prompt bertahan antar langkah**: riwayat dipangkas dengan histeresis (mulai 85%, sampai 60% anggaran) dan
+  dibekukan, tidak lagi dihitung ulang tiap langkah; anggaran mengikuti ukuran konteks server, bukan tetap 48 000 karakter.
+- Instruksi peran pindah dari system prompt ke akhir riwayat: ganti Perencana/Pelaksana/Peninjau tidak memproses ulang semuanya.
+- Slot llama-server tetap per task; info slot diperbarui berkala sehingga aman bila llama-server diganti ke `-np 1`.
+- Templat Qwen3.5: jawaban lama dirender sama seperti saat dibuat, jadi tidak diproses ulang.
+- **`update_plan` cukup mengirim perubahan** (`done`, `status`, `add`); sebelumnya ±42% token jawaban habis untuk menulis
+  ulang seluruh rencana. Bentuk lama (`steps`) tetap diterima.
+
+### Perbaikan
+- Risiko: kata sensitif dicocokkan per kata nama path, jadi `tokenizer.py` tidak lagi HIGH dan menahan mode Otomatis.
+- Pesan "SEARCH tidak ditemukan" menyebut baris yang menyimpang + cuplikan file bernomor.
+- LSP Python/TypeScript jalan bila node dipasang di folder home (Pi 3); stderr LSP dicatat saat keluar sendiri.
+- Statistik langkah: token baru, token cache, dan ukuran konteks dipisah; tok/dtk dihitung setelah token pertama.
+- Log: `git/status` pada proyek tanpa Git tidak lagi memenuhi server.log.
+
+### Aplikasi
+- Live → Membaca konteks menampilkan **progres nyata** (persen, token, bagian dari cache).
+- Live → Rencana menampilkan perubahan rencana di atas rencana tersimpan.
+- Log agent menampilkan ukuran konteks + persen cache per langkah, dan catatan saat konteks dipangkas.
+- Lihat konteks: tanda untuk pesan yang dipersingkat pada langkah sebelumnya.
+
 ## 1.28.2 — 2026-12-15
 Perbaikan tampilan APK saja (**backend tidak berubah**; server tidak wajib diperbarui — Pengaturan akan menampilkan
 server 1.28 · aplikasi 1.28 tanpa peringatan karena hanya beda patch). Versi dinaikkan agar nomor versi APK ikut naik.
