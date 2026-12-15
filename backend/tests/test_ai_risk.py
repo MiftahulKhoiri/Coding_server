@@ -21,6 +21,20 @@ def test_classify(path, action, old, new, level):
     assert classify_change(path, action, old, new)[0] == level
 
 
+@pytest.mark.parametrize("path,high", [
+    ("src/tokenizer.py", False), ("tokenizer.py", False), ("lexer/tokens.py", False), ("author.py", False),
+    ("src/tokenize_utils.py", False), ("authors/list.py", False),
+    ("auth.py", True), ("secrets.env", True), ("app/login_view.py", True), ("api_token.py", True),
+    ("backend/auth_service.py", True), ("ui/LoginActivity.kt", True), ("src/AuthService.kt", True),
+    ("core/password_reset.py", True), ("lib/crypto.py", True), ("x/oauth2_client.py", True),
+    ("authentication.py", True), ("jwt-utils.js", True),
+])
+def test_sensitive_path_words(path, high):
+    """Kata sensitif dicocokkan per kata nama path, bukan substring (tokenizer/author bukan HIGH)."""
+    level, reasons = classify_change(path, "write", "x = 1\n", "x = 2\n")
+    assert (level == HIGH) is high, (path, level, reasons)
+
+
 def test_high_risk_requires_confirmation(client, auth, project):
     svc = client.app.state.services
     root = svc.projects.project_dir(project)

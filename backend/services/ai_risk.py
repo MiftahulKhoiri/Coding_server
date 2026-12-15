@@ -19,8 +19,23 @@ _HIGH_NAMES = {"dockerfile", "docker-compose.yml", "docker-compose.yaml", "compo
                "makefile", ".env", "sudoers", "crontab", "id_rsa", "authorized_keys"}
 _HIGH_PARTS = {".github", "migrations", "migration", "alembic", "systemd", "deployment", "deploy", "infra",
                "terraform", "k8s", "kubernetes", "ansible", ".ssh"}
-_HIGH_WORDS = re.compile(r"auth|login|passw|secret|token|credential|permission|security|crypt|sandbox|jwt|oauth",
-                         re.I)
+# Kata sensitif dicocokkan per KATA nama path (dipisah / _ - . spasi dan camelCase), bukan substring:
+# "tokenizer.py", "author.py", "tokens.py" (token leksikal) tidak lagi dianggap HIGH.
+_HIGH_WORDS = re.compile(
+    r"auth|authn|authz|authent\w*|authori[sz]\w*|oauth\d*|login|logins|logon|passw\w*|pwd|secret|secrets|token|"
+    r"credential|credentials|creds|permission|permissions|security|crypt\w*|encrypt\w*|decrypt\w*|sandbox\w*|jwt",
+    re.I)
+_WORD_SPLIT = re.compile(r"[^A-Za-z0-9]+")
+_CAMEL = re.compile(r"[A-Z]+(?![a-z])|[A-Z]?[a-z]+|\d+")
+
+
+def _path_words(path: str) -> list[str]:
+    """Kata-kata path: segmen dipisah tanda baca, lalu camelCase (AuthService → auth, service)."""
+    return [w.lower() for seg in _WORD_SPLIT.split(path) for w in (_CAMEL.findall(seg) or [seg]) if w]
+
+
+def _sensitive_name(path: str) -> bool:
+    return any(_HIGH_WORDS.fullmatch(w) for w in _path_words(path))
 _HIGH_CODE = [
     (re.compile(r"\b(subprocess|os\.system|os\.popen|Runtime\.getRuntime|ProcessBuilder|child_process|exec\s*\()"),
      "menjalankan perintah shell/proses"),
@@ -58,7 +73,7 @@ def classify_change(path: str, action: str, old: str | None, new: str | None) ->
         level = _bump(level, HIGH); reasons.append("konfigurasi sistem/infrastruktur")
     if parts & _HIGH_PARTS:
         level = _bump(level, HIGH); reasons.append(f"folder sensitif ({', '.join(sorted(parts & _HIGH_PARTS))})")
-    if _HIGH_WORDS.search(path):
+    if _sensitive_name(path):
         level = _bump(level, HIGH); reasons.append("berkaitan dengan autentikasi/izin/keamanan")
 
     added = _added_lines(old, new)
