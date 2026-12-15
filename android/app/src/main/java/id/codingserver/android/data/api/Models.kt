@@ -436,6 +436,8 @@ import kotlinx.serialization.json.JsonElement
     val live: BenchLive? = null, val log: List<BenchLogEntry> = emptyList(),
     val mode: String = "cepat", val variants: List<BenchVariant> = emptyList(),
     val profile_decision: ProfileDecision? = null,
+    /** Revisi konteks asli yang dikirim ke model (berubah tiap panggilan); isi lewat /ai/bench/{id}/context. */
+    val context_rev: Int? = null,
 )
 @Serializable data class BenchVariant(
     val key: String = "", val label: String = "", val params: ModelPreset = ModelPreset(), val describe: String? = null,
@@ -489,6 +491,8 @@ import kotlinx.serialization.json.JsonElement
     val role: String? = null, val model: String? = null,
     /** Uji Model: jawaban penuh sejauh ini & isi prompt kasus (saat dibaca) untuk layar Live. */
     val answer: String = "", val prompt: String = "",
+    /** Revisi snapshot konteks asli panggilan model ini (server 1.28+). */
+    val context_rev: Int? = null,
 )
 @Serializable data class BenchLogEntry(val ts: Double = 0.0, val kind: String = "", val text: String = "")
 @Serializable data class BenchCase(
@@ -575,7 +579,28 @@ import kotlinx.serialization.json.JsonElement
     val live: BenchLive? = null,
     /** Apa yang sedang dikerjakan agen saat ini (untuk layar Live: editor/terminal); hanya di detail task. */
     val activity: AgentActivity? = null,
+    /** Revisi konteks asli panggilan model terakhir (server 1.28+); isi lewat /agent/tasks/{id}/context. */
+    val context_rev: Int? = null,
 )
+
+/** Metadata konteks yang dikirim ke model pada satu panggilan (lihat GET …/context, server 1.28+). */
+@Serializable data class ContextMeta(
+    val kind: String = "", val model: String? = null, val role: String? = null, val role_label: String? = null,
+    val temperature: Double? = null, val max_tokens: Int? = null, val step: Int? = null, val case: String? = null,
+    val target_path: String? = null, val continuation: Boolean = false, val rev: Int = 0, val time: Double = 0.0,
+    val messages: Int = 0, val approx_total_tokens: Int = 0, val total_chars: Int = 0, val dropped: Int = 0,
+    val compacted: Int = 0, val history_messages: Int = 0, val truncated: Boolean = false,
+    val extra: kotlinx.serialization.json.JsonElement? = null,
+)
+
+/** Satu pesan konteks persis seperti dikirim ke model. dropped = dibuang pemangkasan (tidak dikirim, tanpa isi). */
+@Serializable data class ContextMessage(
+    val index: Int? = null, val role: String = "", val label: String = "", val content: String = "",
+    val chars: Int = 0, val original_chars: Int? = null, val approx_tokens: Int = 0,
+    val compacted: Boolean = false, val dropped: Boolean = false, val truncated: Boolean = false,
+)
+
+@Serializable data class ModelContext(val meta: ContextMeta = ContextMeta(), val messages: List<ContextMessage> = emptyList())
 
 /**
  * Aktivitas agen saat ini. kind="model": model sedang menjawab (text = jawaban sejauh ini, reasoning = isi

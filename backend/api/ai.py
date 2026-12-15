@@ -183,6 +183,12 @@ def bench_get(run_id: str, _: dict = Depends(require("read")), svc: Services = D
     return svc.bench.get(run_id)
 
 
+@router.get("/bench/{run_id}/context", summary="Prompt ASLI (utuh) yang dikirim ke model untuk kasus yang sedang/"
+                                             "terakhir berjalan: meta + pesan berlabel")
+def bench_context(run_id: str, _: dict = Depends(require("read")), svc: Services = Depends(services)):
+    return svc.bench.context(run_id)
+
+
 @router.post("/bench/{run_id}/save-profile", summary="Simpan draf profil hasil kalibrasi walau belum memenuhi syarat")
 def bench_save_profile(run_id: str, _: dict = Depends(require("ai_manage")), svc: Services = Depends(services)):
     return svc.bench.save_draft(run_id)
@@ -294,6 +300,12 @@ def new_conversation(body: AIConversationIn, user: dict = Depends(require("read"
 @router.get("/conversations/{conv_id}")
 def get_conversation(conv_id: int, user: dict = Depends(require("read")), svc: Services = Depends(services)):
     return svc.ai.conversation(user, conv_id)
+
+
+@router.get("/conversations/{conv_id}/context", summary="Pesan ASLI (utuh) yang dikirim ke model untuk jawaban "
+                                                      "terakhir/yang sedang dibuat: meta + pesan berlabel")
+def conversation_context(conv_id: int, user: dict = Depends(require("read")), svc: Services = Depends(services)):
+    return svc.ai.chat_context(user, conv_id)
 
 
 @router.patch("/conversations/{conv_id}")

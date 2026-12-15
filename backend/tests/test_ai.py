@@ -119,6 +119,9 @@ def test_local_router_load_chat_switch_unload(client, auth, token):
                 break
     types = [e["type"] for e in events]
     assert types[0] == "conversation" and "reasoning" in types and types[-1] == "done", events
+    # fase "prompt" (model membaca konteks) sebelum token pertama, dengan penanda revisi konteks
+    st_prompt = [e for e in events if e["type"] == "status" and e.get("phase") == "prompt"]
+    assert st_prompt and st_prompt[0]["context_rev"] and types.index("status") < types.index("reasoning")
     text = "".join(e["text"] for e in events if e["type"] == "delta")
     assert text == "Halo dari model lokal"
     sent = STATE["last_body"]["messages"]
@@ -134,6 +137,19 @@ def test_local_router_load_chat_switch_unload(client, auth, token):
         while ws.receive_json()["type"] != "done":
             pass
     assert [m["role"] for m in STATE["last_body"]["messages"]] == ["system", "user", "assistant", "user"]
+    # konteks ASLI jawaban terakhir: sama persis dengan yang dikirim ke penyedia, berlabel
+    ctx = client.get(f"/api/v1/ai/conversations/{conv_id}/context", headers=auth).json()
+    assert [(m["role"], m["content"]) for m in ctx["messages"]] == [
+        (m["role"], m["content"]) for m in STATE["last_body"]["messages"]]
+    assert [m["label"] for m in ctx["messages"]] == ["System", "Riwayat · pengguna", "Riwayat · jawaban AI",
+                                                     "Pertanyaan"]
+    assert ctx["meta"]["kind"] == "chat" and ctx["meta"]["model"] == "Qwen3_1.7B"
+    assert ctx["meta"]["approx_total_tokens"] == sum(m["approx_tokens"] for m in ctx["messages"])
+    client.post("/api/v1/auth/users", json={"username": "ctx_lain", "password": "ctx-lain-pass1", "role": "developer"},
+                headers=auth)
+    tok2 = client.post("/api/v1/auth/login", json={"username": "ctx_lain", "password": "ctx-lain-pass1"}).json()
+    assert client.get(f"/api/v1/ai/conversations/{conv_id}/context",
+                      headers={"Authorization": f"Bearer {tok2['access_token']}"}).status_code == 404
 
     # ganti model: model lama yang kita muat dibongkar
     client.post("/api/v1/ai/apply", json={"connection_id": c["id"], "model": "Coder-7B"}, headers=auth)

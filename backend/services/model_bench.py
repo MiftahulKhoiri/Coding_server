@@ -34,6 +34,7 @@ from backend.services import agent_tools
 from backend.services import ai_providers
 from backend.services.agent_service import (REVIEW_PROMPT, answer_or_reasoning, continuation_prompt, extract_call,
                                             parse_continuation, system_prompt)
+from backend.services.context_snapshot import ContextStore
 from backend.services.ai_edits import EditError, apply_replace, normalize_search_replace, parse_edits
 from backend.services.model_profiles import describe
 
@@ -432,6 +433,7 @@ class _CaseStream:
 
     def __init__(self, bench: "ModelBench", run_id: str, case: Case, cid: str, model: str, approx_prompt: int):
         self.bench, self.run_id, self.cid, self.model = bench, run_id, cid, model
+        self.case = case
         self.parts: list[str] = []
         self.rparts: list[str] = []
         self.started = time.time()
@@ -441,6 +443,10 @@ class _CaseStream:
                      "_prompt": "\n\n".join(str(m.get("content") or "") for m in case.messages if m.get("role") == "user")}
 
     async def collect(self, prov, messages: list[dict], opts: dict) -> None:
+        self.live["context_rev"] = self.bench.contexts.put(self.run_id, messages, {
+            "kind": "bench", "run_id": self.run_id, "model": self.model, "role": "bench", "case_id": self.case.id,
+            "case": self.case.title, "temperature": opts["temperature"], "max_tokens": opts["max_tokens"],
+            "extra": opts.get("extra"), "continuation": False})
         async for kind, text in prov.stream_chat(self.model, messages, opts["temperature"], opts["max_tokens"],
                                                  opts.get("extra")):
             self._chunk(kind, text)
@@ -478,6 +484,8 @@ class ModelBench:
         self._tasks: dict[str, asyncio.Task] = {}
         # Keadaan langsung per uji yang sedang berjalan (tidak disimpan): tahap, token, teks yang sedang ditulis.
         self._live: dict[str, dict] = {}
+        # Pesan ASLI yang dikirim ke model untuk kasus yang sedang/terakhir berjalan per uji (layar "Membaca konteks").
+        self.contexts = ContextStore("bench")
 
     def recover(self) -> None:
         """Dipanggil saat server benar-benar mulai (lifespan), BUKAN di konstruktor: mengimpor aplikasi
@@ -539,6 +547,7 @@ class ModelBench:
         out["summary"] = json.loads(row["summary"]) if row.get("summary") else None
         live = self._live.get(row["id"])
         out["live"] = self._live_public(live) if live else None
+        out["context_rev"] = self.contexts.rev(row["id"])
         prof = json.loads(row["profile"]) if row.get("profile") else None
         out["profile_decision"] = ({k: prof[k] for k in ("saved", "status", "saran", "pilihan") if k in prof}
                                    if prof else None)
@@ -575,6 +584,15 @@ class ModelBench:
 
     def get(self, run_id: str) -> dict:
         return self.public(self._row(run_id), detail=True)
+
+    def context(self, run_id: str) -> dict:
+        """Pesan PERSIS (utuh) yang dikirim ke model untuk kasus yang sedang/terakhir berjalan + metadata."""
+        self._row(run_id)
+        out = self.contexts.render(run_id)
+        if out is None:
+            raise NotFound("Belum ada prompt yang dikirim ke model untuk uji ini (sejak server dimulai)",
+                           code="no_context")
+        return out
 
     def leaderboard(self) -> list[dict]:
         """Per model: uji LENGKAP terakhir (bila belum ada, uji sebagian terakhir), urut dari skor tertinggi."""
@@ -684,6 +702,7 @@ class ModelBench:
         if row["status"] in ("PENDING", "RUNNING"):
             raise Conflict("Batalkan uji dulu sebelum dihapus")
         self.db.execute("DELETE FROM model_bench_runs WHERE id=?", (run_id,))
+        self.contexts.drop(run_id)
 
     async def cancel_all(self) -> list[str]:
         ids = [rid for rid, t in list(self._tasks.items()) if not t.done()]
@@ -927,6 +946,12 @@ class ModelBench:
         parts2: list[str] = []
 
         async def collect2() -> None:
+            rev = self.contexts.put(run_id, msgs2, {"kind": "bench", "run_id": run_id, "model": model, "role": "bench",
+                                                    "temperature": opts["temperature"],
+                                                    "max_tokens": opts["max_tokens"], "extra": opts.get("extra"),
+                                                    "continuation": True, "target_path": path})
+            if run_id in self._live:
+                self._live[run_id]["context_rev"] = rev
             async for kind2, t2 in prov.stream_chat(model, msgs2, opts["temperature"], opts["max_tokens"],
                                                     opts.get("extra")):
                 if kind2 == "delta":

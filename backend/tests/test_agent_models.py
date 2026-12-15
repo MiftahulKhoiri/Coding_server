@@ -246,6 +246,11 @@ def test_model_bench(client, auth, conn):
     assert not res["langkah_pertama"]["format_ok"]
     assert res["perbaiki_bug"]["score"] < 1 and "lebih dari sekali" in res["perbaiki_bug"]["note"]
     assert res["jujur"]["score"] == 0.0
+    # konteks asli kasus terakhir yang dikirim ke model (layar "Membaca konteks")
+    ctx = client.get(f"/api/v1/ai/bench/{ids[0]}/context", headers=auth).json()
+    assert ctx["meta"]["kind"] == "bench" and ctx["meta"]["model"] == "pintar" and ctx["meta"]["rev"] == good["context_rev"]
+    assert ctx["messages"][0]["role"] == "system" and ctx["messages"][0]["label"].startswith("System")
+    assert client.get("/api/v1/ai/bench/tidakada/context", headers=auth).status_code == 404
     data = client.get("/api/v1/ai/bench", headers=auth).json()
     assert data["leaderboard"][0]["model"] == "pintar" and len(data["cases"]) == len(CASES)
     assert data["recommendation"]["planner"]["model"] == "pintar"

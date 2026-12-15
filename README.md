@@ -8,7 +8,7 @@ menguji, dan memperbaiki kode dari HP. Kodenya tersimpan dan dijalankan di Pi, d
 
 | | |
 |---|---|
-| Versi server | **1.27.0** (FastAPI, Python 3) |
+| Versi server | **1.28.0** (FastAPI, Python 3) · versi aplikasi = versi server (+ nomor build CI) |
 | Aplikasi | Android 8.0+ (Kotlin + Jetpack Compose), dibangun otomatis oleh GitHub Actions |
 | Platform uji | Raspberry Pi 5 16 GB · Raspberry Pi 3 B+ 1 GB · Debian 13 (trixie) aarch64 |
 | Port bawaan | `8800` · API `/api/v1` · dokumentasi interaktif `/docs` (nyalakan `CS_API_DOCS=true`) · pratinjau HTML `8801` |
@@ -337,6 +337,14 @@ Task tersimpan di database dengan checkpoint. **Jeda** langsung berhenti (juga s
 tambahan langkah. Bila server restart, task dijeda dan bisa dilanjutkan. Proses agen juga bisa dipantau dari
 notifikasi Android. Model lokal kecil di Pi cukup lambat (±1–5 token/detik), jadi task besar bisa memakan
 puluhan menit. Detail ada di [docs/AI_AGENT.md](docs/AI_AGENT.md).
+
+**Konteks asli (layar Live → "Membaca konteks")**: saat model membaca prompt, layar Live menampilkan pesan yang
+BENAR-BENAR dikirim ke model (utuh, satu lembar per pesan: System + prompt peran, Tugas, Hasil tool · run_file,
+Jawaban model, …) beserta model, peran, temperature, max_tokens dan perkiraan token. Pesan yang dipangkas atau
+dibuang pemangkasan riwayat ditandai. Tombol **Lihat konteks** membuka konteks panggilan terakhir layar penuh
+(bisa digulir & disalin) walau tahapnya sudah lewat. Berlaku untuk AI Agent, Uji Model, dan AI Chat. API:
+`GET /api/v1/agent/tasks/{id}/context`, `GET /api/v1/ai/bench/{id}/context`, `GET /api/v1/ai/conversations/{id}/context`
+(disimpan di memori server: konteks panggilan terakhir per task/uji/percakapan sejak server dimulai).
 
 ---
 

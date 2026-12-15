@@ -27,6 +27,7 @@ from backend.database.db import Database
 from backend.services import agent_tools, ai_providers
 from backend.services.agent_tools import NeedsApproval, ToolContext, ToolError
 from backend.services.ai_fallback import is_quota_error
+from backend.services.context_snapshot import ContextStore
 
 log = get_logger("agent")
 
@@ -393,6 +394,8 @@ class AgentService:
         # Aktivitas terakhir per task untuk layar "Live" aplikasi (tool yang sedang/terakhir dijalankan, di memori).
         self._activity: dict[str, dict] = {}
         self._act_seq = 0
+        # Konteks ASLI yang dikirim ke model pada panggilan terakhir per task (layar "Membaca konteks").
+        self.contexts = ContextStore("agent")
         # Pemantau WebSocket per task: dibangunkan setiap ada event/perubahan status (tanpa polling klien).
         self._watchers: dict[str, set[asyncio.Event]] = {}
 
@@ -466,6 +469,7 @@ class AgentService:
                                        "steps_used", "created_at", "started_at", "updated_at", "finished_at",
                                        "last_activity")}
         out["auto_apply"] = bool(row.get("auto_apply"))
+        out["context_rev"] = self.contexts.rev(row["id"])  # penanda kecil saja; isi konteks lewat /context
         end = row.get("finished_at") or (_now() if row.get("status") not in TERMINAL else row.get("updated_at"))
         out["duration"] = round(end - row["started_at"], 1) if row.get("started_at") and end else None
         pend = self.db.one("SELECT COUNT(*) AS n FROM ai_proposals WHERE task_id=? AND status='pending'", (row["id"],))
@@ -585,6 +589,15 @@ class AgentService:
     def get(self, user: dict, task_id: str) -> dict:
         return self.public(self._owned(task_id, user), detail=True)
 
+    def context(self, user: dict, task_id: str) -> dict:
+        """Pesan PERSIS yang dikirim ke model pada panggilan terakhir task ini (utuh) + metadata."""
+        self._owned(task_id, user)
+        out = self.contexts.render(task_id)
+        if out is None:
+            raise NotFound("Belum ada konteks yang dikirim ke model untuk task ini (sejak server dimulai)",
+                           code="no_context")
+        return out
+
     def events(self, user: dict, task_id: str, after: int = 0, limit: int = 200) -> list[dict]:
         self._owned(task_id, user)
         rows = self.db.all("SELECT id, ts, kind, data FROM agent_events WHERE task_id=? AND id>? ORDER BY id LIMIT ?",
@@ -675,6 +688,7 @@ class AgentService:
         with self.db.tx() as c:
             c.execute("DELETE FROM agent_events WHERE task_id=?", (task_id,))
             c.execute("DELETE FROM agent_tasks WHERE id=?", (task_id,))
+        self.contexts.drop(task_id)
 
     def on_proposal_decided(self, task_id: str | None) -> None:
         """Dipanggil setelah pengguna memutuskan proposal: lanjutkan otomatis bila tak ada lagi yang pending."""
@@ -870,13 +884,16 @@ class AgentService:
         return False
 
     async def _ask_model(self, task_id: str, messages: list[dict], target: tuple[str, str],
-                         role: str = "executor", target_path: str | None = None) -> tuple[str, str, dict]:
+                         role: str = "executor", target_path: str | None = None,
+                         history: list[dict] | None = None) -> tuple[str, str, dict]:
+        """history = riwayat lengkap sebelum dipangkas (hanya untuk menandai pesan yang dipangkas di snapshot)."""
         ai = self.svc.ai
         cid, model = target
         live = {"phase": "loading", "role": role, "model": model, "started": time.time(), "tokens": 0,
                 "reasoning_tokens": 0, "first_token_s": None, "tps": None, "text": "",
                 "approx_prompt_tokens": sum(len(str(m.get("content") or "")) for m in messages) // 4,
-                "_act_id": self._next_act_id(), "_target_path": target_path}
+                "_act_id": self._next_act_id(), "_target_path": target_path,
+                "_history": history if history is not None else messages}
         self._live[task_id] = live
         # Model ONLINE yang kuotanya habis dilewati / diganti cadangan (AI Pengaturan → Cadangan model online);
         # langkah diulang dengan model cadangan memakai riwayat yang sama, jadi task berlanjut.
@@ -968,6 +985,7 @@ class AgentService:
         extra_chunks = [-1]  # >=0: tool call sudah lengkap; sisa potongan diabaikan, stream diputus setelah tenggang
 
         async def collect() -> None:
+            self._snapshot_context(task_id, live, messages, model, role, temp, max_tok, extra)
             async for kind, text in prov.stream_chat(model, messages, temp, max_tok, extra):
                 now = time.time()
                 if extra_chunks[0] >= 0:
@@ -1059,6 +1077,18 @@ class AgentService:
                  "temperature": temp}
         return text, model, stats
 
+    def _snapshot_context(self, task_id: str, live: dict, sent: list[dict], model: str, role: str, temp,
+                          max_tok, extra) -> None:
+        """Catat pesan yang PERSIS akan dikirim ke stream_chat (dipanggil tepat sebelum setiap permintaan)."""
+        try:
+            step = int(self._row(task_id)["steps_used"]) + 1
+        except (AppError, KeyError, TypeError, ValueError):
+            step = None
+        meta = {"kind": "agent", "task_id": task_id, "model": model, "role": role,
+                "role_label": ROLE_LABEL.get(role, role), "temperature": temp, "max_tokens": max_tok,
+                "extra": extra, "step": step, "target_path": live.get("_target_path")}
+        live["context_rev"] = self.contexts.put(task_id, sent, meta, live.get("_history"))
+
     async def _ask_file_content(self, task_id: str, messages: list[dict], target: tuple[str, str], role: str,
                                 path: str) -> str | None:
         """Lanjutan write_file: minta HANYA isi file. Tidak dihitung sebagai langkah task."""
@@ -1066,7 +1096,8 @@ class AgentService:
         messages.append({"role": "user", "content": ask})
         self._update(task_id, current_op=f"Meminta isi {path} dari model", last_activity=_now())
         try:
-            text, model, stats = await self._ask_model(task_id, self._compact(messages), target, role, target_path=path)
+            text, model, stats = await self._ask_model(task_id, self._compact(messages), target, role, target_path=path,
+                                                       history=messages)
         except (AppError, asyncio.TimeoutError):
             messages.pop()
             return None
@@ -1173,7 +1204,8 @@ class AgentService:
         self._update(task_id, current_op=f"{ROLE_LABEL[role]} ({target[1]}) sedang berpikir…", last_activity=_now())
         self._event(task_id, "thinking", {"step": st.steps_used + 1, "role": role, "model": target[1]})
         try:
-            text, model, stats = await self._ask_model(task_id, self._compact(st.messages), target, role)
+            text, model, stats = await self._ask_model(task_id, self._compact(st.messages), target, role,
+                                                       history=st.messages)
         except (AppError, asyncio.TimeoutError) as e:
             self._on_model_error(st, e, target)  # melempar kembali bila tidak bisa dieskalasi
             return _AGAIN

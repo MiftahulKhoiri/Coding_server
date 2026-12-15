@@ -170,7 +170,8 @@ fun AiChatScreen(vm: AppViewModel, editor: EditorController, onOpenModels: () ->
                 liveClient, ui.projectId ?: project?.id, ui.title, msg?.content.orEmpty(), msg?.reasoning.orEmpty(),
                 msg?.model?.ifBlank { null } ?: status?.model.orEmpty(), streaming = ui.busy && msg?.streaming != false,
                 loadingModel = loadingModel, conversationId = ui.conversationId,
-                turn = ui.messages.count { it.role == "assistant" }, onClose = { showLive = false })
+                turn = ui.messages.count { it.role == "assistant" }, phase = msg?.phase.orEmpty(),
+                contextRev = msg?.contextRev, onClose = { showLive = false })
         }
         Text(ui.title, style = MaterialTheme.typography.labelMedium, modifier = Modifier.padding(horizontal = 12.dp), maxLines = 1)
         HorizontalDivider()

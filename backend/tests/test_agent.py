@@ -772,3 +772,55 @@ def test_loop_pause_between_steps_and_resume(client, auth, project, model, monke
     t = wait_status(client, auth, tid, {"COMPLETED", "FAILED"})
     assert t["status"] == "COMPLETED" and t["steps_used"] == 2, t
 
+
+
+# ---------------- konteks asli untuk layar "Membaca konteks" ----------------
+def test_context_snapshot_equals_sent_messages_and_access(client, auth, project, model):
+    SCRIPT.extend([J("project_info"), J("finish", summary="ok", limitations="-")])
+    tid = client.post("/api/v1/agent/tasks", json={"project_id": project, "description": "Lihat konteks"},
+                      headers=auth).json()["id"]
+    t = wait_status(client, auth, tid, {"COMPLETED", "FAILED"})
+    assert t["status"] == "COMPLETED", t
+    ctx = client.get(f"/api/v1/agent/tasks/{tid}/context", headers=auth).json()
+    sent = [m for m in ctx["messages"] if not m["dropped"]]
+    assert [(m["role"], m["content"]) for m in sent] == [(m["role"], m["content"]) for m in SEEN[-1]["messages"]]
+    assert [m["index"] for m in sent] == list(range(len(sent)))
+    labels = [m["label"] for m in sent]
+    assert labels[0].startswith("System") and labels[1] == "Tugas"
+    assert "Hasil tool · project_info" in labels and "Jawaban model" in labels
+    assert "Lihat konteks" in sent[1]["content"]
+    meta = ctx["meta"]
+    assert meta["model"] == "coder" and meta["role"] in ("planner", "executor", "reviewer")
+    assert meta["max_tokens"] and meta["temperature"] is not None and meta["step"] >= 1
+    assert meta["approx_total_tokens"] == sum(m["approx_tokens"] for m in sent) and not meta["truncated"]
+    assert t["context_rev"] == meta["rev"]
+    # isi konteks TIDAK ikut di status task (hanya penanda revisi)
+    assert "messages" not in json.dumps(t.get("live") or {})
+    # pengguna lain tidak boleh melihat konteks task orang lain
+    client.post("/api/v1/auth/users", json={"username": "ctx_dev", "password": "ctx-dev-pass1", "role": "developer"},
+                headers=auth)
+    tok = client.post("/api/v1/auth/login", json={"username": "ctx_dev", "password": "ctx-dev-pass1"}).json()
+    h = {"Authorization": f"Bearer {tok['access_token']}"}
+    assert client.get(f"/api/v1/agent/tasks/{tid}/context", headers=h).status_code == 404
+    assert client.get("/api/v1/agent/tasks/tidakada/context", headers=auth).status_code == 404
+
+
+def test_context_snapshot_marks_compacted_messages(client, auth, project, model, monkeypatch):
+    """Riwayat melebihi anggaran: pesan yang dipangkas/dibuang _compact ditandai, yang terkirim tetap sama persis."""
+    from backend.services import agent_service
+    monkeypatch.setattr(agent_service, "CONTEXT_BUDGET", 9000)
+    client.put("/api/v1/files/write", json={"project_id": project, "path": "besar.py",
+                                            "content": "".join(f"x{i} = {i}\n" for i in range(600))}, headers=auth)
+    SCRIPT.extend([J("read_file", path="besar.py"), J("read_file", path="besar.py"), J("read_file", path="besar.py"),
+                   J("finish", summary="ok", limitations="-")])
+    tid = client.post("/api/v1/agent/tasks", json={"project_id": project, "description": "baca besar"},
+                      headers=auth).json()["id"]
+    assert wait_status(client, auth, tid, {"COMPLETED", "FAILED"})["status"] == "COMPLETED"
+    ctx = client.get(f"/api/v1/agent/tasks/{tid}/context", headers=auth).json()
+    sent = [m for m in ctx["messages"] if not m["dropped"]]
+    assert [m["content"] for m in sent] == [m["content"] for m in SEEN[-1]["messages"]]
+    marked = [m for m in ctx["messages"] if m["compacted"]]
+    assert marked and ctx["meta"]["dropped"] + ctx["meta"]["compacted"] == len(marked)
+    for m in marked:
+        assert m["original_chars"] > m["chars"]
+    assert ctx["meta"]["history_messages"] == ctx["meta"]["messages"] + ctx["meta"]["dropped"]

@@ -33,6 +33,7 @@ from backend.services import ai_providers
 from backend.services.ai_fallback import CONTINUE_PROMPT, OnlineFallback, is_quota_error
 from backend.services.ai_providers import PRESETS, Provider, env_connection_kind, make_provider, normalize_base
 from backend.services.agent_prompts import AgentPrompts
+from backend.services.context_snapshot import ContextStore
 from backend.services.model_profiles import ModelProfiles
 from backend.services.file_service import FileService
 from backend.services.secret_store import SecretStore
@@ -87,6 +88,7 @@ class AIService:
         from backend.services.chat_jobs import ChatJobs
 
         self.jobs = ChatJobs()  # jawaban chat yang berjalan di server (lepas dari koneksi aplikasi)
+        self.chat_contexts = ContextStore("chat")  # pesan asli yang dikirim untuk jawaban terakhir per percakapan
         self.state: dict = {"status": "idle", "connection_id": None, "model": None, "message": "",
                             "loaded_by_us": False, "last_activity": 0.0, "target": None}
         # Model llama-server yang dimuat untuk agent / Uji Model (selain model chat aktif): (cid, model) -> terakhir dipakai
@@ -637,6 +639,16 @@ class AIService:
             r["generating"] = self.jobs.generating(r["id"])
         return rows
 
+    def chat_context(self, user: dict, conv_id: int) -> dict:
+        """Pesan PERSIS (utuh) yang dikirim ke model untuk jawaban terakhir/yang sedang dibuat di percakapan ini."""
+        if not self.db.one("SELECT id FROM ai_conversations WHERE id=? AND user_id=?", (conv_id, user["id"])):
+            raise NotFound("Percakapan tidak ditemukan")
+        out = self.chat_contexts.render(conv_id)
+        if out is None:
+            raise NotFound("Belum ada konteks yang dikirim ke model untuk percakapan ini (sejak server dimulai)",
+                           code="no_context")
+        return out
+
     def conversation(self, user: dict, conv_id: int) -> dict:
         c = self.db.one("SELECT * FROM ai_conversations WHERE id=? AND user_id=?", (conv_id, user["id"]))
         if not c:
@@ -662,6 +674,7 @@ class AIService:
         with self.db.tx() as c:
             c.execute("DELETE FROM ai_messages WHERE conversation_id=?", (conv_id,))
             c.execute("DELETE FROM ai_conversations WHERE id=?", (conv_id,))
+        self.chat_contexts.drop(conv_id)
 
     def _add_message(self, conv_id: int, role: str, content: str, reasoning: str = "", model: str = "") -> int:
         cur = self.db.execute("INSERT INTO ai_messages(conversation_id, role, content, reasoning, model, created_at) "
@@ -854,6 +867,13 @@ class AIService:
                 msgs = [*messages, {"role": "assistant", "content": "".join(answer)},
                         {"role": "user", "content": CONTINUE_PROMPT}]
             msgs, temp, max_tok, extra, _ = request_for(row, model, msgs)
+            # Pesan PERSIS yang dikirim (layar "Membaca konteks"); event status ini = fase "prompt" di aplikasi.
+            rev = self.chat_contexts.put(conv_id, msgs, {
+                "kind": "chat", "conversation_id": conv_id, "model": model, "role": "chat", "temperature": temp,
+                "max_tokens": max_tok, "extra": extra, "continuation": bool(answer)})
+            yield {"type": "status", "phase": "prompt", "context_rev": rev,
+                   "approx_prompt_tokens": sum(len(str(m.get("content") or "")) for m in msgs) // 4,
+                   "text": f"{model} membaca konteks…"}
             fast = ai_providers.rate_limit_fast_fail.set(i < len(cands) - 1)
             try:
                 async for kind, text in prov.stream_chat(model, msgs, temp, max_tok, extra):

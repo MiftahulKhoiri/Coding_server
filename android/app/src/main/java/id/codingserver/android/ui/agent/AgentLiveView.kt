@@ -107,7 +107,8 @@ private val CodeStyle = TextStyle(fontFamily = FontFamily.Monospace, fontSize = 
 fun AgentLiveScreen(c: ApiClient, task: AgentTask, events: List<AgentEvent>, statusText: String, onClose: () -> Unit) {
     val sheets = remember(task.description, events.size) { readingSheets(task.description, events) }
     val mode = liveMode(task.activity, statusText, task.current_op, sheets)
-    LiveScreen(c, task, mode, onClose) { LiveBottomBar(task, events) }
+    val src = ContextSource(task.context_rev ?: task.live?.context_rev) { c.api.agentContext(task.id) }
+    LiveScreen(c, task, mode, onClose, src) { LiveBottomBar(task, events) }
 }
 
 /**
@@ -115,7 +116,12 @@ fun AgentLiveScreen(c: ApiClient, task: AgentTask, events: List<AgentEvent>, sta
  * [mode] menentukan adegan (editor, terminal, otak, kertas, RAM, …).
  */
 @Composable
-fun LiveScreen(c: ApiClient, task: AgentTask, mode: LiveMode, onClose: () -> Unit, bottom: @Composable () -> Unit) {
+fun LiveScreen(c: ApiClient, task: AgentTask, rawMode: LiveMode, onClose: () -> Unit, context: ContextSource? = null,
+               bottom: @Composable () -> Unit) {
+    // Konteks ASLI yang dikirim ke model (diambil hanya saat revisinya berubah); tahap Membaca memakai isinya.
+    val cs = rememberModelContext(context)
+    val mode = if (rawMode is LiveMode.Reading) readingWithContext(rawMode, cs.ctx) else rawMode
+    var viewer by remember { mutableStateOf<Int?>(null) }
     Dialog(onDismissRequest = onClose,
            properties = DialogProperties(usePlatformDefaultWidth = false, decorFitsSystemWindows = false)) {
         // Editor/terminal tetap tampil minimal beberapa detik: langkah tool sering selesai dalam sekejap dan
@@ -136,7 +142,8 @@ fun LiveScreen(c: ApiClient, task: AgentTask, mode: LiveMode, onClose: () -> Uni
         val fc = liveFrameColors()
         // Bingkai (latar luar, header, bar bawah) ikut tema aplikasi; adegan tampil di "panggung" gelap.
         Column(Modifier.fillMaxSize().background(fc.background).statusBarsPadding().navigationBarsPadding()) {
-            LiveTopBar(task, shown, onClose, fc)
+            val canView = context?.rev != null || shown is LiveMode.Reading
+            LiveTopBar(task, shown, onClose, fc, onContext = if (canView) ({ viewer = 0 }) else null)
             Box(Modifier.weight(1f).fillMaxWidth().padding(horizontal = 6.dp, vertical = 6.dp)
                 .clip(RoundedCornerShape(14.dp)).background(fc.stage)) {
                 AnimatedContent(
@@ -153,13 +160,23 @@ fun LiveScreen(c: ApiClient, task: AgentTask, mode: LiveMode, onClose: () -> Uni
                         is LiveMode.StepNote -> LiveStepNote(task, m)
                         is LiveMode.Answer -> LiveAnswer(task, m)
                         is LiveMode.Waiting -> LiveWaiting(task, m)
-                        is LiveMode.Reading -> LiveReading(task, m)
+                        is LiveMode.Reading -> LiveReading(task, m) { i -> viewer = i }
                         is LiveMode.Planning -> LivePlanning(task, m)
                         is LiveMode.Loading -> LiveLoading(task, m)
                     }
                 }
             }
             bottom()
+        }
+        viewer?.let { start ->
+            val ctx = cs.ctx
+            val r = shown as? LiveMode.Reading
+            when {
+                ctx != null -> ContextViewer(contextSheets(ctx), contextMetaLine(ctx.meta), false, start) { viewer = null }
+                r != null -> ContextViewer(r.sheets, r.meta, r.reconstructed, start) { viewer = null }
+                else -> ContextViewer(emptyList(), if (cs.failed) "Gagal mengambil konteks dari server" else "Memuat…",
+                                      false) { viewer = null }
+            }
         }
     }
 }
@@ -171,12 +188,13 @@ fun LiveScreen(c: ApiClient, task: AgentTask, mode: LiveMode, onClose: () -> Uni
 @Composable
 fun ChatLiveScreen(c: ApiClient, projectId: String?, title: String, content: String, reasoning: String, model: String,
                    streaming: Boolean, loadingModel: String? = null, conversationId: Int? = null, turn: Int = 0,
-                   onClose: () -> Unit) {
+                   phase: String = "", contextRev: Int? = null, onClose: () -> Unit) {
     val task = AgentTask(id = "chat:${conversationId ?: "baru"}", project_id = projectId.orEmpty(), title = title,
                          status = if (streaming) "EXECUTING" else "COMPLETED", steps_used = turn)
     val mode = if (streaming && content.isBlank() && reasoning.isBlank() && loadingModel != null)
-        LiveMode.Loading(loadingModel, loadingModel) else chatLiveMode(content, reasoning, model, streaming)
-    LiveScreen(c, task, mode, onClose) {
+        LiveMode.Loading(loadingModel, loadingModel) else chatLiveMode(content, reasoning, model, streaming, phase)
+    val src = conversationId?.let { id -> ContextSource(contextRev) { c.api.aiChatContext(id) } }
+    LiveScreen(c, task, mode, onClose, src) {
         val fc = liveFrameColors()
         Row(Modifier.fillMaxWidth().background(fc.bar).padding(horizontal = 12.dp, vertical = 8.dp),
             verticalAlignment = Alignment.CenterVertically) {
@@ -207,7 +225,8 @@ fun BenchLiveScreen(c: ApiClient, runId: String, onClose: () -> Unit) {
         progress = if (r != null && r.total_cases > 0) r.done_cases.toDouble() / r.total_cases else 0.0,
         current_op = r?.current.orEmpty(), steps_used = r?.done_cases ?: 0, max_steps = r?.total_cases ?: 0, live = r?.live,
     )
-    LiveScreen(c, task, benchLiveMode(r?.live, r?.status ?: "PENDING"), onClose) {
+    val src = ContextSource(r?.live?.context_rev ?: r?.context_rev) { c.api.benchContext(runId) }
+    LiveScreen(c, task, benchLiveMode(r?.live, r?.status ?: "PENDING"), onClose, src) {
         LiveBottomBar(task, emptyList(), unit = "kasus")
     }
 }
@@ -220,7 +239,8 @@ private fun Blink(content: @Composable (Float) -> Unit) {
 }
 
 @Composable
-private fun LiveTopBar(task: AgentTask, mode: LiveMode, onClose: () -> Unit, fc: LiveFrameColors) {
+private fun LiveTopBar(task: AgentTask, mode: LiveMode, onClose: () -> Unit, fc: LiveFrameColors,
+                       onContext: (() -> Unit)? = null) {
     Row(Modifier.fillMaxWidth().background(fc.bar).padding(start = 12.dp, end = 4.dp, top = 6.dp, bottom = 6.dp),
         verticalAlignment = Alignment.CenterVertically) {
         val running = task.status !in setOf("COMPLETED", "FAILED", "CANCELLED", "PAUSED")
@@ -242,6 +262,7 @@ private fun LiveTopBar(task: AgentTask, mode: LiveMode, onClose: () -> Unit, fc:
         Spacer(Modifier.width(8.dp))
         Text(task.title, color = fc.dim, fontSize = 12.sp, maxLines = 1, overflow = TextOverflow.Ellipsis,
              modifier = Modifier.weight(1f))
+        if (onContext != null) IconButton(onClick = onContext) { Icon(LiveIcons.Read, "Lihat konteks", tint = fc.onBar) }
         IconButton(onClick = onClose) { Icon(Icons.Default.Close, "Tutup", tint = fc.onBar) }
     }
     val prog by animateFloatAsState(task.progress.toFloat().coerceIn(0f, 1f), tween(800), label = "prog")

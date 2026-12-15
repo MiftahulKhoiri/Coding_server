@@ -1,6 +1,8 @@
 package id.codingserver.android.ui.agent
 
 import id.codingserver.android.data.api.AgentActivity
+import id.codingserver.android.data.api.ContextMeta
+import id.codingserver.android.data.api.ModelContext
 import kotlinx.serialization.json.JsonArray
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
@@ -22,8 +24,13 @@ sealed interface LiveMode {
         override val key get() = "think"
     }
 
-    /** Model membaca konteks (prompt): lembar-lembar catatan berisi isi sebenarnya yang dibaca. */
-    data class Reading(val who: String, val sheets: List<LiveSheet>) : LiveMode {
+    /**
+     * Model membaca konteks (prompt): satu lembar catatan per pesan yang dikirim ke model.
+     * [meta] = baris ringkas (model · peran · temp · max_tokens · ±token). [reconstructed] = isi bukan konteks asli dari
+     * server (server lama / endpoint gagal) melainkan rekonstruksi dari log.
+     */
+    data class Reading(val who: String, val sheets: List<LiveSheet>, val meta: String = "",
+                       val reconstructed: Boolean = false) : LiveMode {
         override val key get() = "read"
     }
 
@@ -72,8 +79,74 @@ sealed interface LiveMode {
 val PROCESS_TOOLS = setOf("run_file", "build_file", "run_tests", "install_deps")
 private val WRITE_TOOLS = setOf("write_file", "edit_file")
 
-/** Satu lembar catatan yang "dibaca" model: judul + isi sebenarnya. */
-data class LiveSheet(val title: String, val text: String)
+/**
+ * Satu lembar catatan yang "dibaca" model: judul + isi. Untuk konteks asli juga peran pesan (system/user/assistant),
+ * perkiraan token, dan tanda pemangkasan riwayat ([compacted] = isinya dipangkas, [dropped] = tidak dikirim sama sekali).
+ */
+data class LiveSheet(
+    val title: String, val text: String, val role: String = "", val tokens: Int = 0,
+    val compacted: Boolean = false, val dropped: Boolean = false, val originalChars: Int? = null,
+    val truncated: Boolean = false,
+)
+
+/** Lembar dari konteks ASLI yang dikirim ke model (GET …/context). */
+fun contextSheets(ctx: ModelContext): List<LiveSheet> = ctx.messages.map { m ->
+    LiveSheet(m.label.ifBlank { m.role.ifBlank { "Pesan" } }, if (m.dropped) "" else m.content, m.role, m.approx_tokens,
+              compacted = m.compacted, dropped = m.dropped, originalChars = m.original_chars, truncated = m.truncated)
+}
+
+private fun num(d: Double): String = d.toString().removeSuffix(".0")
+
+/** Baris meta di atas lembar: model · peran · langkah · temp · max_tokens · total ±token (· pemangkasan). */
+fun contextMetaLine(meta: ContextMeta): String {
+    val role = when {
+        meta.kind == "bench" -> meta.case?.let { "Uji: $it" } ?: "Uji Model"
+        meta.kind == "chat" -> "AI Chat"
+        else -> meta.role_label ?: meta.role?.let(::roleName)
+    }
+    val cut = listOfNotNull(meta.compacted.takeIf { it > 0 }?.let { "$it dipangkas" },
+                            meta.dropped.takeIf { it > 0 }?.let { "$it tidak dikirim" }).joinToString(", ")
+    return listOfNotNull(
+        meta.model?.takeIf { it.isNotBlank() }, role?.takeIf { it.isNotBlank() },
+        meta.step?.let { "langkah $it" }, if (meta.continuation) "lanjutan" else null,
+        meta.temperature?.let { "temp ${num(it)}" }, meta.max_tokens?.let { "max_tokens $it" },
+        "total ±${meta.approx_total_tokens} token", cut.ifBlank { null },
+        if (meta.truncated) "dipotong batas 2 MB" else null,
+    ).joinToString(" · ")
+}
+
+/** Keterangan kecil di lembar: peran pesan, ±token, dan tanda pemangkasan. */
+fun sheetCaption(sh: LiveSheet): String = listOfNotNull(
+    sh.role.takeIf { it.isNotBlank() },
+    if (sh.dropped) null else "±${sh.tokens} token",
+    when {
+        sh.dropped -> "TIDAK DIKIRIM — dibuang pemangkasan riwayat" + (sh.originalChars?.let { " ($it karakter)" } ?: "")
+        sh.compacted -> "DIPANGKAS" + (sh.originalChars?.let { " dari $it karakter" } ?: "")
+        else -> null
+    },
+    if (sh.truncated) "terpotong (batas ukuran respons)" else null,
+).joinToString(" · ")
+
+/**
+ * Isi lembar dipecah per paragraf/blok (dibatasi [maxLines] baris per blok) agar LazyColumn hanya menggambar blok
+ * yang terlihat: teks ratusan ribu karakter tetap lancar digulir. Gabungan blok (dengan "\n") = teks asli.
+ */
+fun contextBlocks(text: String, maxLines: Int = 40): List<String> {
+    if (text.isEmpty()) return emptyList()
+    val out = mutableListOf<String>()
+    val cur = mutableListOf<String>()
+    for (line in text.split('\n')) {
+        cur += line
+        if (cur.size >= maxLines || (line.isBlank() && cur.size > 1)) { out += cur.joinToString("\n"); cur.clear() }
+    }
+    if (cur.isNotEmpty()) out += cur.joinToString("\n")
+    return out
+}
+
+/** Lembar Membaca diisi konteks asli bila tersedia; bila tidak, tetap rekonstruksi dari log. */
+fun readingWithContext(m: LiveMode.Reading, ctx: ModelContext?): LiveMode.Reading =
+    if (ctx == null || ctx.messages.isEmpty()) m
+    else m.copy(sheets = contextSheets(ctx), meta = contextMetaLine(ctx.meta), reconstructed = false)
 
 /**
  * Lembar bacaan dari log task: deskripsi tugas, isi file yang sudah dibaca agen (terbaru dulu), dan riwayat
@@ -307,7 +380,8 @@ fun liveMode(act: AgentActivity?, statusText: String, currentOp: String, sheets:
             return LiveMode.Editor(p, code, writing = true, status = if (phase == "writing") "✍ Menulis…" else "Menyiapkan…")
         }
         if (phase == "loading") return LiveMode.Loading(who, act.model.orEmpty())
-        if (phase == "prompt") return LiveMode.Reading(who, sheets.ifEmpty { listOf(LiveSheet("Tugas", currentOp)) })
+        if (phase == "prompt") return LiveMode.Reading(who, sheets.ifEmpty { listOf(LiveSheet("Tugas", currentOp)) },
+                                                       reconstructed = true)
         if (phase == "thinking") return LiveMode.Thinking(who, act.reasoning, note = "Berpikir")
         val d = parseModelDraft(act.text)
         if (d.tool == "update_plan") {
@@ -476,9 +550,14 @@ private val LANG_EXT = mapOf("python" to "py", "py" to "py", "kotlin" to "kt", "
  * Layar Live AI Chat dari jawaban yang sedang di-stream: berpikir → otak; blok kode file= → editor yang
  * sedang diketik (blok `edit` → diff di file asli); teks biasa → catatan pikiran "menulis jawaban".
  */
-fun chatLiveMode(content: String, reasoning: String, model: String, streaming: Boolean): LiveMode {
+fun chatLiveMode(content: String, reasoning: String, model: String, streaming: Boolean, phase: String = ""): LiveMode {
     if (!streaming && content.isBlank()) return LiveMode.Waiting("Belum ada jawaban yang sedang ditulis",
         "Kirim pertanyaan di AI Chat; layar ini otomatis menampilkan prosesnya.")
+    // Menunggu token pertama: model membaca system prompt + riwayat + pertanyaan (isinya diambil dari server).
+    if (content.isBlank() && reasoning.isBlank() && phase == "prompt") {
+        return LiveMode.Reading(model, listOf(LiveSheet("Percakapan", "Model sedang membaca system prompt, riwayat " +
+            "percakapan, dan pertanyaanmu…")), reconstructed = true)
+    }
     if (content.isBlank()) {
         return LiveMode.Thinking(model, reasoning, note = if (reasoning.isBlank()) "Menyiapkan jawaban…" else "Berpikir")
     }
@@ -510,7 +589,8 @@ fun benchLiveMode(l: id.codingserver.android.data.api.BenchLive?, runStatus: Str
     val model = l.model.orEmpty()
     return when (l.phase) {
         "loading" -> LiveMode.Loading(model, model)
-        "prompt" -> LiveMode.Reading(model, listOf(LiveSheet(l.case ?: "Kasus uji", l.prompt.ifBlank { l.case.orEmpty() })))
+        "prompt" -> LiveMode.Reading(model, listOf(LiveSheet(l.case ?: "Kasus uji", l.prompt.ifBlank { l.case.orEmpty() })),
+                                     reconstructed = true)
         "thinking" -> LiveMode.Thinking(model, l.text, note = "Berpikir · ${l.case.orEmpty()}")
         "writing" -> liveMode(AgentActivity(kind = "model", phase = "writing", text = l.answer.ifBlank { l.text }, model = model), "", "")
         "checking" -> LiveMode.Waiting("🧪 Memeriksa hasil", "Format & tes sandbox · ${l.case.orEmpty()}")

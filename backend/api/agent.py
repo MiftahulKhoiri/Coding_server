@@ -42,6 +42,12 @@ def events(task_id: str, after: int = 0, limit: int = Query(200, le=1000), user:
     return {"events": svc.agent.events(user, task_id, after, limit)}
 
 
+@router.get("/tasks/{task_id}/context", summary="Konteks ASLI (utuh) yang dikirim ke model pada panggilan terakhir: "
+                                               "meta + pesan berlabel, penanda pesan yang dipangkas/dibuang")
+def task_context(task_id: str, user: dict = Depends(require("read")), svc: Services = Depends(services)):
+    return svc.agent.context(user, task_id)
+
+
 @router.get("/tasks/{task_id}/proposals", summary="Proposal perubahan file milik task ini")
 def task_proposals(task_id: str, user: dict = Depends(require("read")), svc: Services = Depends(services)):
     t = svc.agent.get(user, task_id)

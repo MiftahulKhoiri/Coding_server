@@ -1,5 +1,52 @@
 # Changelog
 
+## 1.28.0 — 2026-12-15
+Layar **Membaca konteks** kini menampilkan konteks ASLI yang dikirim ke model (bukan rekonstruksi dari log), dan versi
+aplikasi disamakan dengan versi server. Backend berubah → server Pi 5/Pi 3 perlu diperbarui.
+
+### Konteks asli (backend)
+- Snapshot pesan PERSIS yang dikirim ke `prov.stream_chat` pada panggilan model terakhir, disimpan di memori (diganti
+  tiap panggilan, LRU 64 kunci) — modul baru `backend/services/context_snapshot.py`. Yang disimpan hanya referensi
+  daftar pesan (tanpa menyalin isi) + riwayat sebelum `_compact` untuk menandai pesan yang **dipangkas** /
+  **dibuang** (dibuang = hanya penanda indeks & jumlah karakter, tanpa isi).
+- Metadata: model, peran (planner/executor/reviewer), temperature, max_tokens, extra profil, nomor langkah, waktu,
+  ±token per pesan & total. Label otomatis: System (+ prompt peran / aturan model), Tugas, Hasil tool · NAMA,
+  Hasil tool · format salah, Instruksi peninjau, Cek diff, Minta isi file, Jawaban model; AI Chat: Riwayat ·
+  pengguna / jawaban AI, Pertanyaan (+ konteks file), Minta lanjutkan; Uji Model: Soal kasus.
+- Endpoint baru (konten utuh; respons dibatasi ±2 MB dengan penanda `truncated`):
+  - `GET /api/v1/agent/tasks/{id}/context` — hanya pemilik task / admin (aturan akses task yang sama).
+  - `GET /api/v1/ai/bench/{id}/context` — kasus Uji Model yang sedang/terakhir berjalan (termasuk permintaan lanjutan
+    isi file).
+  - `GET /api/v1/ai/conversations/{id}/context` — jawaban AI Chat terakhir/yang sedang dibuat; hanya pemilik percakapan.
+- Status task/uji hanya membawa penanda kecil `context_rev` (di `live` dan di objek task/uji) agar aplikasi tahu kapan
+  mengambil ulang; isi konteks TIDAK ada di status polling.
+- AI Chat: event `{type: "status", phase: "prompt", context_rev, approx_prompt_tokens}` tepat sebelum permintaan
+  ke model (fase "membaca konteks" sebelum token pertama).
+
+### Konteks asli (APK)
+- Tahap **Membaca** (AI Agent, Uji Model, dan kini juga AI Chat) memakai konteks dari endpoint: satu lembar catatan
+  per pesan dengan label, peran, ±token; lembar yang dipangkas berwarna jingga, yang tidak dikirim merah. Baris meta:
+  model · peran · langkah · temp · max_tokens · total ±token. Diambil saat `context_rev` berubah (cache per revisi).
+- Tombol **Lihat konteks** (header Live) & "Lihat konteks utuh" (lembar): konteks panggilan terakhir layar penuh,
+  isi UTUH di LazyColumn (dirender per blok ≤ 40 baris agar teks panjang tidak lag), bisa dipilih, tombol salin per
+  lembar, daftar lembar untuk melompat.
+- Server lama / endpoint gagal → lembar rekonstruksi lama (`readingSheets()`), ditandai "rekonstruksi dari log".
+
+### Versi aplikasi = versi server
+- `versionName` APK dibaca dari `VERSION = "x.y.z"` di `backend/config.py` saat build (gagal dibaca → build error yang
+  jelas); `versionCode` tetap nomor build CI (pemeriksa pembaruan tetap membandingkan nomor build). Tampilan:
+  "v1.28.0 (build N)". Judul rilis CI: "Coding Server Android v1.28.0 (build #N)".
+- Pengaturan › Pembaruan aplikasi: versi aplikasi & versi server (dari health) + peringatan bila mayor/minor beda
+  ("Server 1.25 · aplikasi 1.28 — perbarui server").
+
+### Tes
+- Backend: `test_context_snapshot.py` (label, penandaan `_compact` mengikuti `_compact` asli, batas ukuran, LRU,
+  snapshot Uji Model = pesan yang dikirim penyedia palsu), agent (snapshot sama persis dengan permintaan ke penyedia,
+  penandaan dipangkas/dibuang, user lain ditolak), AI Chat (snapshot, label, fase prompt, user lain ditolak), Uji Model
+  (endpoint).
+- Android: `LiveContextTest` (parsing respons, label/lembar, baris meta, keterangan pemangkasan, cadangan rekonstruksi,
+  blok teks utuh, fase prompt AI Chat), `VersionCompatTest` (perbandingan versi, label, nomor build dari judul rilis).
+
 ## 1.27.0 — 2026-12-15
 Layar **AI Live** (AI Agent, AI Chat, Uji Model) mendapat 5 gaya animasi "berpikir" baru yang bisa dipilih atau
 berganti otomatis. Backend tidak berubah (hanya nomor versi), jadi server Pi 5/Pi 3 tidak perlu diperbarui.

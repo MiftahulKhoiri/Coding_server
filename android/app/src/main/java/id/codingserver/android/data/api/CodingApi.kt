@@ -175,6 +175,7 @@ interface CodingApi {
     @GET("api/v1/ai/bench") suspend fun benchOverview(): BenchOverview
     @POST("api/v1/ai/bench") suspend fun benchStart(@Body body: BenchStart): BenchRuns
     @GET("api/v1/ai/bench/{id}") suspend fun benchRun(@Path("id") id: String): BenchRun
+    @GET("api/v1/ai/bench/{id}/context") suspend fun benchContext(@Path("id") id: String): ModelContext
     @POST("api/v1/ai/bench/{id}/cancel") suspend fun benchCancel(@Path("id") id: String): BenchRun
     @POST("api/v1/ai/bench/{id}/save-profile") suspend fun benchSaveProfile(@Path("id") id: String): ModelProfile
     @GET("api/v1/ai/profiles") suspend fun modelProfiles(): ModelProfiles
@@ -186,6 +187,7 @@ interface CodingApi {
     @DELETE("api/v1/ai/bench/{id}") suspend fun benchDelete(@Path("id") id: String): OkResponse
     @GET("api/v1/ai/conversations") suspend fun aiConversations(): AIConversations
     @GET("api/v1/ai/conversations/{id}") suspend fun aiConversation(@Path("id") id: Int): AIConversationDetail
+    @GET("api/v1/ai/conversations/{id}/context") suspend fun aiChatContext(@Path("id") id: Int): ModelContext
     @PATCH("api/v1/ai/conversations/{id}") suspend fun aiRenameConversation(@Path("id") id: Int, @Body body: AIConversationIn): AIConversationDetail
     @DELETE("api/v1/ai/conversations/{id}") suspend fun aiDeleteConversation(@Path("id") id: Int): OkResponse
     @GET("api/v1/ai/proposals") suspend fun aiProposals(@Query("project_id") projectId: String,
@@ -198,6 +200,7 @@ interface CodingApi {
     @GET("api/v1/agent/tasks") suspend fun agentTasks(@Query("project_id") projectId: String? = null): AgentTaskList
     @POST("api/v1/agent/tasks") suspend fun agentCreate(@Body body: AgentTaskCreate): AgentTask
     @GET("api/v1/agent/tasks/{id}") suspend fun agentTask(@Path("id") id: String): AgentTask
+    @GET("api/v1/agent/tasks/{id}/context") suspend fun agentContext(@Path("id") id: String): ModelContext
     @GET("api/v1/agent/tasks/{id}/events") suspend fun agentEvents(@Path("id") id: String, @Query("after") after: Int = 0): AgentEvents
     @GET("api/v1/agent/tasks/{id}/proposals") suspend fun agentProposals(@Path("id") id: String): AIProposalList
     @POST("api/v1/agent/tasks/{id}/cancel") suspend fun agentCancel(@Path("id") id: String): AgentTask

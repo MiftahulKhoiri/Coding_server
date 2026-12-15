@@ -82,7 +82,8 @@ class AgentLiveModeTest {
     @Test fun thinkingLoadingAndReading() {
         assertEquals(LiveMode.Loading("q", "q"), liveMode(AgentActivity(kind = "model", phase = "loading", model = "q"), "", ""))
         val sheets = listOf(LiveSheet("Tugas", "perbaiki"))
-        assertEquals(LiveMode.Reading("", sheets), liveMode(AgentActivity(kind = "model", phase = "prompt"), "", "", sheets))
+        assertEquals(LiveMode.Reading("", sheets, reconstructed = true),
+                     liveMode(AgentActivity(kind = "model", phase = "prompt"), "", "", sheets))
         val t = liveMode(AgentActivity(kind = "model", phase = "thinking", reasoning = "hmm", role = "planner", model = "q"), "", "")
         assertEquals("hmm", (t as LiveMode.Thinking).text)
         assertTrue(t.who.contains("Perencana") && t.who.contains("q"))
@@ -243,7 +244,7 @@ class AgentLiveModeTest {
     @Test fun benchLive() {
         assertEquals(LiveMode.Loading("q", "q"), benchLiveMode(BenchLive(phase = "loading", model = "q"), "RUNNING"))
         val r = benchLiveMode(BenchLive(phase = "prompt", case = "Perbaiki bug", prompt = "calc.py salah", model = "q"), "RUNNING")
-        assertEquals(LiveMode.Reading("q", listOf(LiveSheet("Perbaiki bug", "calc.py salah"))), r)
+        assertEquals(LiveMode.Reading("q", listOf(LiveSheet("Perbaiki bug", "calc.py salah")), reconstructed = true), r)
         val w = benchLiveMode(BenchLive(phase = "writing", model = "q",
             answer = "```json\n{\"tool\": \"write_file\", \"args\": {\"path\": \"calc.py\"}}\n```\n```python\ndef add"), "RUNNING")
         assertEquals("def add", (w as LiveMode.Editor).code)

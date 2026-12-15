@@ -14,6 +14,7 @@ import androidx.compose.animation.slideOutHorizontally
 import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
@@ -29,6 +30,8 @@ import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.LazyRow
+import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.layout.size
@@ -134,7 +137,7 @@ private fun PenText(text: String, pen: Boolean, color: Color, fontSize: androidx
 // =====================================================================================
 
 @Composable
-fun LiveReading(task: AgentTask, m: LiveMode.Reading) {
+fun LiveReading(task: AgentTask, m: LiveMode.Reading, onOpen: (Int) -> Unit = {}) {
     val secs = rememberElapsed(task, "read")
     val sheets = m.sheets.ifEmpty { listOf(LiveSheet("Tugas", task.description)) }
     val pageMs = 3200
@@ -143,21 +146,29 @@ fun LiveReading(task: AgentTask, m: LiveMode.Reading) {
         BoxWithConstraints(Modifier.weight(1f).fillMaxWidth()) {
             val density = LocalDensity.current
             val lineH = 16.sp
-            // Berapa baris muat di satu lembar → isi tiap lembar dipotong per halaman dan dibaca halaman demi halaman.
-            val perPage = with(density) { ((maxHeight * 0.92f - 120.dp).toPx() / lineH.toPx()).toInt() }.coerceIn(6, 60)
+            // Berapa baris muat di satu lembar → isi tiap lembar dipotong per halaman dan dibaca halaman demi halaman
+            // (animasi). Isi UTUH tiap lembar dibuka lewat "Lihat konteks utuh" / ketuk lembar.
+            val perPage = with(density) { ((maxHeight * 0.92f - 150.dp).toPx() / lineH.toPx()).toInt() }.coerceIn(6, 60)
             val pages = remember(sheets, perPage) {
-                sheets.flatMap { sh ->
-                    val lines = sh.text.trimEnd().split('\n').map { it.take(160) }
-                    lines.chunked(perPage).take(4).mapIndexed { i, ch -> Triple(sh.title, i, ch) }.ifEmpty { listOf(Triple(sh.title, 0, listOf(""))) }
+                sheets.flatMapIndexed { si, sh ->
+                    val lines = sh.text.trimEnd().split('\n').asSequence().take(perPage * 4).map { it.take(160) }.toList()
+                    lines.chunked(perPage).take(4).mapIndexed { i, ch -> Triple(si, i, ch) }
+                        .ifEmpty { listOf(Triple(si, 0, listOf(if (sh.dropped) "(tidak dikirim ke model)" else ""))) }
                 }
             }
             var page by remember(pages) { mutableIntStateOf(0) }
             LaunchedEffect(pages) { while (true) { delay(pageMs.toLong()); page++ } }
             val cur = pages[page % pages.size]
+            val curSheet = sheets[cur.first]
             Column(Modifier.fillMaxSize()) {
-                SceneHeader(LiveIcons.Read, "Membaca konteks proyek…", m.who,
-                            "$secs dtk · ${cur.first}" + if (cur.second > 0) " (hal. ${cur.second + 1})" else "")
-                Box(Modifier.weight(1f).fillMaxWidth().padding(horizontal = 18.dp, vertical = 6.dp), contentAlignment = Alignment.Center) {
+                SceneHeader(LiveIcons.Read, "Membaca konteks…", m.who,
+                            "$secs dtk · ${cur.first + 1}/${sheets.size} ${curSheet.title}" +
+                                (if (cur.second > 0) " (hal. ${cur.second + 1})" else ""))
+                val metaText = if (m.reconstructed) "Rekonstruksi dari log (konteks asli tidak tersedia)" else m.meta
+                if (metaText.isNotBlank()) Text(metaText, color = if (m.reconstructed) Color(0xFFE0AF68) else SceneDim,
+                    fontSize = 11.sp, modifier = Modifier.padding(horizontal = 18.dp))
+                Box(Modifier.weight(1f).fillMaxWidth().padding(horizontal = 18.dp, vertical = 6.dp)
+                        .clickable { onOpen(cur.first) }, contentAlignment = Alignment.Center) {
                     listOf(-3f to 10.dp, 2.5f to 5.dp).forEach { (rot, off) ->
                         Box(Modifier.fillMaxSize(0.96f).offset(x = off, y = off).graphicsLayer { rotationZ = rot }
                             .shadow(4.dp, RoundedCornerShape(6.dp)).clip(RoundedCornerShape(6.dp)).background(PaperShade))
@@ -169,25 +180,41 @@ fun LiveReading(task: AgentTask, m: LiveMode.Reading) {
                                 (slideOutHorizontally(tween(420)) { -it } + fadeOut(tween(420)))
                         },
                     ) { p ->
-                        val (title, part, lines) = pages[p % pages.size]
+                        val (si, part, lines) = pages[p % pages.size]
+                        val sh = sheets[si]
+                        val paper = when { sh.dropped -> Color(0xFFFFCDD2); sh.compacted -> Color(0xFFFFE9C7); else -> Paper }
                         Box(Modifier.fillMaxSize(0.96f).shadow(8.dp, RoundedCornerShape(6.dp))
-                            .clip(RoundedCornerShape(6.dp)).background(Paper)) {
-                            ReadingSheet(title + if (part > 0) "  · hal. ${part + 1}" else "", lines, pageMs, lineH)
+                            .clip(RoundedCornerShape(6.dp)).background(paper)) {
+                            ReadingSheet(sh.title + if (part > 0) "  · hal. ${part + 1}" else "", sheetCaption(sh), lines,
+                                         pageMs, lineH)
                         }
                     }
                 }
-                Row(Modifier.fillMaxWidth().padding(horizontal = 18.dp, vertical = 8.dp), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                    sheets.take(5).forEach { sh ->
-                        val on = sh.title == cur.first
-                        val col = if (on) SceneFg else SceneDim
-                        Row(Modifier.weight(1f, fill = false).clip(RoundedCornerShape(50))
-                                .background(if (on) Color(0xFF2A3350) else Color(0xFF1B202B))
-                                .padding(horizontal = 8.dp, vertical = 3.dp), verticalAlignment = Alignment.CenterVertically) {
-                            Icon(Icons.Default.Description, null, tint = col, modifier = Modifier.size(12.dp))
-                            Spacer(Modifier.width(3.dp))
-                            Text(sh.title, color = col, fontSize = 11.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                Row(Modifier.fillMaxWidth().padding(start = 18.dp, end = 10.dp, top = 4.dp),
+                    verticalAlignment = Alignment.CenterVertically) {
+                    LazyRow(Modifier.weight(1f), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                        items(sheets.size) { i ->
+                            val sh = sheets[i]
+                            val on = i == cur.first
+                            val col = if (on) SceneFg else SceneDim
+                            Row(Modifier.clip(RoundedCornerShape(50))
+                                    .background(if (on) Color(0xFF2A3350) else Color(0xFF1B202B))
+                                    .clickable { onOpen(i) }
+                                    .padding(horizontal = 8.dp, vertical = 3.dp), verticalAlignment = Alignment.CenterVertically) {
+                                Icon(Icons.Default.Description, null, tint = if (sh.dropped || sh.compacted) Color(0xFFE0AF68) else col,
+                                     modifier = Modifier.size(12.dp))
+                                Spacer(Modifier.width(3.dp))
+                                Text(sh.title, color = col, fontSize = 11.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                            }
                         }
                     }
+                }
+                Row(Modifier.fillMaxWidth().padding(horizontal = 18.dp, vertical = 6.dp).clip(RoundedCornerShape(50))
+                        .background(Color(0xFF2A3350)).clickable { onOpen(cur.first) }.padding(vertical = 6.dp),
+                    horizontalArrangement = Arrangement.Center, verticalAlignment = Alignment.CenterVertically) {
+                    Icon(LiveIcons.Read, null, tint = SceneFg, modifier = Modifier.size(14.dp))
+                    Spacer(Modifier.width(6.dp))
+                    Text("Lihat konteks utuh", color = SceneFg, fontSize = 12.sp)
                 }
             }
         }
@@ -195,7 +222,8 @@ fun LiveReading(task: AgentTask, m: LiveMode.Reading) {
 }
 
 @Composable
-private fun ReadingSheet(title: String, lines: List<String>, pageMs: Int, lineH: androidx.compose.ui.unit.TextUnit) {
+private fun ReadingSheet(title: String, caption: String, lines: List<String>, pageMs: Int,
+                         lineH: androidx.compose.ui.unit.TextUnit) {
     val tr = rememberInfiniteTransition(label = "scan")
     val scan by tr.animateFloat(0f, 1f, infiniteRepeatable(tween(pageMs, easing = LinearEasing)), label = "scan")
     val cur = (scan * lines.size).toInt().coerceIn(0, (lines.size - 1).coerceAtLeast(0))
@@ -203,7 +231,9 @@ private fun ReadingSheet(title: String, lines: List<String>, pageMs: Int, lineH:
     Column(Modifier.fillMaxSize().padding(horizontal = 14.dp, vertical = 12.dp)) {
         Text(title, color = Color(0xFF3B3B3B), fontSize = 15.sp, fontWeight = FontWeight.Bold, maxLines = 1,
              overflow = TextOverflow.Ellipsis)
-        Spacer(Modifier.height(8.dp))
+        if (caption.isNotBlank()) Text(caption, color = Color(0xFF6D6656), fontSize = 10.sp, maxLines = 1,
+                                       overflow = TextOverflow.Ellipsis)
+        Spacer(Modifier.height(6.dp))
         Box(Modifier.fillMaxSize()) {
             Column(Modifier.fillMaxWidth()) {
                 lines.forEachIndexed { i, l ->
