@@ -24,7 +24,9 @@ class RequestLogMiddleware(BaseHTTPMiddleware):
             path = "/preview/***/" + "/".join(path.split("/")[3:])
         # GET berhasil yang cepat (polling status APK: /ai/status, /bench, /agent/tasks, …) mencapai ±98% isi
         # server.log dan menenggelamkan log penting → DEBUG. Perubahan data, error, dan permintaan lambat tetap INFO.
-        quiet = request.method in ("GET", "HEAD") and response.status_code < 400 and ms < SLOW_MS
+        # Error yang memang normal (git/status pada proyek tanpa Git) juga DEBUG: lihat EXPECTED_CODES.
+        fine = response.status_code < 400 or getattr(request.state, "expected_error", False)
+        quiet = request.method in ("GET", "HEAD") and fine and ms < SLOW_MS
         log.log(logging.DEBUG if quiet else logging.INFO, "%s %s %s %d %.1fms", ip, request.method, path,
                 response.status_code, ms)
         return response

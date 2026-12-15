@@ -58,9 +58,15 @@ def _body(code: str, message: str, details=None) -> dict:
     return {"error": {"code": code, "message": message, "details": details}}
 
 
+# Jawaban "error" yang sebenarnya keadaan normal (dipolling APK): tidak dicatat di server.log pada level INFO.
+EXPECTED_CODES = {"not_a_repo"}
+
+
 def install_handlers(app: FastAPI) -> None:
     @app.exception_handler(AppError)
-    async def _app_error(_: Request, exc: AppError):
+    async def _app_error(request: Request, exc: AppError):
+        if exc.code in EXPECTED_CODES:
+            request.state.expected_error = True  # dibaca RequestLogMiddleware
         headers = {"WWW-Authenticate": "Bearer"} if exc.status_code == 401 else None
         return JSONResponse(_body(exc.code, exc.message, exc.details), status_code=exc.status_code, headers=headers)
 
