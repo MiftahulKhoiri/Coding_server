@@ -359,6 +359,95 @@ def parse_continuation(text: str) -> str | None:
 
 
 @dataclass
+class _ModelRequest:
+    """Satu permintaan ke model: pesan & parameter yang PERSIS dikirim (bisa dikecilkan sebelum percobaan ulang)."""
+    messages: list[dict]
+    temp: float | None
+    max_tok: int | None
+    extra: dict | None
+
+
+def _approx_tokens(messages: list[dict]) -> int:
+    return sum(len(str(m.get("content") or "")) for m in messages) // 4
+
+
+class _LiveStream:
+    """Jawaban satu langkah model yang sedang di-stream: potongan jawaban/pikiran + status layar Live.
+
+    Keadaan bertahan antar percobaan ulang (setelah konteks dipangkas), sama seperti variabel lokal dulu."""
+
+    def __init__(self, agent: "AgentService", task_id: str, live: dict, prov, target: tuple[str, str], role: str):
+        self.agent, self.task_id, self.live, self.prov, self.role = agent, task_id, live, prov, role
+        self.cid, self.model = target
+        self.parts: list[str] = []
+        self.rparts: list[str] = []  # isi pikiran (reasoning) — cadangan bila JSON tool ditaruh di sana
+        live["_parts"] = self.parts  # jawaban penuh sejauh ini (untuk editor Live)
+        self.thinking = 0
+        self.pushed = 0.0
+        self.waited = False  # sempat menunggu batas penyedia → kembalikan status saat jawaban mulai mengalir
+        self.first = True
+        self.stop_early = not live.get("_target_path")  # lanjutan isi file: tidak ada JSON, biarkan selesai
+        self.extra_chunks = -1  # >=0: tool call sudah lengkap; sisa potongan diabaikan, stream diputus setelah tenggang
+
+    def note(self, m: str) -> None:
+        self.waited = True
+        self.agent._update(self.task_id, current_op=m, last_activity=_now())
+
+    def _answering(self) -> str:
+        return f"{ROLE_LABEL.get(self.role, self.role)} ({self.model}) sedang menjawab…"
+
+    async def collect(self, req: _ModelRequest) -> None:
+        self.agent._snapshot_context(self.task_id, self.live, req.messages, self.model, self.role, req.temp,
+                                     req.max_tok, req.extra)
+        async for kind, text in self.prov.stream_chat(self.model, req.messages, req.temp, req.max_tok, req.extra):
+            if self._chunk(kind, text, time.time()):
+                return
+
+    def _chunk(self, kind: str, text: str, now: float) -> bool:
+        """Proses satu potongan; True = putuskan stream (model terus mengarang setelah tool call lengkap)."""
+        live = self.live
+        if self.extra_chunks >= 0:
+            # Tenggang kecil agar statistik akhir penyedia (timings) tetap terbaca bila model memang
+            # berhenti; bila terus menulis (mengarang langkah berikutnya), stream diputus.
+            self.extra_chunks += 1
+            if self.extra_chunks > EARLY_STOP_GRACE_CHUNKS:
+                live["stopped_early"] = True
+                return True
+            return False
+        if self.waited or self.first:
+            self.waited = self.first = False
+            self.agent._update(self.task_id, current_op=self._answering(), last_activity=_now())
+        if now - self.pushed >= 1.0:  # dorong progres token ke pemantau WebSocket, maks. 1x/detik
+            self.pushed = now
+            self.agent._notify(self.task_id)
+        if live["first_token_s"] is None:
+            live["first_token_s"] = round(now - live["started"], 1)
+        if kind == "delta":
+            self._delta(text)
+        else:
+            self.rparts.append(text)
+            self.thinking += max(1, len(text) // 4)
+            live["phase"] = "thinking"
+            live["reasoning_tokens"] = self.thinking
+        live["text"] = (live["text"] + text)[-1500:]
+        gen = now - live["started"] - (live["first_token_s"] or 0)
+        if gen > 0.5:
+            live["tps"] = round((live["tokens"] + live["reasoning_tokens"]) / gen, 2)
+        self.agent.svc.ai.touch(self.cid, self.model)
+        return False
+
+    def _delta(self, text: str) -> None:
+        live = self.live
+        self.parts.append(text)
+        if live["phase"] != "writing":  # pisahkan jawaban dari isi pikiran
+            live["text"] = ""
+        live["phase"] = "writing"
+        live["tokens"] += max(1, len(text) // 4)
+        if self.stop_early and ("}" in text or "`" in text) and call_complete("".join(self.parts)):
+            self.extra_chunks = 0  # sisa teks hanya karangan model: tidak dipakai
+
+
+@dataclass
 class _LoopState:
     """Status kerja satu putaran _loop (dulu variabel lokal di _loop)."""
     task_id: str
@@ -955,127 +1044,83 @@ class AgentService:
         # Model siap: status "Memuat model … N dtk" tidak boleh tertinggal selama model berpikir.
         self._update(task_id, current_op=f"{ROLE_LABEL.get(role, role)} ({model}) sedang berpikir…",
                      last_activity=_now())
-        conf = ai.settings()
-        parts: list[str] = []
-        rparts: list[str] = []  # isi pikiran (reasoning) — cadangan bila JSON tool ditaruh di sana
-        live["_parts"] = parts  # jawaban penuh sejauh ini (untuk editor Live)
-        thinking = {"tokens": 0}
         started = time.time()
-        messages = self._with_role_prompt(messages, role)
-        # Profil model: Perencana/Peninjau/Online memakai preset "kualitas", Pelaksana preset "cepat".
-        opts = ai.profiles.request_options(row, model, "cepat" if role == "executor" else "kualitas")
-        if opts:
-            temp, max_tok, extra = opts["temperature"], opts["max_tokens"], opts["extra"]
-            messages = ai.profiles.with_prompt_extra(messages, opts["prompt_extra"])
-        else:  # profil dimatikan: perilaku lama
-            temp, extra = min(float(conf.get("temperature") or 0.2), 0.4), None
-            # Satu langkah = satu tool call (+ isi file bila perlu): cukup 1024–4096 token; stream juga
-            # dihentikan begitu tool call lengkap (call_complete).
-            max_tok = min(max(int(conf.get("max_tokens") or 1024), 1024), 4096)
-
-        messages = self._compact(messages, self._budget(model, int(max_tok or 2048)))
-        live["approx_prompt_tokens"] = sum(len(str(m.get("content") or "")) for m in messages) // 4
+        req = self._model_request(ai, row, model, role, messages)
+        req.messages = self._compact(req.messages, self._budget(model, int(req.max_tok or 2048)))
+        live["approx_prompt_tokens"] = _approx_tokens(req.messages)
         live.update(phase="prompt", started=time.time())
-
-        pushed = [0.0]
-        waited = [False]  # sempat menunggu batas penyedia → kembalikan status saat jawaban mulai mengalir
-
-        stop_early = not live.get("_target_path")  # lanjutan isi file: tidak ada JSON, biarkan selesai
-        first = [True]
-        extra_chunks = [-1]  # >=0: tool call sudah lengkap; sisa potongan diabaikan, stream diputus setelah tenggang
-
-        async def collect() -> None:
-            self._snapshot_context(task_id, live, messages, model, role, temp, max_tok, extra)
-            async for kind, text in prov.stream_chat(model, messages, temp, max_tok, extra):
-                now = time.time()
-                if extra_chunks[0] >= 0:
-                    # Tenggang kecil agar statistik akhir penyedia (timings) tetap terbaca bila model memang
-                    # berhenti; bila terus menulis (mengarang langkah berikutnya), stream diputus.
-                    extra_chunks[0] += 1
-                    if extra_chunks[0] > EARLY_STOP_GRACE_CHUNKS:
-                        live["stopped_early"] = True
-                        return
-                    continue
-                if waited[0] or first[0]:
-                    waited[0] = first[0] = False
-                    self._update(task_id, current_op=f"{ROLE_LABEL.get(role, role)} ({model}) sedang menjawab…",
-                                 last_activity=_now())
-                if now - pushed[0] >= 1.0:  # dorong progres token ke pemantau WebSocket, maks. 1x/detik
-                    pushed[0] = now
-                    self._notify(task_id)
-                if live["first_token_s"] is None:
-                    live["first_token_s"] = round(now - live["started"], 1)
-                if kind == "delta":
-                    parts.append(text)
-                    if live["phase"] != "writing":  # pisahkan jawaban dari isi pikiran
-                        live["text"] = ""
-                    live["phase"] = "writing"
-                    live["tokens"] += max(1, len(text) // 4)
-                    if stop_early and ("}" in text or "`" in text) and call_complete("".join(parts)):
-                        extra_chunks[0] = 0  # sisa teks hanya karangan model: tidak dipakai
-                else:
-                    rparts.append(text)
-                    thinking["tokens"] += max(1, len(text) // 4)
-                    live["phase"] = "thinking"
-                    live["reasoning_tokens"] = thinking["tokens"]
-                live["text"] = (live["text"] + text)[-1500:]
-                gen = now - live["started"] - (live["first_token_s"] or 0)
-                if gen > 0.5:
-                    live["tps"] = round((live["tokens"] + live["reasoning_tokens"]) / gen, 2)
-                ai.touch(cid, model)
-
+        stream = _LiveStream(self, task_id, live, prov, target, role)
         ai.hold(cid, model)  # cegah model dibongkar selama dipakai
         # Penyedia online kena batas per menit (429): status "menunggu" terlihat di task & layar Live.
-        def note(m: str) -> None:
-            waited[0] = True
-            self._update(task_id, current_op=m, last_activity=_now())
-
-        note_tok = ai_providers.rate_limit_note.set(note)
+        note_tok = ai_providers.rate_limit_note.set(stream.note)
         try:
             try:
-                await asyncio.wait_for(collect(), self.s.agent_model_timeout)
+                await asyncio.wait_for(stream.collect(req), self.s.agent_model_timeout)
             except AppError as e:
-                m = _CTX_ERR.search(e.message or "")
-                lim = getattr(e, "limit_tokens", None) if getattr(e, "too_large", False) else None
-                if parts or not (m or lim):
+                if stream.parts or not self._shrink_request(task_id, e, req, model, live):
                     raise
-                sent = sum(len(str(x.get("content") or "")) for x in messages)
-                if lim:
-                    # Batas token per menit penyedia online (mis. Groq 413 "Request too large"): satu permintaan
-                    # (prompt + max_tokens) harus muat di bawah batas itu. Terlalu kecil → model cadangan.
-                    cap = int(lim * 0.85)
-                    if cap < TPM_MIN_TOKENS:
-                        raise
-                    max_tok = min(int(max_tok or 2048), max(512, cap // 3))
-                    self._ctx_tokens[model] = min(self._ctx_tokens.get(model, cap), cap)
-                else:
-                    # Konteks model terlampaui: catat ukurannya, pangkas riwayat lebih kuat, coba sekali lagi.
-                    size = _CTX_SIZE.search(e.message or "")
-                    known = int(size.group(1)) if size else max(2048, int(sent / CHARS_PER_TOKEN * 0.8))
-                    self._ctx_tokens[model] = min(self._ctx_tokens.get(model, known), known)
-                budget = min(int(sent * 0.7), self._budget(model, int(max_tok or 2048)))
-                messages = self._compact(messages, budget)
-                live["approx_prompt_tokens"] = sum(len(str(x.get("content") or "")) for x in messages) // 4
-                self._event(task_id, "context_trim", {"model": model, "n_ctx": self._ctx_tokens[model],
-                                                      "chars_before": sent,
-                                                      "chars_after": sum(len(x["content"]) for x in messages)})
-                log.info("Task %s: konteks %s terlampaui (%s token), riwayat dipangkas %d -> %d karakter",
-                         task_id, model, self._ctx_tokens[model], sent, budget)
-                await asyncio.wait_for(collect(), self.s.agent_model_timeout)
+                await asyncio.wait_for(stream.collect(req), self.s.agent_model_timeout)
         finally:
             ai_providers.rate_limit_note.reset(note_tok)
             ai.release(cid, model)
-        secs = time.time() - started
-        text = answer_or_reasoning("".join(parts), "".join(rparts))
+        text = answer_or_reasoning("".join(stream.parts), "".join(stream.rparts))
         live.pop("stopped_early", None)
+        return text, model, self._model_stats(prov, row, role, req.temp, text, stream.thinking, time.time() - started)
+
+    def _model_request(self, ai, row: dict, model: str, role: str, messages: list[dict]) -> "_ModelRequest":
+        """Pesan + parameter sampling untuk satu langkah: instruksi peran, lalu profil model (Perencana/Peninjau/
+        Online memakai preset "kualitas", Pelaksana preset "cepat"); profil dimatikan = pengaturan chat lama."""
+        conf = ai.settings()
+        messages = self._with_role_prompt(messages, role)
+        opts = ai.profiles.request_options(row, model, "cepat" if role == "executor" else "kualitas")
+        if opts:
+            return _ModelRequest(ai.profiles.with_prompt_extra(messages, opts["prompt_extra"]), opts["temperature"],
+                                 opts["max_tokens"], opts["extra"])
+        # Satu langkah = satu tool call (+ isi file bila perlu): cukup 1024–4096 token; stream juga
+        # dihentikan begitu tool call lengkap (call_complete).
+        return _ModelRequest(messages, min(float(conf.get("temperature") or 0.2), 0.4),
+                             min(max(int(conf.get("max_tokens") or 1024), 1024), 4096), None)
+
+    def _shrink_request(self, task_id: str, e: AppError, req: "_ModelRequest", model: str, live: dict) -> bool:
+        """Permintaan ditolak karena terlalu besar → kecilkan ``req`` untuk satu percobaan lagi. False = error lain
+        (atau batas penyedia terlalu kecil untuk agent): dilempar ulang oleh pemanggil."""
+        m = _CTX_ERR.search(e.message or "")
+        lim = getattr(e, "limit_tokens", None) if getattr(e, "too_large", False) else None
+        if not (m or lim):
+            return False
+        sent = sum(len(str(x.get("content") or "")) for x in req.messages)
+        if lim:
+            # Batas token per menit penyedia online (mis. Groq 413 "Request too large"): satu permintaan
+            # (prompt + max_tokens) harus muat di bawah batas itu. Terlalu kecil → model cadangan.
+            cap = int(lim * 0.85)
+            if cap < TPM_MIN_TOKENS:
+                return False
+            req.max_tok = min(int(req.max_tok or 2048), max(512, cap // 3))
+            self._ctx_tokens[model] = min(self._ctx_tokens.get(model, cap), cap)
+        else:
+            # Konteks model terlampaui: catat ukurannya, pangkas riwayat lebih kuat, coba sekali lagi.
+            size = _CTX_SIZE.search(e.message or "")
+            known = int(size.group(1)) if size else max(2048, int(sent / CHARS_PER_TOKEN * 0.8))
+            self._ctx_tokens[model] = min(self._ctx_tokens.get(model, known), known)
+        budget = min(int(sent * 0.7), self._budget(model, int(req.max_tok or 2048)))
+        req.messages = self._compact(req.messages, budget)
+        live["approx_prompt_tokens"] = _approx_tokens(req.messages)
+        self._event(task_id, "context_trim", {"model": model, "n_ctx": self._ctx_tokens[model],
+                                              "chars_before": sent,
+                                              "chars_after": sum(len(x["content"]) for x in req.messages)})
+        log.info("Task %s: konteks %s terlampaui (%s token), riwayat dipangkas %d -> %d karakter",
+                 task_id, model, self._ctx_tokens[model], sent, budget)
+        return True
+
+    @staticmethod
+    def _model_stats(prov, row: dict, role: str, temp, text: str, thinking_tokens: int, secs: float) -> dict:
         st = dict(prov.last_stats)  # penyedia mengosongkan last_stats di awal stream (aman walau dihentikan awal)
         tokens = int(st.get("completion_tokens") or max(1, len(text) // 4))
-        stats = {"seconds": round(secs, 1), "tokens": tokens,
-                 "tps": round(float(st.get("gen_tps") or tokens / max(secs, 0.01)), 2),
-                 "prompt_tokens": st.get("prompt_tokens"), "connection": row["name"], "location": row["location"],
-                 "thinking_tokens": thinking["tokens"], "profile": "cepat" if role == "executor" else "kualitas",
-                 "temperature": temp}
-        return text, model, stats
+        return {"seconds": round(secs, 1), "tokens": tokens,
+                "tps": round(float(st.get("gen_tps") or tokens / max(secs, 0.01)), 2),
+                "prompt_tokens": st.get("prompt_tokens"), "connection": row["name"], "location": row["location"],
+                "thinking_tokens": thinking_tokens, "profile": "cepat" if role == "executor" else "kualitas",
+                "temperature": temp}
 
     def _snapshot_context(self, task_id: str, live: dict, sent: list[dict], model: str, role: str, temp,
                           max_tok, extra) -> None:
@@ -1460,20 +1505,8 @@ class AgentService:
     def _finish(self, task_id: str, task: dict, steps_used: int, fin: dict, incomplete: str | None = None) -> None:
         props = self.db.all("SELECT id, path, action, status, risk, additions, deletions FROM ai_proposals "
                             "WHERE task_id=? ORDER BY id", (task_id,))
-        runs = task.get("_runs") or []
         report = {
-            "verified": {
-                "proposals": props,
-                "files_changed": sorted({p["path"] for p in props if p["status"] == "approved"}),
-                "files_pending": sorted({p["path"] for p in props if p["status"] == "pending"}),
-                "runs": runs,
-                "tests_passed": sum(1 for r in runs if r["kind"] == "test" and r["status"] == "COMPLETED"
-                                    and r["exit_code"] == 0),
-                "tests_failed": sum(1 for r in runs if r["kind"] == "test" and not (r["status"] == "COMPLETED"
-                                                                                   and r["exit_code"] == 0)),
-                "steps_used": steps_used,
-                "plan": task.get("_plan") or [],
-            },
+            "verified": self._verified(props, task.get("_runs") or [], steps_used, task.get("_plan") or []),
             "ai_generated": {k: fin.get(k) for k in ("summary", "limitations", "remaining")},
             "note": "Bagian 'verified' dihitung server dari data nyata; 'ai_generated' adalah klaim model.",
         }
@@ -1485,6 +1518,22 @@ class AgentService:
                      error=incomplete or "", finished_at=_now())
         self._event(task_id, "report", report)
         self._event(task_id, "status", {"status": status, "message": incomplete or "Task selesai"})
+
+    @staticmethod
+    def _verified(props: list[dict], runs: list[dict], steps_used: int, plan: list) -> dict:
+        """Bagian laporan yang dihitung server dari data nyata (proposal & hasil eksekusi)."""
+        tests = [r for r in runs if r["kind"] == "test"]
+        passed = sum(1 for r in tests if r["status"] == "COMPLETED" and r["exit_code"] == 0)
+        return {
+            "proposals": props,
+            "files_changed": sorted({p["path"] for p in props if p["status"] == "approved"}),
+            "files_pending": sorted({p["path"] for p in props if p["status"] == "pending"}),
+            "runs": runs,
+            "tests_passed": passed,
+            "tests_failed": len(tests) - passed,
+            "steps_used": steps_used,
+            "plan": plan,
+        }
 
 
 def _loop_running() -> bool:
