@@ -1,0 +1,3177 @@
+{
+ "apply/already_loaded": {
+  "agent_loaded": [],
+  "old": null,
+  "prov": [
+   [
+    "status",
+    "m"
+   ]
+  ],
+  "provided": [],
+  "rooms": [],
+  "state": {
+   "connection_id": "c1",
+   "loaded_by_us": false,
+   "message": "",
+   "model": "m",
+   "status": "ready",
+   "target": null
+  }
+ },
+ "apply/already_loading": {
+  "agent_loaded": [],
+  "old": null,
+  "prov": [
+   [
+    "status",
+    "m"
+   ],
+   [
+    "status",
+    "m"
+   ]
+  ],
+  "provided": [],
+  "rooms": [
+   [
+    "c1",
+    "m"
+   ]
+  ],
+  "state": {
+   "connection_id": "c1",
+   "loaded_by_us": true,
+   "message": "",
+   "model": "m",
+   "status": "ready",
+   "target": null
+  }
+ },
+ "apply/load_failed": {
+  "agent_loaded": [],
+  "old": null,
+  "prov": [
+   [
+    "status",
+    "m"
+   ],
+   [
+    "load",
+    "m"
+   ],
+   [
+    "status",
+    "m"
+   ],
+   [
+    "status",
+    "m"
+   ],
+   [
+    "unload",
+    "m"
+   ]
+  ],
+  "provided": [],
+  "rooms": [
+   [
+    "c1",
+    "m"
+   ]
+  ],
+  "state": {
+   "connection_id": "c1",
+   "loaded_by_us": false,
+   "message": "llama-server gagal memuat model (RAM kurang / berkas rusak?)",
+   "model": null,
+   "status": "error",
+   "target": null
+  }
+ },
+ "apply/load_failed_unload_error": {
+  "agent_loaded": [],
+  "old": null,
+  "prov": [
+   [
+    "status",
+    "m"
+   ],
+   [
+    "load",
+    "m"
+   ],
+   [
+    "status",
+    "m"
+   ],
+   [
+    "unload",
+    "m"
+   ]
+  ],
+  "provided": [],
+  "rooms": [
+   [
+    "c1",
+    "m"
+   ]
+  ],
+  "state": {
+   "connection_id": "c1",
+   "loaded_by_us": false,
+   "message": "llama-server gagal memuat model (RAM kurang / berkas rusak?)",
+   "model": null,
+   "status": "error",
+   "target": null
+  }
+ },
+ "apply/load_then_ready": {
+  "agent_loaded": [],
+  "old": null,
+  "prov": [
+   [
+    "status",
+    "m"
+   ],
+   [
+    "load",
+    "m"
+   ],
+   [
+    "status",
+    "m"
+   ],
+   [
+    "status",
+    "m"
+   ],
+   [
+    "status",
+    "m"
+   ]
+  ],
+  "provided": [],
+  "rooms": [
+   [
+    "c1",
+    "m"
+   ]
+  ],
+  "state": {
+   "connection_id": "c1",
+   "loaded_by_us": true,
+   "message": "",
+   "model": "m",
+   "status": "ready",
+   "target": null
+  }
+ },
+ "apply/load_timeout": {
+  "agent_loaded": [],
+  "old": null,
+  "prov": [
+   [
+    "status",
+    "m"
+   ],
+   [
+    "load",
+    "m"
+   ],
+   [
+    "status",
+    "m"
+   ],
+   [
+    "status",
+    "m"
+   ],
+   [
+    "unload",
+    "m"
+   ]
+  ],
+  "provided": [],
+  "rooms": [
+   [
+    "c1",
+    "m"
+   ]
+  ],
+  "state": {
+   "connection_id": "c1",
+   "loaded_by_us": false,
+   "message": "Model belum siap setelah 5 menit",
+   "model": null,
+   "status": "error",
+   "target": null
+  }
+ },
+ "apply/missing_model": {
+  "agent_loaded": [],
+  "old": null,
+  "prov": [
+   [
+    "status",
+    "m"
+   ]
+  ],
+  "provided": [],
+  "rooms": [],
+  "state": {
+   "connection_id": "c1",
+   "loaded_by_us": false,
+   "message": "Model m tidak ada di konek",
+   "model": null,
+   "status": "error",
+   "target": null
+  }
+ },
+ "apply/old_conn_gone": {
+  "agent_loaded": [],
+  "old": null,
+  "prov": [
+   [
+    "status",
+    "m"
+   ]
+  ],
+  "provided": [
+   "c0"
+  ],
+  "rooms": [],
+  "state": {
+   "connection_id": "c1",
+   "loaded_by_us": false,
+   "message": "",
+   "model": "m",
+   "status": "ready",
+   "target": null
+  }
+ },
+ "apply/old_in_use_kept": {
+  "agent_loaded": [
+   [
+    "c0",
+    "old"
+   ]
+  ],
+  "old": null,
+  "prov": [
+   [
+    "status",
+    "m"
+   ]
+  ],
+  "provided": [],
+  "rooms": [],
+  "state": {
+   "connection_id": "c1",
+   "loaded_by_us": false,
+   "message": "",
+   "model": "m",
+   "status": "ready",
+   "target": null
+  }
+ },
+ "apply/old_not_ours": {
+  "agent_loaded": [],
+  "old": [],
+  "prov": [
+   [
+    "status",
+    "m"
+   ]
+  ],
+  "provided": [],
+  "rooms": [],
+  "state": {
+   "connection_id": "c1",
+   "loaded_by_us": false,
+   "message": "",
+   "model": "m",
+   "status": "ready",
+   "target": null
+  }
+ },
+ "apply/old_unload_fails": {
+  "agent_loaded": [],
+  "old": [
+   [
+    "unload",
+    "old"
+   ]
+  ],
+  "prov": [
+   [
+    "status",
+    "m"
+   ]
+  ],
+  "provided": [
+   "c0"
+  ],
+  "rooms": [],
+  "state": {
+   "connection_id": "c1",
+   "loaded_by_us": false,
+   "message": "",
+   "model": "m",
+   "status": "ready",
+   "target": null
+  }
+ },
+ "apply/old_unloaded": {
+  "agent_loaded": [],
+  "old": [
+   [
+    "unload",
+    "old"
+   ]
+  ],
+  "prov": [
+   [
+    "status",
+    "m"
+   ]
+  ],
+  "provided": [
+   "c0"
+  ],
+  "rooms": [],
+  "state": {
+   "connection_id": "c1",
+   "loaded_by_us": false,
+   "message": "",
+   "model": "m",
+   "status": "ready",
+   "target": null
+  }
+ },
+ "apply/online_empty_list": {
+  "agent_loaded": [],
+  "old": null,
+  "prov": [
+   [
+    "list"
+   ]
+  ],
+  "provided": [],
+  "rooms": [],
+  "state": {
+   "connection_id": "c1",
+   "loaded_by_us": false,
+   "message": "",
+   "model": "m",
+   "status": "ready",
+   "target": null
+  }
+ },
+ "apply/online_missing": {
+  "agent_loaded": [],
+  "old": null,
+  "prov": [
+   [
+    "list"
+   ]
+  ],
+  "provided": [],
+  "rooms": [],
+  "state": {
+   "connection_id": "c1",
+   "loaded_by_us": false,
+   "message": "Model m tidak tersedia di konek",
+   "model": null,
+   "status": "error",
+   "target": null
+  }
+ },
+ "apply/online_ok": {
+  "agent_loaded": [],
+  "old": null,
+  "prov": [
+   [
+    "list"
+   ]
+  ],
+  "provided": [],
+  "rooms": [],
+  "state": {
+   "connection_id": "c1",
+   "loaded_by_us": false,
+   "message": "",
+   "model": "m",
+   "status": "ready",
+   "target": null
+  }
+ },
+ "apply/same_model_ours": {
+  "agent_loaded": [],
+  "old": null,
+  "prov": [
+   [
+    "status",
+    "m"
+   ]
+  ],
+  "provided": [],
+  "rooms": [],
+  "state": {
+   "connection_id": "c1",
+   "loaded_by_us": true,
+   "message": "",
+   "model": "m",
+   "status": "ready",
+   "target": null
+  }
+ },
+ "apply/status_crash": {
+  "agent_loaded": [],
+  "old": null,
+  "prov": [
+   [
+    "status",
+    "m"
+   ]
+  ],
+  "provided": [],
+  "rooms": [],
+  "state": {
+   "connection_id": "c1",
+   "loaded_by_us": false,
+   "message": "router mati",
+   "model": null,
+   "status": "error",
+   "target": null
+  }
+ },
+ "apply/was_agent_model": {
+  "agent_loaded": [
+   [
+    "c9",
+    "z"
+   ]
+  ],
+  "old": null,
+  "prov": [
+   [
+    "status",
+    "m"
+   ]
+  ],
+  "provided": [],
+  "rooms": [],
+  "state": {
+   "connection_id": "c1",
+   "loaded_by_us": true,
+   "message": "",
+   "model": "m",
+   "status": "ready",
+   "target": null
+  }
+ },
+ "bench_public/calibration/False": {
+  "case_ids": [],
+  "connection_id": "c",
+  "connection_name": "n",
+  "created_at": 1.0,
+  "current": "Kasus 1",
+  "done_cases": 1,
+  "error": "",
+  "finished_at": null,
+  "id": "r1",
+  "live": null,
+  "location": "local",
+  "mode": "kalibrasi",
+  "model": "m",
+  "profile_decision": null,
+  "started_at": 2.0,
+  "status": "RUNNING",
+  "summary": null,
+  "total_cases": 26,
+  "variants": [
+   {
+    "describe": "d",
+    "key": "A",
+    "label": "a",
+    "params": {
+     "t": 1
+    },
+    "summary": {
+     "score": 1
+    }
+   },
+   {
+    "describe": null,
+    "key": "B",
+    "label": "b",
+    "params": {},
+    "summary": null
+   }
+  ]
+ },
+ "bench_public/calibration/True": {
+  "case_ids": [],
+  "connection_id": "c",
+  "connection_name": "n",
+  "created_at": 1.0,
+  "current": "Kasus 1",
+  "done_cases": 1,
+  "error": "",
+  "finished_at": null,
+  "id": "r1",
+  "live": null,
+  "location": "local",
+  "log": [],
+  "mode": "kalibrasi",
+  "model": "m",
+  "profile_decision": null,
+  "results": [],
+  "started_at": 2.0,
+  "status": "RUNNING",
+  "summary": null,
+  "total_cases": 26,
+  "variants": [
+   {
+    "describe": "d",
+    "key": "A",
+    "label": "a",
+    "params": {
+     "t": 1
+    },
+    "results": [
+     {
+      "id": 1
+     }
+    ],
+    "summary": {
+     "score": 1
+    }
+   },
+   {
+    "describe": null,
+    "key": "B",
+    "label": "b",
+    "params": {},
+    "results": [],
+    "summary": null
+   }
+  ]
+ },
+ "bench_public/completed_empty_results/False": {
+  "case_ids": [],
+  "connection_id": "c",
+  "connection_name": "n",
+  "created_at": 1.0,
+  "current": "Kasus 1",
+  "done_cases": 0,
+  "error": "",
+  "finished_at": null,
+  "id": "r1",
+  "live": null,
+  "location": "local",
+  "mode": "cepat",
+  "model": "m",
+  "profile_decision": null,
+  "started_at": 2.0,
+  "status": "COMPLETED",
+  "summary": null,
+  "total_cases": 13,
+  "variants": []
+ },
+ "bench_public/completed_empty_results/True": {
+  "case_ids": [],
+  "connection_id": "c",
+  "connection_name": "n",
+  "created_at": 1.0,
+  "current": "Kasus 1",
+  "done_cases": 0,
+  "error": "",
+  "finished_at": null,
+  "id": "r1",
+  "live": null,
+  "location": "local",
+  "log": [],
+  "mode": "cepat",
+  "model": "m",
+  "profile_decision": null,
+  "results": [],
+  "started_at": 2.0,
+  "status": "COMPLETED",
+  "summary": null,
+  "total_cases": 13,
+  "variants": []
+ },
+ "bench_public/completed_old_history/False": {
+  "case_ids": [],
+  "connection_id": "c",
+  "connection_name": "n",
+  "created_at": 1.0,
+  "current": "Kasus 1",
+  "done_cases": 2,
+  "error": "",
+  "finished_at": null,
+  "id": "r1",
+  "live": null,
+  "location": "local",
+  "mode": "cepat",
+  "model": "m",
+  "profile_decision": null,
+  "started_at": 2.0,
+  "status": "COMPLETED",
+  "summary": {
+   "score": 50
+  },
+  "total_cases": 2,
+  "variants": []
+ },
+ "bench_public/completed_old_history/True": {
+  "case_ids": [],
+  "connection_id": "c",
+  "connection_name": "n",
+  "created_at": 1.0,
+  "current": "Kasus 1",
+  "done_cases": 2,
+  "error": "",
+  "finished_at": null,
+  "id": "r1",
+  "live": null,
+  "location": "local",
+  "log": [
+   {
+    "text": "x"
+   }
+  ],
+  "mode": "cepat",
+  "model": "m",
+  "profile_decision": null,
+  "results": [
+   {
+    "id": "a"
+   },
+   {
+    "id": "b"
+   }
+  ],
+  "started_at": 2.0,
+  "status": "COMPLETED",
+  "summary": {
+   "score": 50
+  },
+  "total_cases": 2,
+  "variants": []
+ },
+ "bench_public/fresh/False": {
+  "case_ids": [],
+  "connection_id": "c",
+  "connection_name": "n",
+  "created_at": 1.0,
+  "current": "Kasus 1",
+  "done_cases": 0,
+  "error": "",
+  "finished_at": null,
+  "id": "r1",
+  "live": null,
+  "location": "local",
+  "mode": "cepat",
+  "model": "m",
+  "profile_decision": null,
+  "started_at": 2.0,
+  "status": "RUNNING",
+  "summary": null,
+  "total_cases": 13,
+  "variants": []
+ },
+ "bench_public/fresh/True": {
+  "case_ids": [],
+  "connection_id": "c",
+  "connection_name": "n",
+  "created_at": 1.0,
+  "current": "Kasus 1",
+  "done_cases": 0,
+  "error": "",
+  "finished_at": null,
+  "id": "r1",
+  "live": null,
+  "location": "local",
+  "log": [],
+  "mode": "cepat",
+  "model": "m",
+  "profile_decision": null,
+  "results": [],
+  "started_at": 2.0,
+  "status": "RUNNING",
+  "summary": null,
+  "total_cases": 13,
+  "variants": []
+ },
+ "bench_public/profile_decision/False": {
+  "case_ids": [],
+  "connection_id": "c",
+  "connection_name": "n",
+  "created_at": 1.0,
+  "current": "Kasus 1",
+  "done_cases": 0,
+  "error": "",
+  "finished_at": null,
+  "id": "r1",
+  "live": null,
+  "location": "local",
+  "mode": "cepat",
+  "model": "m",
+  "profile_decision": {
+   "pilihan": {
+    "a": 1
+   },
+   "saran": [
+    "x"
+   ],
+   "saved": true,
+   "status": "ok"
+  },
+  "started_at": 2.0,
+  "status": "RUNNING",
+  "summary": null,
+  "total_cases": 13,
+  "variants": []
+ },
+ "bench_public/profile_decision/True": {
+  "case_ids": [],
+  "connection_id": "c",
+  "connection_name": "n",
+  "created_at": 1.0,
+  "current": "Kasus 1",
+  "done_cases": 0,
+  "error": "",
+  "finished_at": null,
+  "id": "r1",
+  "live": null,
+  "location": "local",
+  "log": [],
+  "mode": "cepat",
+  "model": "m",
+  "profile_decision": {
+   "pilihan": {
+    "a": 1
+   },
+   "saran": [
+    "x"
+   ],
+   "saved": true,
+   "status": "ok"
+  },
+  "results": [],
+  "started_at": 2.0,
+  "status": "RUNNING",
+  "summary": null,
+  "total_cases": 13,
+  "variants": []
+ },
+ "bench_public/selected_cases/False": {
+  "case_ids": [
+   "langkah_pertama",
+   "jujur"
+  ],
+  "connection_id": "c",
+  "connection_name": "n",
+  "created_at": 1.0,
+  "current": "Kasus 1",
+  "done_cases": 0,
+  "error": "",
+  "finished_at": null,
+  "id": "r1",
+  "live": null,
+  "location": "local",
+  "mode": "cepat",
+  "model": "m",
+  "profile_decision": null,
+  "started_at": 2.0,
+  "status": "RUNNING",
+  "summary": null,
+  "total_cases": 2,
+  "variants": []
+ },
+ "bench_public/selected_cases/True": {
+  "case_ids": [
+   "langkah_pertama",
+   "jujur"
+  ],
+  "connection_id": "c",
+  "connection_name": "n",
+  "created_at": 1.0,
+  "current": "Kasus 1",
+  "done_cases": 0,
+  "error": "",
+  "finished_at": null,
+  "id": "r1",
+  "live": null,
+  "location": "local",
+  "log": [],
+  "mode": "cepat",
+  "model": "m",
+  "profile_decision": null,
+  "results": [],
+  "started_at": 2.0,
+  "status": "RUNNING",
+  "summary": null,
+  "total_cases": 2,
+  "variants": []
+ },
+ "bench_public/with_live/False": {
+  "case_ids": [],
+  "connection_id": "c",
+  "connection_name": "n",
+  "created_at": 1.0,
+  "current": "Kasus 1",
+  "done_cases": 0,
+  "error": "",
+  "finished_at": null,
+  "id": "live1",
+  "live": {
+   "answer": "ab",
+   "phase": "prompt"
+  },
+  "location": "local",
+  "mode": "cepat",
+  "model": "m",
+  "profile_decision": null,
+  "started_at": 2.0,
+  "status": "RUNNING",
+  "summary": null,
+  "total_cases": 13,
+  "variants": []
+ },
+ "bench_public/with_live/True": {
+  "case_ids": [],
+  "connection_id": "c",
+  "connection_name": "n",
+  "created_at": 1.0,
+  "current": "Kasus 1",
+  "done_cases": 0,
+  "error": "",
+  "finished_at": null,
+  "id": "live1",
+  "live": {
+   "answer": "ab",
+   "phase": "prompt"
+  },
+  "location": "local",
+  "log": [],
+  "mode": "cepat",
+  "model": "m",
+  "profile_decision": null,
+  "results": [],
+  "started_at": 2.0,
+  "status": "RUNNING",
+  "summary": null,
+  "total_cases": 13,
+  "variants": []
+ },
+ "detect/cargo_zig_prove": [
+  {
+   "argv": [
+    "/bin/cargo",
+    "test",
+    "--offline"
+   ],
+   "env": {
+    "CARGO_HOME": "/cache/cargo",
+    "CARGO_TARGET_DIR": "/cache/cargo-target"
+   },
+   "framework": "cargo test",
+   "id": "cargo",
+   "note": ""
+  },
+  {
+   "argv": [
+    "/bin/zig",
+    "build",
+    "test",
+    "--summary",
+    "all"
+   ],
+   "env": {
+    "ZIG_GLOBAL_CACHE_DIR": "/cache/zig-global",
+    "ZIG_LOCAL_CACHE_DIR": "/cache/zig-local"
+   },
+   "framework": "zig build test",
+   "id": "zig",
+   "note": ""
+  },
+  {
+   "argv": [
+    "/bin/prove",
+    "-l",
+    "-v",
+    "t"
+   ],
+   "env": {},
+   "framework": "prove (Perl)",
+   "id": "prove",
+   "note": ""
+  }
+ ],
+ "detect/empty": [],
+ "detect/everything": [
+  {
+   "argv": [
+    "/bin/python3",
+    "-m",
+    "pytest",
+    "-q",
+    "-rA",
+    "-p",
+    "no:cacheprovider"
+   ],
+   "env": {
+    "PYTHONDONTWRITEBYTECODE": "1"
+   },
+   "framework": "pytest",
+   "id": "pytest",
+   "note": ""
+  },
+  {
+   "argv": [
+    "/bin/python3",
+    "-m",
+    "unittest",
+    "discover",
+    "-v"
+   ],
+   "env": {
+    "PYTHONDONTWRITEBYTECODE": "1"
+   },
+   "framework": "unittest",
+   "id": "unittest",
+   "note": ""
+  },
+  {
+   "argv": [
+    "/bin/go",
+    "test",
+    "-v",
+    "./..."
+   ],
+   "env": {
+    "GOCACHE": "/cache/go-build",
+    "GOFLAGS": "-mod=mod",
+    "GOPATH": "/cache/gopath",
+    "GOTOOLCHAIN": "local"
+   },
+   "framework": "go test",
+   "id": "go",
+   "note": ""
+  },
+  {
+   "argv": [
+    "/bin/cargo",
+    "test",
+    "--offline"
+   ],
+   "env": {
+    "CARGO_HOME": "/cache/cargo",
+    "CARGO_TARGET_DIR": "/cache/cargo-target"
+   },
+   "framework": "cargo test",
+   "id": "cargo",
+   "note": ""
+  },
+  {
+   "argv": [
+    "/bin/zig",
+    "build",
+    "test",
+    "--summary",
+    "all"
+   ],
+   "env": {
+    "ZIG_GLOBAL_CACHE_DIR": "/cache/zig-global",
+    "ZIG_LOCAL_CACHE_DIR": "/cache/zig-local"
+   },
+   "framework": "zig build test",
+   "id": "zig",
+   "note": ""
+  },
+  {
+   "argv": [
+    "/bin/prove",
+    "-l",
+    "-v",
+    "t"
+   ],
+   "env": {},
+   "framework": "prove (Perl)",
+   "id": "prove",
+   "note": ""
+  },
+  {
+   "argv": [
+    "/bin/npm",
+    "test",
+    "--silent"
+   ],
+   "env": {
+    "npm_config_cache": "/cache/npm"
+   },
+   "framework": "npm test",
+   "id": "npm",
+   "note": "mocha"
+  },
+  {
+   "argv": [
+    "/bin/make",
+    "test"
+   ],
+   "env": {},
+   "framework": "make test",
+   "id": "make",
+   "note": ""
+  }
+ ],
+ "detect/go": [
+  {
+   "argv": [
+    "/bin/go",
+    "test",
+    "-v",
+    "./..."
+   ],
+   "env": {
+    "GOCACHE": "/cache/go-build",
+    "GOFLAGS": "-mod=mod",
+    "GOPATH": "/cache/gopath",
+    "GOTOOLCHAIN": "local"
+   },
+   "framework": "go test",
+   "id": "go",
+   "note": ""
+  }
+ ],
+ "detect/go_missing_tool": [],
+ "detect/make_no_test": [],
+ "detect/make_test": [
+  {
+   "argv": [
+    "/bin/make",
+    "test"
+   ],
+   "env": {},
+   "framework": "make test",
+   "id": "make",
+   "note": ""
+  }
+ ],
+ "detect/npm_bad_json": [],
+ "detect/npm_default_script": [],
+ "detect/npm_no_scripts": [],
+ "detect/npm_script": [
+  {
+   "argv": [
+    "/bin/npm",
+    "test",
+    "--silent"
+   ],
+   "env": {
+    "npm_config_cache": "/cache/npm"
+   },
+   "framework": "npm test",
+   "id": "npm",
+   "note": "jest --ci"
+  }
+ ],
+ "detect/prove_no_t_files": [],
+ "detect/py_conftest_only": [
+  {
+   "argv": [
+    "/bin/python3",
+    "-m",
+    "pytest",
+    "-q",
+    "-rA",
+    "-p",
+    "no:cacheprovider"
+   ],
+   "env": {
+    "PYTHONDONTWRITEBYTECODE": "1"
+   },
+   "framework": "pytest",
+   "id": "pytest",
+   "note": ""
+  },
+  {
+   "argv": [
+    "/bin/python3",
+    "-m",
+    "unittest",
+    "discover",
+    "-v"
+   ],
+   "env": {
+    "PYTHONDONTWRITEBYTECODE": "1"
+   },
+   "framework": "unittest",
+   "id": "unittest",
+   "note": ""
+  }
+ ],
+ "detect/py_no_python": [],
+ "detect/py_no_tests": [],
+ "detect/py_skipped_dirs": [],
+ "detect/py_system_no_pytest": [
+  {
+   "argv": [
+    "/bin/python3",
+    "-m",
+    "unittest",
+    "discover",
+    "-v"
+   ],
+   "env": {
+    "PYTHONDONTWRITEBYTECODE": "1"
+   },
+   "framework": "unittest",
+   "id": "unittest",
+   "note": "pytest tidak terpasang di Python sistem (pasang dengan install_deps)"
+  }
+ ],
+ "detect/py_system_pytest": [
+  {
+   "argv": [
+    "/bin/python3",
+    "-m",
+    "pytest",
+    "-q",
+    "-rA",
+    "-p",
+    "no:cacheprovider"
+   ],
+   "env": {
+    "PYTHONDONTWRITEBYTECODE": "1"
+   },
+   "framework": "pytest",
+   "id": "pytest",
+   "note": ""
+  },
+  {
+   "argv": [
+    "/bin/python3",
+    "-m",
+    "unittest",
+    "discover",
+    "-v"
+   ],
+   "env": {
+    "PYTHONDONTWRITEBYTECODE": "1"
+   },
+   "framework": "unittest",
+   "id": "unittest",
+   "note": ""
+  }
+ ],
+ "detect/py_venv_no_pytest": [
+  {
+   "argv": [
+    "<root>/.venv/bin/python",
+    "-m",
+    "unittest",
+    "discover",
+    "-v"
+   ],
+   "env": {
+    "PYTHONDONTWRITEBYTECODE": "1"
+   },
+   "framework": "unittest",
+   "id": "unittest",
+   "note": "pytest tidak terpasang di .venv proyek (pasang dengan install_deps)"
+  }
+ ],
+ "detect/py_venv_pytest": [
+  {
+   "argv": [
+    "<root>/.venv/bin/python",
+    "-m",
+    "pytest",
+    "-q",
+    "-rA",
+    "-p",
+    "no:cacheprovider"
+   ],
+   "env": {
+    "PYTHONDONTWRITEBYTECODE": "1"
+   },
+   "framework": "pytest",
+   "id": "pytest",
+   "note": ".venv proyek"
+  },
+  {
+   "argv": [
+    "<root>/.venv/bin/python",
+    "-m",
+    "unittest",
+    "discover",
+    "-v"
+   ],
+   "env": {
+    "PYTHONDONTWRITEBYTECODE": "1"
+   },
+   "framework": "unittest",
+   "id": "unittest",
+   "note": ""
+  }
+ ],
+ "finish/Batas 3 langkah tercapai": {
+  "events": [
+   [
+    "report",
+    {
+     "ai_generated": {
+      "limitations": "-",
+      "remaining": null,
+      "summary": "beres"
+     },
+     "incomplete": "Batas 3 langkah tercapai",
+     "note": "Bagian 'verified' dihitung server dari data nyata; 'ai_generated' adalah klaim model.",
+     "verified": {
+      "files_changed": [
+       "a.py",
+       "b.py"
+      ],
+      "files_pending": [
+       "c.py"
+      ],
+      "plan": [
+       {
+        "description": "x",
+        "id": "1",
+        "status": "done"
+       },
+       {
+        "description": "y",
+        "id": "2",
+        "status": "pending"
+       }
+      ],
+      "proposals": [
+       {
+        "action": "write",
+        "additions": 1,
+        "deletions": 0,
+        "id": 1,
+        "path": "b.py",
+        "risk": "LOW",
+        "status": "approved"
+       },
+       {
+        "action": "write",
+        "additions": 2,
+        "deletions": 1,
+        "id": 2,
+        "path": "a.py",
+        "risk": "MEDIUM",
+        "status": "approved"
+       },
+       {
+        "action": "write",
+        "additions": 3,
+        "deletions": 3,
+        "id": 3,
+        "path": "c.py",
+        "risk": "HIGH",
+        "status": "pending"
+       },
+       {
+        "action": "write",
+        "additions": 0,
+        "deletions": 0,
+        "id": 4,
+        "path": "b.py",
+        "risk": "LOW",
+        "status": "rejected"
+       }
+      ],
+      "runs": [
+       {
+        "exit_code": 0,
+        "kind": "test",
+        "status": "COMPLETED"
+       },
+       {
+        "exit_code": 1,
+        "kind": "test",
+        "status": "COMPLETED"
+       },
+       {
+        "exit_code": null,
+        "kind": "test",
+        "status": "FAILED"
+       },
+       {
+        "exit_code": 0,
+        "kind": "run",
+        "status": "COMPLETED"
+       },
+       {
+        "exit_code": 0,
+        "kind": "test",
+        "status": "COMPLETED"
+       }
+      ],
+      "steps_used": 4,
+      "tests_failed": 2,
+      "tests_passed": 2
+     }
+    }
+   ],
+   [
+    "status",
+    {
+     "message": "Batas 3 langkah tercapai",
+     "status": "FAILED"
+    }
+   ],
+   [
+    "report",
+    {
+     "ai_generated": {
+      "limitations": null,
+      "remaining": null,
+      "summary": null
+     },
+     "incomplete": "Batas 3 langkah tercapai",
+     "note": "Bagian 'verified' dihitung server dari data nyata; 'ai_generated' adalah klaim model.",
+     "verified": {
+      "files_changed": [
+       "a.py",
+       "b.py"
+      ],
+      "files_pending": [
+       "c.py"
+      ],
+      "plan": [],
+      "proposals": [
+       {
+        "action": "write",
+        "additions": 1,
+        "deletions": 0,
+        "id": 1,
+        "path": "b.py",
+        "risk": "LOW",
+        "status": "approved"
+       },
+       {
+        "action": "write",
+        "additions": 2,
+        "deletions": 1,
+        "id": 2,
+        "path": "a.py",
+        "risk": "MEDIUM",
+        "status": "approved"
+       },
+       {
+        "action": "write",
+        "additions": 3,
+        "deletions": 3,
+        "id": 3,
+        "path": "c.py",
+        "risk": "HIGH",
+        "status": "pending"
+       },
+       {
+        "action": "write",
+        "additions": 0,
+        "deletions": 0,
+        "id": 4,
+        "path": "b.py",
+        "risk": "LOW",
+        "status": "rejected"
+       }
+      ],
+      "runs": [],
+      "steps_used": 0,
+      "tests_failed": 0,
+      "tests_passed": 0
+     }
+    }
+   ],
+   [
+    "status",
+    {
+     "message": "Batas 3 langkah tercapai",
+     "status": "FAILED"
+    }
+   ]
+  ],
+  "update": [
+   {
+    "current_op": "",
+    "error": "Batas 3 langkah tercapai",
+    "progress": 0.5,
+    "report": "{\"verified\": {\"proposals\": [{\"id\": 1, \"path\": \"b.py\", \"action\": \"write\", \"status\": \"approved\", \"risk\": \"LOW\", \"additions\": 1, \"deletions\": 0}, {\"id\": 2, \"path\": \"a.py\", \"action\": \"write\", \"status\": \"approved\", \"risk\": \"MEDIUM\", \"additions\": 2, \"deletions\": 1}, {\"id\": 3, \"path\": \"c.py\", \"action\": \"write\", \"status\": \"pending\", \"risk\": \"HIGH\", \"additions\": 3, \"deletions\": 3}, {\"id\": 4, \"path\": \"b.py\", \"action\": \"write\", \"status\": \"rejected\", \"risk\": \"LOW\", \"additions\": 0, \"deletions\": 0}], \"files_changed\": [\"a.py\", \"b.py\"], \"files_pending\": [\"c.py\"], \"runs\": [{\"kind\": \"test\", \"status\": \"COMPLETED\", \"exit_code\": 0}, {\"kind\": \"test\", \"status\": \"COMPLETED\", \"exit_code\": 1}, {\"kind\": \"test\", \"status\": \"FAILED\", \"exit_code\": null}, {\"kind\": \"run\", \"status\": \"COMPLETED\", \"exit_code\": 0}, {\"kind\": \"test\", \"status\": \"COMPLETED\", \"exit_code\": 0}], \"tests_passed\": 2, \"tests_failed\": 2, \"steps_used\": 4, \"plan\": [{\"id\": \"1\", \"description\": \"x\", \"status\": \"done\"}, {\"id\": \"2\", \"description\": \"y\", \"status\": \"pending\"}]}, \"ai_generated\": {\"summary\": \"beres\", \"limitations\": \"-\", \"remaining\": null}, \"note\": \"Bagian 'verified' dihitung server dari data nyata; 'ai_generated' adalah klaim model.\", \"incomplete\": \"Batas 3 langkah tercapai\"}",
+    "stage": "FAILED",
+    "status": "FAILED"
+   },
+   {
+    "current_op": "",
+    "error": "Batas 3 langkah tercapai",
+    "progress": 0.0,
+    "report": "{\"verified\": {\"proposals\": [{\"id\": 1, \"path\": \"b.py\", \"action\": \"write\", \"status\": \"approved\", \"risk\": \"LOW\", \"additions\": 1, \"deletions\": 0}, {\"id\": 2, \"path\": \"a.py\", \"action\": \"write\", \"status\": \"approved\", \"risk\": \"MEDIUM\", \"additions\": 2, \"deletions\": 1}, {\"id\": 3, \"path\": \"c.py\", \"action\": \"write\", \"status\": \"pending\", \"risk\": \"HIGH\", \"additions\": 3, \"deletions\": 3}, {\"id\": 4, \"path\": \"b.py\", \"action\": \"write\", \"status\": \"rejected\", \"risk\": \"LOW\", \"additions\": 0, \"deletions\": 0}], \"files_changed\": [\"a.py\", \"b.py\"], \"files_pending\": [\"c.py\"], \"runs\": [], \"tests_passed\": 0, \"tests_failed\": 0, \"steps_used\": 0, \"plan\": []}, \"ai_generated\": {\"summary\": null, \"limitations\": null, \"remaining\": null}, \"note\": \"Bagian 'verified' dihitung server dari data nyata; 'ai_generated' adalah klaim model.\", \"incomplete\": \"Batas 3 langkah tercapai\"}",
+    "stage": "FAILED",
+    "status": "FAILED"
+   }
+  ]
+ },
+ "finish/ok": {
+  "events": [
+   [
+    "report",
+    {
+     "ai_generated": {
+      "limitations": "-",
+      "remaining": null,
+      "summary": "beres"
+     },
+     "note": "Bagian 'verified' dihitung server dari data nyata; 'ai_generated' adalah klaim model.",
+     "verified": {
+      "files_changed": [
+       "a.py",
+       "b.py"
+      ],
+      "files_pending": [
+       "c.py"
+      ],
+      "plan": [
+       {
+        "description": "x",
+        "id": "1",
+        "status": "done"
+       },
+       {
+        "description": "y",
+        "id": "2",
+        "status": "pending"
+       }
+      ],
+      "proposals": [
+       {
+        "action": "write",
+        "additions": 1,
+        "deletions": 0,
+        "id": 1,
+        "path": "b.py",
+        "risk": "LOW",
+        "status": "approved"
+       },
+       {
+        "action": "write",
+        "additions": 2,
+        "deletions": 1,
+        "id": 2,
+        "path": "a.py",
+        "risk": "MEDIUM",
+        "status": "approved"
+       },
+       {
+        "action": "write",
+        "additions": 3,
+        "deletions": 3,
+        "id": 3,
+        "path": "c.py",
+        "risk": "HIGH",
+        "status": "pending"
+       },
+       {
+        "action": "write",
+        "additions": 0,
+        "deletions": 0,
+        "id": 4,
+        "path": "b.py",
+        "risk": "LOW",
+        "status": "rejected"
+       }
+      ],
+      "runs": [
+       {
+        "exit_code": 0,
+        "kind": "test",
+        "status": "COMPLETED"
+       },
+       {
+        "exit_code": 1,
+        "kind": "test",
+        "status": "COMPLETED"
+       },
+       {
+        "exit_code": null,
+        "kind": "test",
+        "status": "FAILED"
+       },
+       {
+        "exit_code": 0,
+        "kind": "run",
+        "status": "COMPLETED"
+       },
+       {
+        "exit_code": 0,
+        "kind": "test",
+        "status": "COMPLETED"
+       }
+      ],
+      "steps_used": 4,
+      "tests_failed": 2,
+      "tests_passed": 2
+     }
+    }
+   ],
+   [
+    "status",
+    {
+     "message": "Task selesai",
+     "status": "COMPLETED"
+    }
+   ],
+   [
+    "report",
+    {
+     "ai_generated": {
+      "limitations": null,
+      "remaining": null,
+      "summary": null
+     },
+     "note": "Bagian 'verified' dihitung server dari data nyata; 'ai_generated' adalah klaim model.",
+     "verified": {
+      "files_changed": [
+       "a.py",
+       "b.py"
+      ],
+      "files_pending": [
+       "c.py"
+      ],
+      "plan": [],
+      "proposals": [
+       {
+        "action": "write",
+        "additions": 1,
+        "deletions": 0,
+        "id": 1,
+        "path": "b.py",
+        "risk": "LOW",
+        "status": "approved"
+       },
+       {
+        "action": "write",
+        "additions": 2,
+        "deletions": 1,
+        "id": 2,
+        "path": "a.py",
+        "risk": "MEDIUM",
+        "status": "approved"
+       },
+       {
+        "action": "write",
+        "additions": 3,
+        "deletions": 3,
+        "id": 3,
+        "path": "c.py",
+        "risk": "HIGH",
+        "status": "pending"
+       },
+       {
+        "action": "write",
+        "additions": 0,
+        "deletions": 0,
+        "id": 4,
+        "path": "b.py",
+        "risk": "LOW",
+        "status": "rejected"
+       }
+      ],
+      "runs": [],
+      "steps_used": 0,
+      "tests_failed": 0,
+      "tests_passed": 0
+     }
+    }
+   ],
+   [
+    "status",
+    {
+     "message": "Task selesai",
+     "status": "COMPLETED"
+    }
+   ]
+  ],
+  "update": [
+   {
+    "current_op": "",
+    "error": "",
+    "progress": 1.0,
+    "report": "{\"verified\": {\"proposals\": [{\"id\": 1, \"path\": \"b.py\", \"action\": \"write\", \"status\": \"approved\", \"risk\": \"LOW\", \"additions\": 1, \"deletions\": 0}, {\"id\": 2, \"path\": \"a.py\", \"action\": \"write\", \"status\": \"approved\", \"risk\": \"MEDIUM\", \"additions\": 2, \"deletions\": 1}, {\"id\": 3, \"path\": \"c.py\", \"action\": \"write\", \"status\": \"pending\", \"risk\": \"HIGH\", \"additions\": 3, \"deletions\": 3}, {\"id\": 4, \"path\": \"b.py\", \"action\": \"write\", \"status\": \"rejected\", \"risk\": \"LOW\", \"additions\": 0, \"deletions\": 0}], \"files_changed\": [\"a.py\", \"b.py\"], \"files_pending\": [\"c.py\"], \"runs\": [{\"kind\": \"test\", \"status\": \"COMPLETED\", \"exit_code\": 0}, {\"kind\": \"test\", \"status\": \"COMPLETED\", \"exit_code\": 1}, {\"kind\": \"test\", \"status\": \"FAILED\", \"exit_code\": null}, {\"kind\": \"run\", \"status\": \"COMPLETED\", \"exit_code\": 0}, {\"kind\": \"test\", \"status\": \"COMPLETED\", \"exit_code\": 0}], \"tests_passed\": 2, \"tests_failed\": 2, \"steps_used\": 4, \"plan\": [{\"id\": \"1\", \"description\": \"x\", \"status\": \"done\"}, {\"id\": \"2\", \"description\": \"y\", \"status\": \"pending\"}]}, \"ai_generated\": {\"summary\": \"beres\", \"limitations\": \"-\", \"remaining\": null}, \"note\": \"Bagian 'verified' dihitung server dari data nyata; 'ai_generated' adalah klaim model.\"}",
+    "stage": "COMPLETED",
+    "status": "COMPLETED"
+   },
+   {
+    "current_op": "",
+    "error": "",
+    "progress": 1.0,
+    "report": "{\"verified\": {\"proposals\": [{\"id\": 1, \"path\": \"b.py\", \"action\": \"write\", \"status\": \"approved\", \"risk\": \"LOW\", \"additions\": 1, \"deletions\": 0}, {\"id\": 2, \"path\": \"a.py\", \"action\": \"write\", \"status\": \"approved\", \"risk\": \"MEDIUM\", \"additions\": 2, \"deletions\": 1}, {\"id\": 3, \"path\": \"c.py\", \"action\": \"write\", \"status\": \"pending\", \"risk\": \"HIGH\", \"additions\": 3, \"deletions\": 3}, {\"id\": 4, \"path\": \"b.py\", \"action\": \"write\", \"status\": \"rejected\", \"risk\": \"LOW\", \"additions\": 0, \"deletions\": 0}], \"files_changed\": [\"a.py\", \"b.py\"], \"files_pending\": [\"c.py\"], \"runs\": [], \"tests_passed\": 0, \"tests_failed\": 0, \"steps_used\": 0, \"plan\": []}, \"ai_generated\": {\"summary\": null, \"limitations\": null, \"remaining\": null}, \"note\": \"Bagian 'verified' dihitung server dari data nyata; 'ai_generated' adalah klaim model.\"}",
+    "stage": "COMPLETED",
+    "status": "COMPLETED"
+   }
+  ]
+ },
+ "run_checks/armv7_musl": {
+  "checks": [
+   {
+    "affects": "",
+    "detail": "Debian 13 · kernel 6.18",
+    "fix": "",
+    "id": "os",
+    "label": "Sistem operasi",
+    "status": "ok"
+   },
+   {
+    "affects": "Sebagian bahasa",
+    "detail": "armv7l (32-bit): .NET dan PHP statis tidak tersedia; sebagian paket Python mungkin dikompilasi saat instal (lambat).",
+    "fix": "Pakai OS 64-bit bila perangkat mendukung (Pi 3/4/5 bisa).",
+    "id": "arch",
+    "label": "Arsitektur CPU",
+    "status": "warn"
+   },
+   {
+    "affects": "Pemasangan bahasa dari aplikasi",
+    "detail": "musl (mis. Alpine): runtime yang diunduh (Node, Go, JDK, PHP) dibuat untuk glibc dan bisa gagal.",
+    "fix": "Pasang runtime lewat apk, atau pakai distro glibc (Debian/Ubuntu/Fedora).",
+    "id": "libc",
+    "label": "Pustaka C",
+    "status": "warn"
+   },
+   {
+    "affects": "",
+    "detail": "Python 3.13.1",
+    "fix": "",
+    "id": "python",
+    "label": "Python",
+    "status": "ok"
+   },
+   {
+    "affects": "",
+    "detail": "15625 MB · 4 CPU · batas menyesuaikan otomatis",
+    "fix": "",
+    "id": "ram",
+    "label": "RAM",
+    "status": "ok"
+   },
+   {
+    "affects": "",
+    "detail": "Sisa 48.8 GB",
+    "fix": "",
+    "id": "disk",
+    "label": "Ruang disk",
+    "status": "ok"
+   },
+   {
+    "affects": "",
+    "detail": "ok",
+    "fix": "",
+    "id": "sandbox",
+    "label": "Sandbox",
+    "status": "ok"
+   },
+   {
+    "affects": "",
+    "detail": "apt (paket sistem bisa dipasang otomatis dengan --install-deps)",
+    "fix": "",
+    "id": "pkg",
+    "label": "Manajer paket",
+    "status": "ok"
+   },
+   {
+    "affects": "",
+    "detail": "systemd tersedia",
+    "fix": "",
+    "id": "autostart",
+    "label": "Jalan otomatis saat boot",
+    "status": "ok"
+   },
+   {
+    "affects": "",
+    "detail": "git tersedia",
+    "fix": "",
+    "id": "git",
+    "label": "Git",
+    "status": "ok"
+   },
+   {
+    "affects": "",
+    "detail": "gdb 16.3",
+    "fix": "",
+    "id": "debugger",
+    "label": "Debugger C/C++/Rust",
+    "status": "ok"
+   }
+  ],
+  "summary": {
+   "fail": 0,
+   "ok": 9,
+   "verdict": "limited",
+   "warn": 2
+  }
+ },
+ "run_checks/mac": {
+  "checks": [
+   {
+    "affects": "Seluruh server",
+    "detail": "Darwin: CODING_SERVER butuh Linux (bubblewrap, /proc).",
+    "fix": "Pakai Linux (PC, Raspberry Pi, VPS) atau WSL2 di Windows.",
+    "id": "os",
+    "label": "Sistem operasi",
+    "status": "fail"
+   },
+   {
+    "affects": "",
+    "detail": "aarch64",
+    "fix": "",
+    "id": "arch",
+    "label": "Arsitektur CPU",
+    "status": "ok"
+   },
+   {
+    "affects": "",
+    "detail": "Python 3.13.1",
+    "fix": "",
+    "id": "python",
+    "label": "Python",
+    "status": "ok"
+   },
+   {
+    "affects": "",
+    "detail": "15625 MB · 4 CPU · batas menyesuaikan otomatis",
+    "fix": "",
+    "id": "ram",
+    "label": "RAM",
+    "status": "ok"
+   },
+   {
+    "affects": "",
+    "detail": "Sisa 48.8 GB",
+    "fix": "",
+    "id": "disk",
+    "label": "Ruang disk",
+    "status": "ok"
+   },
+   {
+    "affects": "",
+    "detail": "ok",
+    "fix": "",
+    "id": "sandbox",
+    "label": "Sandbox",
+    "status": "ok"
+   },
+   {
+    "affects": "",
+    "detail": "apt (paket sistem bisa dipasang otomatis dengan --install-deps)",
+    "fix": "",
+    "id": "pkg",
+    "label": "Manajer paket",
+    "status": "ok"
+   },
+   {
+    "affects": "",
+    "detail": "systemd tersedia",
+    "fix": "",
+    "id": "autostart",
+    "label": "Jalan otomatis saat boot",
+    "status": "ok"
+   },
+   {
+    "affects": "",
+    "detail": "git tersedia",
+    "fix": "",
+    "id": "git",
+    "label": "Git",
+    "status": "ok"
+   },
+   {
+    "affects": "",
+    "detail": "gdb 16.3",
+    "fix": "",
+    "id": "debugger",
+    "label": "Debugger C/C++/Rust",
+    "status": "ok"
+   }
+  ],
+  "summary": {
+   "fail": 1,
+   "ok": 9,
+   "verdict": "blocked",
+   "warn": 0
+  }
+ },
+ "run_checks/mid_disk": {
+  "checks": [
+   {
+    "affects": "",
+    "detail": "Debian 13 · kernel 6.18",
+    "fix": "",
+    "id": "os",
+    "label": "Sistem operasi",
+    "status": "ok"
+   },
+   {
+    "affects": "",
+    "detail": "aarch64",
+    "fix": "",
+    "id": "arch",
+    "label": "Arsitektur CPU",
+    "status": "ok"
+   },
+   {
+    "affects": "",
+    "detail": "Python 3.13.1",
+    "fix": "",
+    "id": "python",
+    "label": "Python",
+    "status": "ok"
+   },
+   {
+    "affects": "",
+    "detail": "15625 MB · 4 CPU · batas menyesuaikan otomatis",
+    "fix": "",
+    "id": "ram",
+    "label": "RAM",
+    "status": "ok"
+   },
+   {
+    "affects": "Pemasangan bahasa, backup",
+    "detail": "Sisa 1500 MB: cukup untuk server, sempit untuk runtime bahasa & backup.",
+    "fix": "Sediakan >= 2 GB.",
+    "id": "disk",
+    "label": "Ruang disk",
+    "status": "warn"
+   },
+   {
+    "affects": "",
+    "detail": "ok",
+    "fix": "",
+    "id": "sandbox",
+    "label": "Sandbox",
+    "status": "ok"
+   },
+   {
+    "affects": "",
+    "detail": "apt (paket sistem bisa dipasang otomatis dengan --install-deps)",
+    "fix": "",
+    "id": "pkg",
+    "label": "Manajer paket",
+    "status": "ok"
+   },
+   {
+    "affects": "",
+    "detail": "systemd tersedia",
+    "fix": "",
+    "id": "autostart",
+    "label": "Jalan otomatis saat boot",
+    "status": "ok"
+   },
+   {
+    "affects": "",
+    "detail": "git tersedia",
+    "fix": "",
+    "id": "git",
+    "label": "Git",
+    "status": "ok"
+   },
+   {
+    "affects": "",
+    "detail": "gdb 16.3",
+    "fix": "",
+    "id": "debugger",
+    "label": "Debugger C/C++/Rust",
+    "status": "ok"
+   }
+  ],
+  "summary": {
+   "fail": 0,
+   "ok": 9,
+   "verdict": "limited",
+   "warn": 1
+  }
+ },
+ "run_checks/no_meminfo_disk_error": {
+  "checks": [
+   {
+    "affects": "",
+    "detail": "Debian 13 · kernel 6.18",
+    "fix": "",
+    "id": "os",
+    "label": "Sistem operasi",
+    "status": "ok"
+   },
+   {
+    "affects": "",
+    "detail": "aarch64",
+    "fix": "",
+    "id": "arch",
+    "label": "Arsitektur CPU",
+    "status": "ok"
+   },
+   {
+    "affects": "",
+    "detail": "Python 3.13.1",
+    "fix": "",
+    "id": "python",
+    "label": "Python",
+    "status": "ok"
+   },
+   {
+    "affects": "",
+    "detail": "ok",
+    "fix": "",
+    "id": "sandbox",
+    "label": "Sandbox",
+    "status": "ok"
+   },
+   {
+    "affects": "",
+    "detail": "apt (paket sistem bisa dipasang otomatis dengan --install-deps)",
+    "fix": "",
+    "id": "pkg",
+    "label": "Manajer paket",
+    "status": "ok"
+   },
+   {
+    "affects": "",
+    "detail": "systemd tersedia",
+    "fix": "",
+    "id": "autostart",
+    "label": "Jalan otomatis saat boot",
+    "status": "ok"
+   },
+   {
+    "affects": "",
+    "detail": "git tersedia",
+    "fix": "",
+    "id": "git",
+    "label": "Git",
+    "status": "ok"
+   },
+   {
+    "affects": "",
+    "detail": "gdb 16.3",
+    "fix": "",
+    "id": "debugger",
+    "label": "Debugger C/C++/Rust",
+    "status": "ok"
+   }
+  ],
+  "summary": {
+   "fail": 0,
+   "ok": 8,
+   "verdict": "ready",
+   "warn": 0
+  }
+ },
+ "run_checks/no_pm_no_gdb": {
+  "checks": [
+   {
+    "affects": "",
+    "detail": "Debian 13 · kernel 6.18",
+    "fix": "",
+    "id": "os",
+    "label": "Sistem operasi",
+    "status": "ok"
+   },
+   {
+    "affects": "",
+    "detail": "aarch64",
+    "fix": "",
+    "id": "arch",
+    "label": "Arsitektur CPU",
+    "status": "ok"
+   },
+   {
+    "affects": "",
+    "detail": "Python 3.13.1",
+    "fix": "",
+    "id": "python",
+    "label": "Python",
+    "status": "ok"
+   },
+   {
+    "affects": "",
+    "detail": "15625 MB · 4 CPU · batas menyesuaikan otomatis",
+    "fix": "",
+    "id": "ram",
+    "label": "RAM",
+    "status": "ok"
+   },
+   {
+    "affects": "",
+    "detail": "Sisa 48.8 GB",
+    "fix": "",
+    "id": "disk",
+    "label": "Ruang disk",
+    "status": "ok"
+   },
+   {
+    "affects": "",
+    "detail": "ok",
+    "fix": "",
+    "id": "sandbox",
+    "label": "Sandbox",
+    "status": "ok"
+   },
+   {
+    "affects": "Instalasi otomatis",
+    "detail": "Tidak dikenali: paket sistem harus dipasang manual.",
+    "fix": "Pasang git, bubblewrap, curl, python3-venv secara manual.",
+    "id": "pkg",
+    "label": "Manajer paket",
+    "status": "warn"
+   },
+   {
+    "affects": "",
+    "detail": "systemd tersedia",
+    "fix": "",
+    "id": "autostart",
+    "label": "Jalan otomatis saat boot",
+    "status": "ok"
+   },
+   {
+    "affects": "",
+    "detail": "git tersedia",
+    "fix": "",
+    "id": "git",
+    "label": "Git",
+    "status": "ok"
+   },
+   {
+    "affects": "Debugger C/C++/Rust (Python tetap bisa)",
+    "detail": "gdb belum terpasang",
+    "fix": "Pasang lewat manajer paket distro: gdb",
+    "id": "debugger",
+    "label": "Debugger C/C++/Rust",
+    "status": "warn"
+   }
+  ],
+  "summary": {
+   "fail": 0,
+   "ok": 8,
+   "verdict": "limited",
+   "warn": 2
+  }
+ },
+ "run_checks/old_gdb": {
+  "checks": [
+   {
+    "affects": "",
+    "detail": "Debian 13 · kernel 6.18",
+    "fix": "",
+    "id": "os",
+    "label": "Sistem operasi",
+    "status": "ok"
+   },
+   {
+    "affects": "",
+    "detail": "aarch64",
+    "fix": "",
+    "id": "arch",
+    "label": "Arsitektur CPU",
+    "status": "ok"
+   },
+   {
+    "affects": "",
+    "detail": "Python 3.13.1",
+    "fix": "",
+    "id": "python",
+    "label": "Python",
+    "status": "ok"
+   },
+   {
+    "affects": "",
+    "detail": "15625 MB · 4 CPU · batas menyesuaikan otomatis",
+    "fix": "",
+    "id": "ram",
+    "label": "RAM",
+    "status": "ok"
+   },
+   {
+    "affects": "",
+    "detail": "Sisa 48.8 GB",
+    "fix": "",
+    "id": "disk",
+    "label": "Ruang disk",
+    "status": "ok"
+   },
+   {
+    "affects": "",
+    "detail": "ok",
+    "fix": "",
+    "id": "sandbox",
+    "label": "Sandbox",
+    "status": "ok"
+   },
+   {
+    "affects": "",
+    "detail": "apt (paket sistem bisa dipasang otomatis dengan --install-deps)",
+    "fix": "",
+    "id": "pkg",
+    "label": "Manajer paket",
+    "status": "ok"
+   },
+   {
+    "affects": "",
+    "detail": "systemd tersedia",
+    "fix": "",
+    "id": "autostart",
+    "label": "Jalan otomatis saat boot",
+    "status": "ok"
+   },
+   {
+    "affects": "",
+    "detail": "git tersedia",
+    "fix": "",
+    "id": "git",
+    "label": "Git",
+    "status": "ok"
+   },
+   {
+    "affects": "Debugger C/C++/Rust (Python tetap bisa)",
+    "detail": "gdb 15.1 terlalu lama",
+    "fix": "",
+    "id": "debugger",
+    "label": "Debugger C/C++/Rust",
+    "status": "warn"
+   }
+  ],
+  "summary": {
+   "fail": 0,
+   "ok": 9,
+   "verdict": "limited",
+   "warn": 1
+  }
+ },
+ "run_checks/old_python_home": {
+  "checks": [
+   {
+    "affects": "",
+    "detail": "Debian 13 · kernel 6.18",
+    "fix": "",
+    "id": "os",
+    "label": "Sistem operasi",
+    "status": "ok"
+   },
+   {
+    "affects": "",
+    "detail": "aarch64",
+    "fix": "",
+    "id": "arch",
+    "label": "Arsitektur CPU",
+    "status": "ok"
+   },
+   {
+    "affects": "Seluruh server",
+    "detail": "Python 3.9: butuh >= 3.10.",
+    "fix": "Pasang Python 3.10 atau lebih baru.",
+    "id": "python",
+    "label": "Python",
+    "status": "fail"
+   },
+   {
+    "affects": "",
+    "detail": "15625 MB · 4 CPU · batas menyesuaikan otomatis",
+    "fix": "",
+    "id": "ram",
+    "label": "RAM",
+    "status": "ok"
+   },
+   {
+    "affects": "",
+    "detail": "Sisa 48.8 GB",
+    "fix": "",
+    "id": "disk",
+    "label": "Ruang disk",
+    "status": "ok"
+   },
+   {
+    "affects": "",
+    "detail": "ok",
+    "fix": "",
+    "id": "sandbox",
+    "label": "Sandbox",
+    "status": "ok"
+   },
+   {
+    "affects": "",
+    "detail": "apt (paket sistem bisa dipasang otomatis dengan --install-deps)",
+    "fix": "",
+    "id": "pkg",
+    "label": "Manajer paket",
+    "status": "ok"
+   },
+   {
+    "affects": "",
+    "detail": "systemd tersedia",
+    "fix": "",
+    "id": "autostart",
+    "label": "Jalan otomatis saat boot",
+    "status": "ok"
+   },
+   {
+    "affects": "",
+    "detail": "git tersedia",
+    "fix": "",
+    "id": "git",
+    "label": "Git",
+    "status": "ok"
+   },
+   {
+    "affects": "",
+    "detail": "gdb 16.3",
+    "fix": "",
+    "id": "debugger",
+    "label": "Debugger C/C++/Rust",
+    "status": "ok"
+   }
+  ],
+  "summary": {
+   "fail": 1,
+   "ok": 9,
+   "verdict": "blocked",
+   "warn": 0
+  }
+ },
+ "run_checks/other_pm_no_systemd_no_git": {
+  "checks": [
+   {
+    "affects": "",
+    "detail": "Debian 13 · kernel 6.18",
+    "fix": "",
+    "id": "os",
+    "label": "Sistem operasi",
+    "status": "ok"
+   },
+   {
+    "affects": "",
+    "detail": "aarch64",
+    "fix": "",
+    "id": "arch",
+    "label": "Arsitektur CPU",
+    "status": "ok"
+   },
+   {
+    "affects": "",
+    "detail": "Python 3.13.1",
+    "fix": "",
+    "id": "python",
+    "label": "Python",
+    "status": "ok"
+   },
+   {
+    "affects": "",
+    "detail": "15625 MB · 4 CPU · batas menyesuaikan otomatis",
+    "fix": "",
+    "id": "ram",
+    "label": "RAM",
+    "status": "ok"
+   },
+   {
+    "affects": "",
+    "detail": "Sisa 48.8 GB",
+    "fix": "",
+    "id": "disk",
+    "label": "Ruang disk",
+    "status": "ok"
+   },
+   {
+    "affects": "",
+    "detail": "ok",
+    "fix": "",
+    "id": "sandbox",
+    "label": "Sandbox",
+    "status": "ok"
+   },
+   {
+    "affects": "",
+    "detail": "dnf (install.sh --install-deps memakai dnf)",
+    "fix": "",
+    "id": "pkg",
+    "label": "Manajer paket",
+    "status": "ok"
+   },
+   {
+    "affects": "Auto-start",
+    "detail": "Tanpa systemd: dipakai cron @reboot.",
+    "fix": "Pastikan cron aktif, atau jalankan ./scripts/start.sh manual.",
+    "id": "autostart",
+    "label": "Jalan otomatis saat boot",
+    "status": "warn"
+   },
+   {
+    "affects": "Fitur Git, profil model",
+    "detail": "git belum terpasang.",
+    "fix": "sudo dnf install git",
+    "id": "git",
+    "label": "Git",
+    "status": "warn"
+   },
+   {
+    "affects": "",
+    "detail": "gdb 16.3",
+    "fix": "",
+    "id": "debugger",
+    "label": "Debugger C/C++/Rust",
+    "status": "ok"
+   }
+  ],
+  "summary": {
+   "fail": 0,
+   "ok": 8,
+   "verdict": "limited",
+   "warn": 2
+  }
+ },
+ "run_checks/pi5_ok": {
+  "checks": [
+   {
+    "affects": "",
+    "detail": "Debian 13 · kernel 6.18",
+    "fix": "",
+    "id": "os",
+    "label": "Sistem operasi",
+    "status": "ok"
+   },
+   {
+    "affects": "",
+    "detail": "aarch64",
+    "fix": "",
+    "id": "arch",
+    "label": "Arsitektur CPU",
+    "status": "ok"
+   },
+   {
+    "affects": "",
+    "detail": "Python 3.13.1",
+    "fix": "",
+    "id": "python",
+    "label": "Python",
+    "status": "ok"
+   },
+   {
+    "affects": "",
+    "detail": "15625 MB · 4 CPU · batas menyesuaikan otomatis",
+    "fix": "",
+    "id": "ram",
+    "label": "RAM",
+    "status": "ok"
+   },
+   {
+    "affects": "",
+    "detail": "Sisa 48.8 GB",
+    "fix": "",
+    "id": "disk",
+    "label": "Ruang disk",
+    "status": "ok"
+   },
+   {
+    "affects": "",
+    "detail": "ok",
+    "fix": "",
+    "id": "sandbox",
+    "label": "Sandbox",
+    "status": "ok"
+   },
+   {
+    "affects": "",
+    "detail": "apt (paket sistem bisa dipasang otomatis dengan --install-deps)",
+    "fix": "",
+    "id": "pkg",
+    "label": "Manajer paket",
+    "status": "ok"
+   },
+   {
+    "affects": "",
+    "detail": "systemd tersedia",
+    "fix": "",
+    "id": "autostart",
+    "label": "Jalan otomatis saat boot",
+    "status": "ok"
+   },
+   {
+    "affects": "",
+    "detail": "git tersedia",
+    "fix": "",
+    "id": "git",
+    "label": "Git",
+    "status": "ok"
+   },
+   {
+    "affects": "",
+    "detail": "gdb 16.3",
+    "fix": "",
+    "id": "debugger",
+    "label": "Debugger C/C++/Rust",
+    "status": "ok"
+   }
+  ],
+  "summary": {
+   "fail": 0,
+   "ok": 10,
+   "verdict": "ready",
+   "warn": 0
+  }
+ },
+ "run_checks/python_in_home": {
+  "checks": [
+   {
+    "affects": "",
+    "detail": "Debian 13 · kernel 6.18",
+    "fix": "",
+    "id": "os",
+    "label": "Sistem operasi",
+    "status": "ok"
+   },
+   {
+    "affects": "",
+    "detail": "aarch64",
+    "fix": "",
+    "id": "arch",
+    "label": "Arsitektur CPU",
+    "status": "ok"
+   },
+   {
+    "affects": "",
+    "detail": "Python 3.13.1 (di $HOME: folder-nya ikut dibaca di sandbox)",
+    "fix": "",
+    "id": "python",
+    "label": "Python",
+    "status": "ok"
+   },
+   {
+    "affects": "",
+    "detail": "15625 MB · 4 CPU · batas menyesuaikan otomatis",
+    "fix": "",
+    "id": "ram",
+    "label": "RAM",
+    "status": "ok"
+   },
+   {
+    "affects": "",
+    "detail": "Sisa 48.8 GB",
+    "fix": "",
+    "id": "disk",
+    "label": "Ruang disk",
+    "status": "ok"
+   },
+   {
+    "affects": "",
+    "detail": "ok",
+    "fix": "",
+    "id": "sandbox",
+    "label": "Sandbox",
+    "status": "ok"
+   },
+   {
+    "affects": "",
+    "detail": "apt (paket sistem bisa dipasang otomatis dengan --install-deps)",
+    "fix": "",
+    "id": "pkg",
+    "label": "Manajer paket",
+    "status": "ok"
+   },
+   {
+    "affects": "",
+    "detail": "systemd tersedia",
+    "fix": "",
+    "id": "autostart",
+    "label": "Jalan otomatis saat boot",
+    "status": "ok"
+   },
+   {
+    "affects": "",
+    "detail": "git tersedia",
+    "fix": "",
+    "id": "git",
+    "label": "Git",
+    "status": "ok"
+   },
+   {
+    "affects": "",
+    "detail": "gdb 16.3",
+    "fix": "",
+    "id": "debugger",
+    "label": "Debugger C/C++/Rust",
+    "status": "ok"
+   }
+  ],
+  "summary": {
+   "fail": 0,
+   "ok": 10,
+   "verdict": "ready",
+   "warn": 0
+  }
+ },
+ "run_checks/riscv": {
+  "checks": [
+   {
+    "affects": "",
+    "detail": "Debian 13 · kernel 6.18",
+    "fix": "",
+    "id": "os",
+    "label": "Sistem operasi",
+    "status": "ok"
+   },
+   {
+    "affects": "Pengunduhan runtime",
+    "detail": "riscv64: belum pernah diuji.",
+    "fix": "",
+    "id": "arch",
+    "label": "Arsitektur CPU",
+    "status": "warn"
+   },
+   {
+    "affects": "",
+    "detail": "Python 3.13.1",
+    "fix": "",
+    "id": "python",
+    "label": "Python",
+    "status": "ok"
+   },
+   {
+    "affects": "",
+    "detail": "15625 MB · 4 CPU · batas menyesuaikan otomatis",
+    "fix": "",
+    "id": "ram",
+    "label": "RAM",
+    "status": "ok"
+   },
+   {
+    "affects": "",
+    "detail": "Sisa 48.8 GB",
+    "fix": "",
+    "id": "disk",
+    "label": "Ruang disk",
+    "status": "ok"
+   },
+   {
+    "affects": "",
+    "detail": "ok",
+    "fix": "",
+    "id": "sandbox",
+    "label": "Sandbox",
+    "status": "ok"
+   },
+   {
+    "affects": "",
+    "detail": "apt (paket sistem bisa dipasang otomatis dengan --install-deps)",
+    "fix": "",
+    "id": "pkg",
+    "label": "Manajer paket",
+    "status": "ok"
+   },
+   {
+    "affects": "",
+    "detail": "systemd tersedia",
+    "fix": "",
+    "id": "autostart",
+    "label": "Jalan otomatis saat boot",
+    "status": "ok"
+   },
+   {
+    "affects": "",
+    "detail": "git tersedia",
+    "fix": "",
+    "id": "git",
+    "label": "Git",
+    "status": "ok"
+   },
+   {
+    "affects": "",
+    "detail": "gdb 16.3",
+    "fix": "",
+    "id": "debugger",
+    "label": "Debugger C/C++/Rust",
+    "status": "ok"
+   }
+  ],
+  "summary": {
+   "fail": 0,
+   "ok": 9,
+   "verdict": "limited",
+   "warn": 1
+  }
+ },
+ "run_checks/sandbox_fail": {
+  "checks": [
+   {
+    "affects": "",
+    "detail": "Debian 13 · kernel 6.18",
+    "fix": "",
+    "id": "os",
+    "label": "Sistem operasi",
+    "status": "ok"
+   },
+   {
+    "affects": "",
+    "detail": "aarch64",
+    "fix": "",
+    "id": "arch",
+    "label": "Arsitektur CPU",
+    "status": "ok"
+   },
+   {
+    "affects": "",
+    "detail": "Python 3.13.1",
+    "fix": "",
+    "id": "python",
+    "label": "Python",
+    "status": "ok"
+   },
+   {
+    "affects": "",
+    "detail": "15625 MB · 4 CPU · batas menyesuaikan otomatis",
+    "fix": "",
+    "id": "ram",
+    "label": "RAM",
+    "status": "ok"
+   },
+   {
+    "affects": "",
+    "detail": "Sisa 48.8 GB",
+    "fix": "",
+    "id": "disk",
+    "label": "Ruang disk",
+    "status": "ok"
+   },
+   {
+    "affects": "Run",
+    "detail": "bwrap ditolak",
+    "fix": "perbaiki",
+    "id": "sandbox",
+    "label": "Sandbox",
+    "status": "fail"
+   },
+   {
+    "affects": "",
+    "detail": "apt (paket sistem bisa dipasang otomatis dengan --install-deps)",
+    "fix": "",
+    "id": "pkg",
+    "label": "Manajer paket",
+    "status": "ok"
+   },
+   {
+    "affects": "",
+    "detail": "systemd tersedia",
+    "fix": "",
+    "id": "autostart",
+    "label": "Jalan otomatis saat boot",
+    "status": "ok"
+   },
+   {
+    "affects": "",
+    "detail": "git tersedia",
+    "fix": "",
+    "id": "git",
+    "label": "Git",
+    "status": "ok"
+   },
+   {
+    "affects": "",
+    "detail": "gdb 16.3",
+    "fix": "",
+    "id": "debugger",
+    "label": "Debugger C/C++/Rust",
+    "status": "ok"
+   }
+  ],
+  "summary": {
+   "fail": 1,
+   "ok": 9,
+   "verdict": "blocked",
+   "warn": 0
+  }
+ },
+ "run_checks/small_ram_low_disk": {
+  "checks": [
+   {
+    "affects": "",
+    "detail": "Debian 13 · kernel 6.18",
+    "fix": "",
+    "id": "os",
+    "label": "Sistem operasi",
+    "status": "ok"
+   },
+   {
+    "affects": "",
+    "detail": "aarch64",
+    "fix": "",
+    "id": "arch",
+    "label": "Arsitektur CPU",
+    "status": "ok"
+   },
+   {
+    "affects": "",
+    "detail": "Python 3.13.1",
+    "fix": "",
+    "id": "python",
+    "label": "Python",
+    "status": "ok"
+   },
+   {
+    "affects": "Kinerja",
+    "detail": "781 MB: sangat kecil; tutup editor/terminal yang tidak dipakai.",
+    "fix": "",
+    "id": "ram",
+    "label": "RAM",
+    "status": "warn"
+   },
+   {
+    "affects": "Instalasi, backup",
+    "detail": "Sisa 300 MB di /srv/cs.",
+    "fix": "Kosongkan disk (butuh >= 2 GB).",
+    "id": "disk",
+    "label": "Ruang disk",
+    "status": "fail"
+   },
+   {
+    "affects": "",
+    "detail": "ok",
+    "fix": "",
+    "id": "sandbox",
+    "label": "Sandbox",
+    "status": "ok"
+   },
+   {
+    "affects": "",
+    "detail": "apt (paket sistem bisa dipasang otomatis dengan --install-deps)",
+    "fix": "",
+    "id": "pkg",
+    "label": "Manajer paket",
+    "status": "ok"
+   },
+   {
+    "affects": "",
+    "detail": "systemd tersedia",
+    "fix": "",
+    "id": "autostart",
+    "label": "Jalan otomatis saat boot",
+    "status": "ok"
+   },
+   {
+    "affects": "",
+    "detail": "git tersedia",
+    "fix": "",
+    "id": "git",
+    "label": "Git",
+    "status": "ok"
+   },
+   {
+    "affects": "",
+    "detail": "gdb 16.3",
+    "fix": "",
+    "id": "debugger",
+    "label": "Debugger C/C++/Rust",
+    "status": "ok"
+   }
+  ],
+  "summary": {
+   "fail": 1,
+   "ok": 8,
+   "verdict": "blocked",
+   "warn": 1
+  }
+ },
+ "save_agent_models": {
+  "approval_bad": {
+   "error": {
+    "code": "bad_approval_mode",
+    "message": "Mode izin agent tidak dikenal",
+    "type": "AppError"
+   }
+  },
+  "approval_ok": {
+   "ok": {
+    "allow_online": true,
+    "approval_mode": "penuh",
+    "escalate_after_failures": 10,
+    "executor": null,
+    "max_loaded_models": 4,
+    "max_steps": 100,
+    "planner": {
+     "connection_id": "chr-conn",
+     "connection_name": "Uji Karakter",
+     "location": "local",
+     "model": "qwen"
+    },
+    "reviewer": null
+   },
+   "prompts": {}
+  },
+  "bad_conn": {
+   "error": {
+    "code": "not_found",
+    "message": "Koneksi AI tidak ditemukan",
+    "type": "NotFound"
+   }
+  },
+  "no_model": {
+   "error": {
+    "code": "no_model",
+    "message": "Model wajib dipilih",
+    "type": "AppError"
+   }
+  },
+  "nones_ignored": {
+   "ok": {
+    "allow_online": true,
+    "approval_mode": "manual",
+    "escalate_after_failures": 10,
+    "executor": null,
+    "max_loaded_models": 4,
+    "max_steps": 100,
+    "planner": {
+     "connection_id": "chr-conn",
+     "connection_name": "Uji Karakter",
+     "location": "local",
+     "model": "qwen"
+    },
+    "reviewer": null
+   },
+   "prompts": {}
+  },
+  "numbers_high": {
+   "ok": {
+    "allow_online": true,
+    "approval_mode": "manual",
+    "escalate_after_failures": 10,
+    "executor": null,
+    "max_loaded_models": 4,
+    "max_steps": 100,
+    "planner": {
+     "connection_id": "chr-conn",
+     "connection_name": "Uji Karakter",
+     "location": "local",
+     "model": "qwen"
+    },
+    "reviewer": null
+   },
+   "prompts": {}
+  },
+  "numbers_low": {
+   "ok": {
+    "allow_online": false,
+    "approval_mode": "manual",
+    "escalate_after_failures": 1,
+    "executor": null,
+    "max_loaded_models": 1,
+    "max_steps": 10,
+    "planner": {
+     "connection_id": "chr-conn",
+     "connection_name": "Uji Karakter",
+     "location": "local",
+     "model": "qwen"
+    },
+    "reviewer": null
+   },
+   "prompts": {}
+  },
+  "prompt_bad_role": {
+   "error": {
+    "code": "bad_prompt_role",
+    "message": "Peran prompt tidak dikenal",
+    "type": "AppError"
+   }
+  },
+  "prompt_reset_builtin": {
+   "ok": {
+    "allow_online": true,
+    "approval_mode": "penuh",
+    "escalate_after_failures": 10,
+    "executor": null,
+    "max_loaded_models": 4,
+    "max_steps": 100,
+    "planner": {
+     "connection_id": "chr-conn",
+     "connection_name": "Uji Karakter",
+     "location": "local",
+     "model": "qwen"
+    },
+    "reviewer": null
+   },
+   "prompts": {}
+  },
+  "prompt_set": {
+   "ok": {
+    "allow_online": true,
+    "approval_mode": "penuh",
+    "escalate_after_failures": 10,
+    "executor": null,
+    "max_loaded_models": 4,
+    "max_steps": 100,
+    "planner": {
+     "connection_id": "chr-conn",
+     "connection_name": "Uji Karakter",
+     "location": "local",
+     "model": "qwen"
+    },
+    "reviewer": null
+   },
+   "prompts": {
+    "planner": true
+   }
+  },
+  "prompt_unknown": {
+   "error": {
+    "code": "not_found",
+    "message": "Prompt tidak ditemukan",
+    "type": "NotFound"
+   }
+  },
+  "prompt_wrong_role": {
+   "error": {
+    "code": "prompt_wrong_role",
+    "message": "Prompt itu untuk peran lain",
+    "type": "AppError"
+   }
+  },
+  "roles": {
+   "ok": {
+    "allow_online": false,
+    "approval_mode": "manual",
+    "escalate_after_failures": 2,
+    "executor": null,
+    "max_loaded_models": 2,
+    "max_steps": 30,
+    "planner": {
+     "connection_id": "chr-conn",
+     "connection_name": "Uji Karakter",
+     "location": "local",
+     "model": "qwen"
+    },
+    "reviewer": null
+   },
+   "prompts": {}
+  }
+ },
+ "update_user": {
+  "admin_edits_other_admin": {
+   "error": {
+    "code": "root_protected",
+    "message": "Hanya admin utama yang boleh mengubah akun admin lain",
+    "type": "Forbidden"
+   }
+  },
+  "admin_edits_self": {
+   "ok": {
+    "display_name": "Saya",
+    "email": "",
+    "email_verified": false,
+    "is_active": true,
+    "is_root": false,
+    "role": "admin",
+    "username": "chr_admin"
+   },
+   "token_bumped": 0
+  },
+  "admin_promotes": {
+   "error": {
+    "code": "root_protected",
+    "message": "Hanya admin utama yang boleh menjadikan akun sebagai admin",
+    "type": "Forbidden"
+   }
+  },
+  "bad_name": {
+   "error": {
+    "code": "bad_profile",
+    "message": "Nama tampilan maksimal 80 karakter",
+    "type": "AppError"
+   }
+  },
+  "bad_role": {
+   "error": {
+    "code": "bad_role",
+    "message": "Peran tidak dikenal",
+    "type": "AppError"
+   }
+  },
+  "deactivate_other": {
+   "ok": {
+    "display_name": "",
+    "email": "",
+    "email_verified": false,
+    "is_active": false,
+    "is_root": false,
+    "role": "viewer",
+    "username": "chr_view"
+   },
+   "token_bumped": 0
+  },
+  "email_clear": {
+   "ok": {
+    "display_name": "",
+    "email": "",
+    "email_verified": false,
+    "is_active": true,
+    "is_root": false,
+    "role": "developer",
+    "username": "chr_view"
+   },
+   "token_bumped": 0
+  },
+  "email_unverified": {
+   "error": {
+    "code": "email_unverified",
+    "message": "Email harus dari akun GitHub/Google yang ditautkan (Profil → Akun tertaut)",
+    "type": "AppError"
+   }
+  },
+  "nothing": {
+   "ok": {
+    "display_name": "",
+    "email": "",
+    "email_verified": false,
+    "is_active": true,
+    "is_root": false,
+    "role": "developer",
+    "username": "chr_view"
+   },
+   "token_bumped": 0
+  },
+  "password_ok": {
+   "ok": {
+    "display_name": "",
+    "email": "",
+    "email_verified": false,
+    "is_active": true,
+    "is_root": false,
+    "role": "viewer",
+    "username": "chr_view"
+   },
+   "token_bumped": 1
+  },
+  "reactivate": {
+   "ok": {
+    "display_name": "",
+    "email": "",
+    "email_verified": false,
+    "is_active": true,
+    "is_root": false,
+    "role": "developer",
+    "username": "chr_view"
+   },
+   "token_bumped": 0
+  },
+  "root_deactivate": {
+   "error": {
+    "code": "root_protected",
+    "message": "Admin utama tidak bisa dinonaktifkan",
+    "type": "Forbidden"
+   }
+  },
+  "root_email_by_other": {
+   "error": {
+    "code": "root_protected",
+    "message": "Profil admin utama hanya bisa diubah oleh admin utama sendiri",
+    "type": "Forbidden"
+   }
+  },
+  "root_no_actor": {
+   "ok": {
+    "display_name": "Admin Utama",
+    "email": "",
+    "email_verified": false,
+    "is_active": true,
+    "is_root": true,
+    "role": "admin",
+    "username": "admin"
+   },
+   "token_bumped": 0
+  },
+  "root_password": {
+   "error": {
+    "code": "root_protected",
+    "message": "Sandi admin utama hanya bisa diubah di server (CS_ADMIN_PASSWORD), lalu restart",
+    "type": "Forbidden"
+   }
+  },
+  "root_profile_by_other": {
+   "error": {
+    "code": "root_protected",
+    "message": "Profil admin utama hanya bisa diubah oleh admin utama sendiri",
+    "type": "Forbidden"
+   }
+  },
+  "root_profile_self": {
+   "ok": {
+    "display_name": "Admin Utama",
+    "email": "",
+    "email_verified": false,
+    "is_active": true,
+    "is_root": true,
+    "role": "admin",
+    "username": "admin"
+   },
+   "token_bumped": 0
+  },
+  "root_role": {
+   "error": {
+    "code": "root_protected",
+    "message": "Peran admin utama tidak bisa diubah",
+    "type": "Forbidden"
+   }
+  },
+  "root_role_admin_ok": {
+   "ok": {
+    "display_name": "",
+    "email": "",
+    "email_verified": false,
+    "is_active": true,
+    "is_root": true,
+    "role": "admin",
+    "username": "admin"
+   },
+   "token_bumped": 0
+  },
+  "self_deactivate": {
+   "error": {
+    "code": "self_protected",
+    "message": "Tidak bisa menonaktifkan akun sendiri",
+    "type": "AppError"
+   }
+  },
+  "self_role": {
+   "error": {
+    "code": "self_protected",
+    "message": "Tidak bisa mengubah peran akun sendiri",
+    "type": "AppError"
+   }
+  },
+  "self_same_role": {
+   "ok": {
+    "display_name": "",
+    "email": "",
+    "email_verified": false,
+    "is_active": true,
+    "is_root": false,
+    "role": "developer",
+    "username": "chr_dev"
+   },
+   "token_bumped": 0
+  },
+  "unknown_user": {
+   "error": {
+    "code": "not_found",
+    "message": "User tidak ditemukan",
+    "type": "NotFound"
+   }
+  },
+  "weak_password": {
+   "error": {
+    "code": "weak_password",
+    "message": "Password minimal 8 karakter",
+    "type": "AppError"
+   }
+  }
+ }
+}
