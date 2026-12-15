@@ -277,10 +277,10 @@ def test_node_install_under_home_is_bound_readonly(tmp_path, monkeypatch):
     assert info is not None and home / ".local" / "opt" / "node" in info.readonly
 
 
-def test_early_exit_logs_stderr(caplog):
-    """Server LSP yang langsung keluar: baris stderr terakhir masuk log (dulu DEVNULL total)."""
+def test_early_exit_logs_stderr(monkeypatch):
+    """Server LSP yang langsung keluar: baris stderr terakhir masuk log (dulu DEVNULL total).
+    Tanpa caplog: CI menjalankan pytest dengan -p no:logging."""
     import asyncio
-    import logging
 
     from backend.services import lsp_service
 
@@ -296,6 +296,7 @@ def test_early_exit_logs_stderr(caplog):
             "sh", "-c", "echo 'bwrap: Can not find node' >&2; exit 1", stderr=asyncio.subprocess.PIPE)
         await lsp_service._watch_stderr(proc, Sess(), time.time())
 
-    with caplog.at_level(logging.WARNING):
-        asyncio.run(run())
-    assert any("keluar sendiri" in r.getMessage() and "Can not find node" in r.getMessage() for r in caplog.records)
+    seen = []
+    monkeypatch.setattr(lsp_service.log, "warning", lambda msg, *a, **k: seen.append(msg % a if a else msg))
+    asyncio.run(run())
+    assert any("keluar sendiri" in m and "Can not find node" in m for m in seen)
