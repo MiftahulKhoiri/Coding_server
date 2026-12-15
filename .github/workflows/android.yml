@@ -117,10 +117,12 @@ jobs:
             echo "::error::APK tidak diterbitkan: secret ANDROID_KEYSTORE_PASSWORD belum diisi (APK debug hanya di artifact)."
             exit 1
           fi
+          # Judul memuat versi (= VERSION backend) + nomor build; aplikasi membaca "build #N" untuk pembaruan.
+          VER=$(sed -nE 's/^VERSION = "([0-9]+\.[0-9]+\.[0-9]+)"$/\1/p' ../backend/config.py)
           gh release delete android-latest --yes --cleanup-tag || true
           NOTE="APK otomatis dari commit ${{ github.sha }}. Instal di HP Android 8.0 ke atas. Aplikasi memeriksa pembaruan dari rilis ini (Pengaturan > Periksa pembaruan)."
           gh release create android-latest "$RUNNER_TEMP/CodingServer.apk" \
-            --title "Coding Server Android (build #${{ github.run_number }})" \
+            --title "Coding Server Android v${VER} (build #${{ github.run_number }})" \
             --notes "$NOTE" \
             --target "${{ github.sha }}" --latest=false
 

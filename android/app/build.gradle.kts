@@ -6,8 +6,18 @@ plugins {
     alias(libs.plugins.kotlin.serialization)
 }
 
-// Nomor versi dari CI (GITHUB_RUN_NUMBER) agar setiap APK baru bisa memperbarui yang lama.
+// Nomor versi dari CI (GITHUB_RUN_NUMBER) agar setiap APK baru bisa memperbarui yang lama (versionCode monoton;
+// pemeriksa pembaruan di aplikasi membandingkan nomor build ini, bukan versionName).
 val ciBuildNumber = (System.getenv("GITHUB_RUN_NUMBER") ?: "1").toInt()
+
+// versionName = versi server: VERSION = "x.y.z" di backend/config.py (satu sumber versi untuk server & aplikasi).
+val serverVersion: String = run {
+    val cfg = rootProject.file("../backend/config.py")
+    if (!cfg.isFile) throw GradleException("Versi aplikasi diambil dari ${cfg.path}, tetapi file itu tidak ada")
+    val m = Regex("""(?m)^VERSION\s*=\s*["'](\d+\.\d+\.\d+)["']\s*$""").find(cfg.readText())
+        ?: throw GradleException("Baris VERSION = \"x.y.z\" tidak ditemukan / tidak valid di ${cfg.path}")
+    m.groupValues[1]
+}
 
 // Kunci rilis dari environment (secret CI). Bila tidak ada, build rilis hanya boleh memakai
 // kunci debug bila diizinkan eksplisit: -Pcodingserver.allowDebugSigning (lihat android/README.md).
@@ -44,7 +54,7 @@ android {
         minSdk = 26
         targetSdk = 35
         versionCode = ciBuildNumber
-        versionName = "1.0.$ciBuildNumber"
+        versionName = serverVersion
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
     }
 

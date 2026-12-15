@@ -17,6 +17,7 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -35,6 +36,7 @@ import id.codingserver.android.data.update.AppRelease
 import id.codingserver.android.data.update.AppUpdater
 import id.codingserver.android.data.update.InstallEvent
 import id.codingserver.android.data.update.UpdateChecker
+import id.codingserver.android.data.update.VersionCompat
 import id.codingserver.android.ui.AppViewModel
 import id.codingserver.android.ui.common.TitleWithInfo
 import id.codingserver.android.ui.common.formatBytes
@@ -56,7 +58,7 @@ fun SettingsScreen(vm: AppViewModel, onServers: () -> Unit) {
         SectionHeader("2 · Manajer akun")
         AccountManagerSection(vm, onServers)
         SectionHeader("3 · Pembaruan aplikasi")
-        UpdateCard()
+        UpdateCard(vm)
         SectionHeader("4 · Font")
         FontSettingsCard(vm)
         SectionHeader("5 · Warna")
@@ -80,7 +82,7 @@ private fun SectionHeader(text: String) {
 }
 
 @Composable
-private fun UpdateCard() {
+private fun UpdateCard(vm: AppViewModel) {
     val ctx = LocalContext.current
     val scope = rememberCoroutineScope()
     val install by ApkInstaller.events.collectAsState()
@@ -89,13 +91,25 @@ private fun UpdateCard() {
     var updateMsg by remember { mutableStateOf<String?>(null) }
     var progress by remember { mutableStateOf<Float?>(null) }
     val updater = remember { AppUpdater() }
+    // Versi server dari /system/health (server yang sedang tersambung) untuk dibandingkan dengan versi aplikasi.
+    val client by vm.client.collectAsState()
+    var serverVersion by remember { mutableStateOf<String?>(null) }
+    LaunchedEffect(client) {
+        val c = client ?: return@LaunchedEffect
+        apiCall { c.health() }.onSuccess { serverVersion = it.version.ifBlank { null } }
+    }
     Card(Modifier.fillMaxWidth()) {
         Column(Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
             TitleWithInfo("Pembaruan aplikasi", "Aplikasi memeriksa APK terbaru di GitHub secara otomatis saat dibuka, " +
                 "saat kembali ke aplikasi, dan tiap 6 jam. Bila ada versi baru, muncul notifikasi dan banner biru di atas " +
                 "layar — tidak perlu cek manual.\n\nPemasangan tetap butuh konfirmasi \"Perbarui\" dari Android; " +
                 "APK hanya diterima bila tanda tangannya sama.")
-            Text("Versi terpasang: ${BuildConfig.VERSION_NAME} (build ${BuildConfig.VERSION_CODE})")
+            Text("Versi aplikasi: ${VersionCompat.appLabel(BuildConfig.VERSION_NAME, BuildConfig.VERSION_CODE)}")
+            Text("Versi server: " + (serverVersion?.let { "v$it" } ?: if (client == null) "belum tersambung" else "…"),
+                 style = MaterialTheme.typography.bodyMedium)
+            VersionCompat.mismatchWarning(BuildConfig.VERSION_NAME, serverVersion)?.let {
+                Text("⚠ $it", color = MaterialTheme.colorScheme.error, style = MaterialTheme.typography.bodySmall)
+            }
             autoRelease?.let { if (release == null) Text("⬆️ Tersedia ${it.title}", color = MaterialTheme.colorScheme.primary) }
             OutlinedButton(onClick = {
                 updateMsg = "Memeriksa…"
