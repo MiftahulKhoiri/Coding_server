@@ -164,12 +164,16 @@ fun LiveScreen(c: ApiClient, task: AgentTask, mode: LiveMode, onClose: () -> Uni
     }
 }
 
-/** Live AI Chat: jawaban yang sedang ditulis — berpikir, menulis teks, atau menulis/mengedit file. */
+/**
+ * Live AI Chat: jawaban yang sedang ditulis — berpikir, menulis teks, atau menulis/mengedit file.
+ * [conversationId] & [turn] (jumlah jawaban AI) menggantikan id task & nomor langkah untuk rotasi gaya animasi berpikir.
+ */
 @Composable
 fun ChatLiveScreen(c: ApiClient, projectId: String?, title: String, content: String, reasoning: String, model: String,
-                   streaming: Boolean, loadingModel: String? = null, onClose: () -> Unit) {
-    val task = AgentTask(id = "chat", project_id = projectId.orEmpty(), title = title,
-                         status = if (streaming) "EXECUTING" else "COMPLETED")
+                   streaming: Boolean, loadingModel: String? = null, conversationId: Int? = null, turn: Int = 0,
+                   onClose: () -> Unit) {
+    val task = AgentTask(id = "chat:${conversationId ?: "baru"}", project_id = projectId.orEmpty(), title = title,
+                         status = if (streaming) "EXECUTING" else "COMPLETED", steps_used = turn)
     val mode = if (streaming && content.isBlank() && reasoning.isBlank() && loadingModel != null)
         LiveMode.Loading(loadingModel, loadingModel) else chatLiveMode(content, reasoning, model, streaming)
     LiveScreen(c, task, mode, onClose) {

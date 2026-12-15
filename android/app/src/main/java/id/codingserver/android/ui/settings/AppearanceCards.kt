@@ -69,4 +69,5 @@ fun FontSettingsCard(vm: AppViewModel) {
 @Composable
 fun ColorSettingsCards(vm: AppViewModel) {
     ThemeSettingsCard(vm)
+    ThinkStyleSettingsCard(vm)
 }

@@ -1,5 +1,35 @@
 # Changelog
 
+## 1.27.0 — 2026-12-15
+Layar **AI Live** (AI Agent, AI Chat, Uji Model) mendapat 5 gaya animasi "berpikir" baru yang bisa dipilih atau
+berganti otomatis. Backend tidak berubah (hanya nomor versi), jadi server Pi 5/Pi 3 tidak perlu diperbarui.
+
+### Gaya animasi berpikir
+Panggung gelap & panel "ISI PIKIRAN" di bawah sama untuk semua gaya; yang berganti hanya animasi di area atas.
+- **Jaringan neuron** — gaya sebelumnya (perilaku tidak berubah).
+- **Orbit** — inti ungu berdenyut (0,85↔1,1 tiap 1,6 dtk) + 3 cincin putus-putus (6/10/16 dtk, cincin tengah
+  berlawanan arah) dengan partikel biru/hijau/oranye; orbit sedikit lebih cepat saat teks pikiran sedang di-stream.
+- **Gelombang** — 26 bar equalizer ungu/biru; amplitudo besar saat token mengalir, tenang bila tidak ada token
+  baru > 1,5 dtk.
+- **Konstelasi** — 1 bintang per baris/catatan pikiran (maks 14), tata letak tetap dari id tugas, garis
+  tersambung digambar bertahap.
+- **Kata kunci mengalir** — chip kata (mono) naik & memudar ±5 dtk; kata DIAMBIL dari isi pikiran asli (nama
+  file, identifier, kata ≥ 4 huruf tanpa stopword Indonesia/Inggris). Isi pikiran kosong → titik berdenyut saja.
+- **Gelembung pikiran** — ikon robot + gelembung & awan naik-turun pelan, 3 titik berdenyut. Paling ringan.
+- Warna ungu utama ikut aksen tema bila Warna ikon menu = *Ikut tema*. Pengaturan sistem "Hapus animasi"
+  (skala durasi animator 0) → gaya baru tampil diam.
+
+### Pengaturan › Warna › Animasi berpikir (layar Live)
+- Pilihan: **Berganti otomatis** (bawaan) atau salah satu gaya, dengan pratinjau kecil.
+- Berganti otomatis → "Ganti gaya": **Tiap tugas** (bawaan; dari hash id task — stabil saat layar diputar),
+  Tiap langkah (hash id + nomor langkah), Tiap 10 dtk (berurutan, crossfade). AI Chat memakai id percakapan +
+  jumlah jawaban, Uji Model memakai id run + jumlah kasus selesai.
+- Disimpan di kunci baru `app_think_style` / `app_think_rotate` (kunci lama tidak berubah); berlaku langsung.
+
+### Tes
+- `ThinkStyleTest`: bawaan, simpan/baca preferensi, pemilihan gaya deterministik & menyebar ke 6 gaya, rotasi
+  10 dtk berurutan, ekstraksi kata kunci, batas jumlah bintang, tata letak konstelasi deterministik.
+
 ## 1.26.0 — 2026-12-15
 Tampilan layar **AI Live** (AI Agent, AI Chat, Uji Model) mengikuti gaya beranda baru. Backend tidak berubah (hanya
 nomor versi), jadi server Pi 5/Pi 3 tidak perlu diperbarui.

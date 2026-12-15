@@ -97,6 +97,10 @@ data class AppTheme(
     val textScale: Float = 1.0f,
     /** Warna ikon menu beranda (lihat [MenuIconStyle]). */
     val menuIcons: MenuIconStyle = MenuIconStyle.COLORFUL,
+    /** Gaya animasi berpikir layar Live (lihat [ThinkStyle]). */
+    val thinkStyle: ThinkStyle = ThinkStyle.AUTO,
+    /** Kapan gaya berganti bila [thinkStyle] = AUTO. */
+    val thinkRotate: ThinkRotate = ThinkRotate.PER_TASK,
 )
 
 /** Huruf tampilan aplikasi (res/font, lisensi SIL OFL). id -> nama tampilan. */
@@ -215,6 +219,7 @@ fun CodingServerTheme(theme: AppTheme = AppTheme(), content: @Composable () -> U
     androidx.compose.runtime.CompositionLocalProvider(
         androidx.compose.ui.platform.LocalDensity provides androidx.compose.ui.unit.Density(density.density, density.fontScale * theme.textScale),
         LocalMenuIconStyle provides theme.menuIcons,
+        LocalThinkPrefs provides ThinkPrefs(theme.thinkStyle, theme.thinkRotate),
     ) {
         MaterialTheme(colorScheme = scheme, typography = typographyFor(theme.font), content = content)
     }

@@ -14,6 +14,8 @@ import id.codingserver.android.ui.theme.BackgroundTone
 import id.codingserver.android.ui.theme.AppTheme
 import id.codingserver.android.ui.theme.MenuIconStyle
 import id.codingserver.android.ui.theme.ThemeMode
+import id.codingserver.android.ui.theme.ThinkRotate
+import id.codingserver.android.ui.theme.ThinkStyle
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.map
@@ -82,11 +84,14 @@ object AppThemePrefs {
     private val kThemeFont = stringPreferencesKey("app_theme_font")
     private val kThemeScale = stringPreferencesKey("app_text_scale")
     private val kMenuIcons = stringPreferencesKey("app_menu_icon_style")
+    private val kThinkStyle = stringPreferencesKey("app_think_style")
+    private val kThinkRotate = stringPreferencesKey("app_think_rotate")
 
     fun read(p: Preferences) = AppTheme(
         ThemeMode.fromKey(p[kThemeMode]), AccentPalette.fromKey(p[kThemeAccent]), p[kThemeAmoled] ?: false,
         BackgroundTone.fromKey(p[kThemeBg]), p[kThemeFont] ?: "default", p[kThemeScale]?.toFloatOrNull() ?: 1.0f,
         MenuIconStyle.fromKey(p[kMenuIcons]),
+        thinkStyle = ThinkStyle.fromKey(p[kThinkStyle]), thinkRotate = ThinkRotate.fromKey(p[kThinkRotate]),
     )
 
     fun write(p: MutablePreferences, t: AppTheme) {
@@ -97,6 +102,8 @@ object AppThemePrefs {
         p[kThemeFont] = t.font
         p[kThemeScale] = t.textScale.toString()
         p[kMenuIcons] = t.menuIcons.key
+        p[kThinkStyle] = t.thinkStyle.key
+        p[kThinkRotate] = t.thinkRotate.key
     }
 }
 

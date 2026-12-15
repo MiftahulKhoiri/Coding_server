@@ -169,7 +169,8 @@ fun AiChatScreen(vm: AppViewModel, editor: EditorController, onOpenModels: () ->
             id.codingserver.android.ui.agent.ChatLiveScreen(
                 liveClient, ui.projectId ?: project?.id, ui.title, msg?.content.orEmpty(), msg?.reasoning.orEmpty(),
                 msg?.model?.ifBlank { null } ?: status?.model.orEmpty(), streaming = ui.busy && msg?.streaming != false,
-                loadingModel = loadingModel, onClose = { showLive = false })
+                loadingModel = loadingModel, conversationId = ui.conversationId,
+                turn = ui.messages.count { it.role == "assistant" }, onClose = { showLive = false })
         }
         Text(ui.title, style = MaterialTheme.typography.labelMedium, modifier = Modifier.padding(horizontal = 12.dp), maxLines = 1)
         HorizontalDivider()

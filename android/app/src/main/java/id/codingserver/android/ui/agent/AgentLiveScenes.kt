@@ -584,7 +584,19 @@ internal class NeuroSim(private val net: NeuralNet, seed: Int) {
 fun LiveBrain(task: AgentTask, m: LiveMode.Thinking) {
     val secs = rememberElapsed(task, "brain")
     val notes = thoughtNotes(m.text)
-    // Bentuk jaringan baru tiap sesi berpikir (LiveBrain masuk-ulang → seed baru).
+    // Gaya animasi (Pengaturan › Tampilan › Animasi berpikir): tetap / berganti otomatis per tugas, langkah, atau 10 dtk.
+    val style = rememberThinkStyle(id.codingserver.android.ui.theme.LocalThinkPrefs.current, task.id, task.steps_used)
+    Column(Modifier.fillMaxSize()) {
+        SceneHeader(LiveIcons.Think, m.note, m.who, "$secs dtk" + (task.live?.tps?.let { " · $it tok/dtk" } ?: ""))
+        ThinkAnimation(style, m.text, notes.size, task.id, Modifier.fillMaxWidth().height(250.dp))
+        ThoughtPanel(notes, Modifier.weight(1f))
+    }
+}
+
+/** Gaya "Jaringan neuron" (perilaku sama seperti sebelum 1.27.0): jaringan tumbuh + impuls saraf. */
+@Composable
+internal fun NeuralScene(modifier: Modifier) {
+    // Bentuk jaringan baru tiap sesi berpikir (adegan masuk-ulang → seed baru).
     val seed = remember { kotlin.random.Random.nextInt() }
     val net = remember(seed) { buildNeuralNet(seed) }
     val sim = remember(net) { NeuroSim(net, seed) }
@@ -601,103 +613,105 @@ fun LiveBrain(task: AgentTask, m: LiveMode.Thinking) {
     }
     val NEURONS = net.neurons
     val SYNAPSES = net.synapses
-    Column(Modifier.fillMaxSize()) {
-        SceneHeader(LiveIcons.Think, m.note, m.who, "$secs dtk" + (task.live?.tps?.let { " · $it tok/dtk" } ?: ""))
-        // Jaringan tumbuh: mulai sedikit neuron, makin lama berpikir makin banyak (sampai berpikir selesai).
-        // Tiap sesi berpikir baru, LiveBrain masuk-ulang → time mulai 0 lagi → kembali dari sedikit.
-        val visible = grownCount(time)
-        Canvas(Modifier.fillMaxWidth().height(250.dp)) {
-            val cx = size.width / 2
-            val cy = size.height / 2
-            val sx = size.width * 0.40f
-            val sy = size.height * 0.42f
-            fun pos(n: Neuron) = Offset(cx + n.x * sx, cy + n.y * sy)
-            fun pop(i: Int) = ((time - birthTime(i)) / POP_SECS).coerceIn(0f, 1f)
-            val breathe = 0.5f + 0.5f * sin(time * 1.6f)
-            val fullness = visible.toFloat() / MAX_NEURONS
-            // aura ikut membesar & menguat seiring jaringan bertambah
-            val auraR = sx * (0.55f + 0.75f * fullness)
-            drawCircle(Brush.radialGradient(listOf(NeuroA.copy(alpha = 0.16f + 0.14f * fullness + 0.06f * breathe), Color.Transparent),
-                                            Offset(cx, cy), auraR), auraR, Offset(cx, cy))
-            // sinaps: garis memanjang dari induk ke neuron baru saat neuron itu tumbuh
-            SYNAPSES.forEach { (a, b) ->
-                if (b < visible) {
-                    val g = pop(b)
-                    val pa = pos(NEURONS[a]); val pb = pos(NEURONS[b])
-                    val end = Offset(pa.x + (pb.x - pa.x) * g, pa.y + (pb.y - pa.y) * g)
-                    drawLine(Brush.linearGradient(listOf(neuronColor(a).copy(alpha = 0.32f), neuronColor(b).copy(alpha = 0.22f)), pa, pb),
-                             pa, end, strokeWidth = 1.1.dp.toPx())
-                }
-            }
-            // neuron: yang baru tumbuh berkilat (pop-in); yang dilewati impuls menyala lalu meredup perlahan
-            for (i in 0 until visible) {
-                val p = pos(NEURONS[i])
-                val g = pop(i)
-                val glow = maxOf(sim.glow[i], if (g < 1f) 1f - g else 0f)
-                val base = neuronColor(i)
-                if (glow > 0.02f) drawCircle(Brush.radialGradient(listOf(base.copy(alpha = 0.45f * glow), base.copy(alpha = 0f)), p,
-                                                                  12.dp.toPx() * (0.6f + 0.5f * glow)),
-                                             12.dp.toPx() * (0.6f + 0.5f * glow), p)
-                drawCircle(base.copy(alpha = (0.55f + 0.45f * glow) * g), (2.0f + 1.4f * glow).dp.toPx() * (0.4f + 0.6f * g), p)
-            }
-            // impuls saraf: ekor cahaya seperti komet + kepala bercahaya; gelembung putih/merah lebih besar
-            sim.sparks.forEach { sp ->
-                val fade = sp.life * (if (sp.dying >= 0f) 1f - sp.dying else 1f)
-                if (fade <= 0f || sp.count == 0) return@forEach
-                val r = (if (sp.big) 3.4f else 2.1f).dp.toPx()
-                for (j in 0 until sp.count) {  // j = 0 terlama … count-1 terbaru
-                    val idx = (sp.head - (sp.count - 1 - j) + TRAIL) % TRAIL
-                    val t = (j + 1f) / sp.count
-                    drawCircle(sp.color.copy(alpha = 0.32f * t * t * fade),
-                               r * (0.35f + 0.55f * t), Offset(cx + sp.tx[idx] * sx, cy + sp.ty[idx] * sy))
-                }
-                val hp = Offset(cx + sp.tx[sp.head] * sx, cy + sp.ty[sp.head] * sy)
-                drawCircle(Brush.radialGradient(listOf(sp.color.copy(alpha = 0.55f * fade), sp.color.copy(alpha = 0f)), hp, r * 3.2f),
-                           r * 3.2f, hp)
-                drawCircle(sp.color.copy(alpha = 0.95f * fade), r * 0.8f, hp)
-                if (sp.big) drawCircle(Color.White.copy(alpha = 0.85f * fade), r * 0.38f, Offset(hp.x - r * 0.18f, hp.y - r * 0.18f))
+    // Jaringan tumbuh: mulai sedikit neuron, makin lama berpikir makin banyak (sampai berpikir selesai).
+    // Tiap sesi berpikir baru, adegan masuk-ulang → time mulai 0 lagi → kembali dari sedikit.
+    val visible = grownCount(time)
+    Canvas(modifier) {
+        val cx = size.width / 2
+        val cy = size.height / 2
+        val sx = size.width * 0.40f
+        val sy = size.height * 0.42f
+        fun pos(n: Neuron) = Offset(cx + n.x * sx, cy + n.y * sy)
+        fun pop(i: Int) = ((time - birthTime(i)) / POP_SECS).coerceIn(0f, 1f)
+        val breathe = 0.5f + 0.5f * sin(time * 1.6f)
+        val fullness = visible.toFloat() / MAX_NEURONS
+        // aura ikut membesar & menguat seiring jaringan bertambah
+        val auraR = sx * (0.55f + 0.75f * fullness)
+        drawCircle(Brush.radialGradient(listOf(NeuroA.copy(alpha = 0.16f + 0.14f * fullness + 0.06f * breathe), Color.Transparent),
+                                        Offset(cx, cy), auraR), auraR, Offset(cx, cy))
+        // sinaps: garis memanjang dari induk ke neuron baru saat neuron itu tumbuh
+        SYNAPSES.forEach { (a, b) ->
+            if (b < visible) {
+                val g = pop(b)
+                val pa = pos(NEURONS[a]); val pb = pos(NEURONS[b])
+                val end = Offset(pa.x + (pb.x - pa.x) * g, pa.y + (pb.y - pa.y) * g)
+                drawLine(Brush.linearGradient(listOf(neuronColor(a).copy(alpha = 0.32f), neuronColor(b).copy(alpha = 0.22f)), pa, pb),
+                         pa, end, strokeWidth = 1.1.dp.toPx())
             }
         }
-        // Aliran isi pikiran: panel kaca, terbaru di bawah sambil diketik.
-        val list = rememberLazyListState()
-        LaunchedEffect(notes.size, notes.lastOrNull()?.length) { if (notes.isNotEmpty()) list.animateScrollToItem(notes.lastIndex) }
-        val cursor = 0.5f + 0.5f * sin(time * 7f)
-        Box(Modifier.weight(1f).fillMaxWidth().padding(horizontal = 14.dp, vertical = 8.dp)
-            .clip(RoundedCornerShape(18.dp))
-            .background(Brush.verticalGradient(listOf(Color(0xFF1C2133), Color(0xFF151927))))
-            .drawBehind {
-                drawRoundRect(Brush.linearGradient(listOf(NeuroA.copy(alpha = 0.6f), NeuroB.copy(alpha = 0.5f))),
-                              cornerRadius = CornerRadius(18.dp.toPx()), style = Stroke(1.2.dp.toPx()))
-            }.padding(horizontal = 16.dp, vertical = 12.dp)) {
-            Column(Modifier.fillMaxSize()) {
-                Text("ISI PIKIRAN", color = NeuroB.copy(alpha = 0.8f), fontSize = 11.sp, fontWeight = FontWeight.Bold,
-                     fontFamily = LiveFont)
-                Spacer(Modifier.height(8.dp))
-                LazyColumn(state = list, modifier = Modifier.fillMaxSize(), verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                    if (notes.isEmpty()) item {
-                        Text("Sedang berpikir…", color = SceneDim, fontSize = 16.sp, fontFamily = LiveFont)
-                    }
-                    itemsIndexed(notes, key = { i, _ -> i }) { i, note ->
-                        val newest = i == notes.lastIndex
-                        val appear = remember { androidx.compose.animation.core.Animatable(0f) }
-                        LaunchedEffect(Unit) { appear.animateTo(1f, tween(450)) }
-                        Row(Modifier.graphicsLayer { alpha = appear.value; translationY = (1f - appear.value) * 40f }) {
-                            Box(Modifier.width(3.dp).height(if (newest) 22.dp else 16.dp).clip(RoundedCornerShape(2.dp))
-                                .background(if (newest) NeuroB else NeuroA.copy(alpha = 0.45f)))
-                            Spacer(Modifier.width(10.dp))
-                            androidx.compose.material3.Text(
-                                androidx.compose.ui.text.buildAnnotatedString {
-                                    append(note)
-                                    if (newest) {
-                                        pushStyle(androidx.compose.ui.text.SpanStyle(color = NeuroB.copy(alpha = cursor)))
-                                        append(" ▍"); pop()
-                                    }
-                                },
-                                color = if (newest) Color(0xFFF1F3F9) else Color(0xFF9AA3B8),
-                                fontSize = if (newest) 17.sp else 14.sp, lineHeight = if (newest) 24.sp else 20.sp,
-                                fontFamily = LiveFont, fontWeight = if (newest) FontWeight.Medium else FontWeight.Normal,
-                            )
-                        }
+        // neuron: yang baru tumbuh berkilat (pop-in); yang dilewati impuls menyala lalu meredup perlahan
+        for (i in 0 until visible) {
+            val p = pos(NEURONS[i])
+            val g = pop(i)
+            val glow = maxOf(sim.glow[i], if (g < 1f) 1f - g else 0f)
+            val base = neuronColor(i)
+            if (glow > 0.02f) drawCircle(Brush.radialGradient(listOf(base.copy(alpha = 0.45f * glow), base.copy(alpha = 0f)), p,
+                                                              12.dp.toPx() * (0.6f + 0.5f * glow)),
+                                         12.dp.toPx() * (0.6f + 0.5f * glow), p)
+            drawCircle(base.copy(alpha = (0.55f + 0.45f * glow) * g), (2.0f + 1.4f * glow).dp.toPx() * (0.4f + 0.6f * g), p)
+        }
+        // impuls saraf: ekor cahaya seperti komet + kepala bercahaya; gelembung putih/merah lebih besar
+        sim.sparks.forEach { sp ->
+            val fade = sp.life * (if (sp.dying >= 0f) 1f - sp.dying else 1f)
+            if (fade <= 0f || sp.count == 0) return@forEach
+            val r = (if (sp.big) 3.4f else 2.1f).dp.toPx()
+            for (j in 0 until sp.count) {  // j = 0 terlama … count-1 terbaru
+                val idx = (sp.head - (sp.count - 1 - j) + TRAIL) % TRAIL
+                val t = (j + 1f) / sp.count
+                drawCircle(sp.color.copy(alpha = 0.32f * t * t * fade),
+                           r * (0.35f + 0.55f * t), Offset(cx + sp.tx[idx] * sx, cy + sp.ty[idx] * sy))
+            }
+            val hp = Offset(cx + sp.tx[sp.head] * sx, cy + sp.ty[sp.head] * sy)
+            drawCircle(Brush.radialGradient(listOf(sp.color.copy(alpha = 0.55f * fade), sp.color.copy(alpha = 0f)), hp, r * 3.2f),
+                       r * 3.2f, hp)
+            drawCircle(sp.color.copy(alpha = 0.95f * fade), r * 0.8f, hp)
+            if (sp.big) drawCircle(Color.White.copy(alpha = 0.85f * fade), r * 0.38f, Offset(hp.x - r * 0.18f, hp.y - r * 0.18f))
+        }
+    }
+}
+
+/** Panel kaca "ISI PIKIRAN" (sama untuk semua gaya animasi): aliran isi pikiran, terbaru di bawah sambil diketik. */
+@Composable
+private fun ThoughtPanel(notes: List<String>, modifier: Modifier) {
+    val list = rememberLazyListState()
+    LaunchedEffect(notes.size, notes.lastOrNull()?.length) { if (notes.isNotEmpty()) list.animateScrollToItem(notes.lastIndex) }
+    val blink = rememberInfiniteTransition(label = "cursor")
+    val cursor by blink.animateFloat(0f, 1f, infiniteRepeatable(tween(450), RepeatMode.Reverse), label = "c")
+    Box(modifier.fillMaxWidth().padding(horizontal = 14.dp, vertical = 8.dp)
+        .clip(RoundedCornerShape(18.dp))
+        .background(Brush.verticalGradient(listOf(Color(0xFF1C2133), Color(0xFF151927))))
+        .drawBehind {
+            drawRoundRect(Brush.linearGradient(listOf(NeuroA.copy(alpha = 0.6f), NeuroB.copy(alpha = 0.5f))),
+                          cornerRadius = CornerRadius(18.dp.toPx()), style = Stroke(1.2.dp.toPx()))
+        }.padding(horizontal = 16.dp, vertical = 12.dp)) {
+        Column(Modifier.fillMaxSize()) {
+            Text("ISI PIKIRAN", color = NeuroB.copy(alpha = 0.8f), fontSize = 11.sp, fontWeight = FontWeight.Bold,
+                 fontFamily = LiveFont)
+            Spacer(Modifier.height(8.dp))
+            LazyColumn(state = list, modifier = Modifier.fillMaxSize(), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                if (notes.isEmpty()) item {
+                    Text("Sedang berpikir…", color = SceneDim, fontSize = 16.sp, fontFamily = LiveFont)
+                }
+                itemsIndexed(notes, key = { i, _ -> i }) { i, note ->
+                    val newest = i == notes.lastIndex
+                    val appear = remember { androidx.compose.animation.core.Animatable(0f) }
+                    LaunchedEffect(Unit) { appear.animateTo(1f, tween(450)) }
+                    Row(Modifier.graphicsLayer { alpha = appear.value; translationY = (1f - appear.value) * 40f }) {
+                        Box(Modifier.width(3.dp).height(if (newest) 22.dp else 16.dp).clip(RoundedCornerShape(2.dp))
+                            .background(if (newest) NeuroB else NeuroA.copy(alpha = 0.45f)))
+                        Spacer(Modifier.width(10.dp))
+                        androidx.compose.material3.Text(
+                            androidx.compose.ui.text.buildAnnotatedString {
+                                append(note)
+                                if (newest) {
+                                    pushStyle(androidx.compose.ui.text.SpanStyle(color = NeuroB.copy(alpha = cursor)))
+                                    append(" ▍"); pop()
+                                }
+                            },
+                            color = if (newest) Color(0xFFF1F3F9) else Color(0xFF9AA3B8),
+                            fontSize = if (newest) 17.sp else 14.sp, lineHeight = if (newest) 24.sp else 20.sp,
+                            fontFamily = LiveFont, fontWeight = if (newest) FontWeight.Medium else FontWeight.Normal,
+                        )
                     }
                 }
             }
