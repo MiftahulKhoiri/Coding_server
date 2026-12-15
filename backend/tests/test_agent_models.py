@@ -532,9 +532,15 @@ def test_role_prompt_library(client, auth, conn, project):
     t, _ = run_task(client, auth, project)
     assert t["status"] == "COMPLETED", t
     (m1, planner_msgs), (_, exec_msgs) = SEEN[0], SEEN[1]
-    assert m1 == "besar" and "RENCANA-KUSTOM-XYZ" in planner_msgs[0]["content"]
-    assert BUILTIN["executor"] in exec_msgs[0]["content"]
-    assert "RENCANA-KUSTOM-XYZ" not in exec_msgs[0]["content"]  # instruksi peran tidak menumpuk di riwayat
+    # 1.29: instruksi peran = pesan di AKHIR riwayat saat peran berganti; system prompt sama untuk semua peran
+    assert m1 == "besar" and planner_msgs[-1]["content"].startswith("[peran] Peran sekarang: Perencana")
+    assert "RENCANA-KUSTOM-XYZ" in planner_msgs[-1]["content"]
+    assert exec_msgs[-1]["content"].startswith("[peran] Peran sekarang: Pelaksana")
+    assert BUILTIN["executor"] in exec_msgs[-1]["content"]
+    for msgs in (planner_msgs, exec_msgs):
+        assert "RENCANA-KUSTOM-XYZ" not in msgs[0]["content"] and BUILTIN["executor"] not in msgs[0]["content"]
+    # riwayat Pelaksana = riwayat Perencana + jawaban + hasil tool + catatan peran baru (prefix tidak berubah)
+    assert exec_msgs[1:len(planner_msgs)] == planner_msgs[1:]
 
     # hapus prompt terpilih -> peran kembali ke asli
     assert client.delete(f"/api/v1/ai/agent-prompts/{pid}", headers=auth).status_code == 200

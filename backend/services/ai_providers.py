@@ -99,6 +99,10 @@ rate_limit_note: contextvars.ContextVar[Callable[[str], None] | None] = contextv
 # pemanggil pindah ke model cadangan. Tunggu singkat (≤ RATE_FAST_WAIT dtk, sekali) tetap dilakukan.
 rate_limit_fast_fail: contextvars.ContextVar[bool] = contextvars.ContextVar("rate_limit_fast_fail", default=False)
 RATE_FAST_WAIT = 8.0
+# Progres pemrosesan prompt dari llama-server (``return_progress: true``): dipanggil dengan dict
+# {total, cache, processed, time_ms} selama konteks dibaca, sebelum token pertama. Per-task (contextvar).
+prompt_progress_note: contextvars.ContextVar[Callable[[dict], None] | None] = contextvars.ContextVar(
+    "prompt_progress_note", default=None)
 _RETRY_IN = re.compile(r"(?:try again|retry)\s+in\s+([\d.]+)\s*(ms|s|sec|seconds?)?", re.I)
 # Format Groq: "try again in 7m12.5s" / "1h2m3s" (menit/jam; "m" BUKAN detik)
 _RETRY_HMS = re.compile(r"(?:try again|retry)\s+in\s+(?:(\d+)h)?(?:(\d+)m(?!s))?(?:([\d.]+)s)?", re.I)
@@ -254,6 +258,13 @@ class Provider:
     async def unload(self, model: str) -> None:
         return None
 
+    async def server_info(self, model: str) -> dict:
+        """Info server untuk model (dipakai agent): n_ctx (konteks per slot), total_slots, llama_cpp (server
+        llama.cpp: mendukung id_slot/cache_prompt/return_progress), tool_response_wrap (templat chat menganggap
+        pesan user ``<tool_response>…</tool_response>`` sebagai hasil tool → jawaban assistant lama dirender sama
+        persis seperti saat dibuat, cache prompt tidak hilang). {} bila tidak diketahui."""
+        return {}
+
     async def model_status(self, model: str) -> str | None:
         return "loaded"
 
@@ -277,6 +288,36 @@ class OpenAIProvider(Provider):
             raise _err(r, r.text)
         data = r.json()
         return data.get("data") or data.get("models") or []
+
+    async def server_info(self, model: str) -> dict:
+        info: dict = {}
+        try:
+            async with http_client(8) as c:
+                r = await c.get(f"{self.base}/props", params={"model": model}, headers=self.headers())
+            j = r.json() if r.is_success else {}
+        except (httpx.HTTPError, ValueError):
+            j = {}
+        if isinstance(j, dict) and ("default_generation_settings" in j or "total_slots" in j):
+            dgs = j.get("default_generation_settings") or {}
+            n_ctx = _num(dgs.get("n_ctx")) or _num(j.get("n_ctx"))
+            if n_ctx and n_ctx > 0:
+                info["n_ctx"] = int(n_ctx)
+            if _num(j.get("total_slots")) and j["total_slots"] > 0:
+                info["total_slots"] = int(j["total_slots"])
+            if j.get("role") != "router" or info:  # router tanpa model termuat: bukan info model
+                info["llama_cpp"] = True
+            tpl = j.get("chat_template") or ""
+            if isinstance(tpl, str) and "<tool_response>" in tpl and "last_query_index" in tpl:
+                info["tool_response_wrap"] = True
+        if "n_ctx" not in info:
+            try:
+                for m in await self._models_raw():
+                    if (m.get("id") or m.get("name")) == model and _num(m.get("context_length")):
+                        info["n_ctx"] = int(m["context_length"])
+                        break
+            except AppError:
+                pass
+        return info
 
     async def list_models(self) -> list[dict]:
         out = []
@@ -313,6 +354,13 @@ class OpenAIProvider(Provider):
                         if j.get("error"):
                             raise AppError(f"Penyedia AI: {j['error']}", code="ai_error", status_code=502)
                         self._collect_stats(j)
+                        if isinstance(j.get("prompt_progress"), dict):
+                            note = prompt_progress_note.get()
+                            if note:
+                                try:
+                                    note(j["prompt_progress"])
+                                except Exception:
+                                    pass
                         for ch in j.get("choices") or []:
                             d = ch.get("delta") or {}
                             if d.get("reasoning_content"):
@@ -326,14 +374,23 @@ class OpenAIProvider(Provider):
 
 
     def _collect_stats(self, j: dict) -> None:
+        """prompt_tokens = token prompt yang BARU diproses (llama-server: prompt_n, di luar cache); cache_tokens =
+        token prompt yang diambil dari cache (cache_n / cached_tokens); prompt_ms & gen_ms = waktu baca prompt &
+        menulis jawaban dari server."""
         t = j.get("timings") if isinstance(j.get("timings"), dict) else {}   # llama-server
         u = j.get("usage") if isinstance(j.get("usage"), dict) else {}       # OpenAI-compatible
+        details = u.get("prompt_tokens_details") if isinstance(u.get("prompt_tokens_details"), dict) else {}
         for key, val in (("prompt_tokens", _num(t.get("prompt_n")) or _num(u.get("prompt_tokens"))),
                          ("completion_tokens", _num(t.get("predicted_n")) or _num(u.get("completion_tokens"))),
                          ("gen_tps", _num(t.get("predicted_per_second"))),
-                         ("prompt_tps", _num(t.get("prompt_per_second")))):
+                         ("prompt_tps", _num(t.get("prompt_per_second"))),
+                         ("prompt_ms", _num(t.get("prompt_ms"))),
+                         ("gen_ms", _num(t.get("predicted_ms")))):
             if val:
                 self.last_stats[key] = val
+        cache = _num(t.get("cache_n")) if "cache_n" in t else _num(details.get("cached_tokens"))
+        if cache is not None:
+            self.last_stats["cache_tokens"] = cache
 
 
 class LlamaRouterProvider(OpenAIProvider):

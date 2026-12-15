@@ -34,7 +34,15 @@ log = get_logger("agent")
 ACTIVE = {"PENDING", "PLANNING", "INSPECTING", "EXECUTING", "BUILDING", "TESTING", "REVIEWING", "FIXING"}
 TERMINAL = {"COMPLETED", "FAILED", "CANCELLED"}
 STATUSES = ACTIVE | TERMINAL | {"PAUSED", "WAITING_APPROVAL"}
-CONTEXT_BUDGET = 48_000   # karakter percakapan maksimum (dipersempit otomatis sesuai konteks model)
+CONTEXT_BUDGET = 48_000   # anggaran karakter bila ukuran konteks model TIDAK diketahui (fallback aman)
+MAX_CONTEXT_BUDGET = 400_000  # batas atas anggaran untuk model berkonteks sangat besar (online)
+# Pemangkasan riwayat dengan histeresis: baru dipangkas bila melewati COMPACT_TRIGGER × anggaran, lalu sekaligus
+# sampai COMPACT_TARGET × anggaran dan hasilnya DIBEKUKAN di riwayat task. Langkah berikutnya hanya menambah pesan
+# di belakang, jadi awalan (prefix) prompt tetap sama dan cache prompt llama.cpp terpakai.
+COMPACT_TRIGGER = 0.85
+COMPACT_TARGET = 0.60
+SERVER_INFO_TTL = 20.0         # dtk: info llama-server (slot, n_ctx) ditanyakan ulang; /props lokal sangat murah
+SERVER_INFO_TTL_OTHER = 300.0  # dtk: server lain / info yang tadi gagal diambil
 CHARS_PER_TOKEN = 3       # perkiraan aman untuk kode/teks campuran (Qwen ±3,5–4 karakter per token)
 _CTX_ERR = re.compile(r"exceeds? the (?:available )?context|context size|context length", re.I)
 _CTX_SIZE = re.compile(r"context (?:size|length)\D{0,20}(\d{3,7})", re.I)
@@ -53,6 +61,10 @@ ACT_FILE = 120_000         # ukuran maks. isi file yang ditampilkan di editor Li
 FILE_TOOLS = {"write_file", "edit_file", "read_file"}
 ROLE_LABEL = {"planner": "Perencana", "executor": "Pelaksana", "reviewer": "Peninjau", "online": "Online"}
 ESC_LEVEL = {"planner": 1, "online": 2}
+# Instruksi peran dikirim sebagai pesan di AKHIR riwayat (bukan di system prompt) saat peran berganti, supaya
+# system prompt sama untuk semua peran dan prefix (cache prompt) tidak berubah saat Perencana↔Pelaksana↔Peninjau.
+ROLE_NOTE = "[peran] "
+TOOL_RESPONSE_OPEN, TOOL_RESPONSE_CLOSE = "<tool_response>\n", "\n</tool_response>"
 # Hasil satu putaran _next_call di _loop
 _RUN, _AGAIN, _STOP = "run", "again", "stop"
 
@@ -365,10 +377,48 @@ class _ModelRequest:
     temp: float | None
     max_tok: int | None
     extra: dict | None
+    wrap: bool = False  # pesan user sesudah tugas dibungkus <tool_response> (wrap_tool_responses)
 
 
 def _approx_tokens(messages: list[dict]) -> int:
     return sum(len(str(m.get("content") or "")) for m in messages) // 4
+
+
+def _fmt_int(n: int) -> str:
+    return f"{int(n):,}".replace(",", ".")
+
+
+def _chars(messages: list[dict]) -> int:
+    return sum(len(str(m.get("content") or "")) for m in messages)
+
+
+def wrap_tool_responses(messages: list[dict]) -> list[dict]:
+    """Bungkus pesan user SESUDAH tugas (hasil tool, instruksi peran/peninjau, dst.) dengan <tool_response>.
+
+    Templat chat Qwen3.5 merender jawaban assistant SETELAH "pertanyaan user terakhir" dengan blok
+    ``<think>…</think>`` persis seperti saat dibuat, dan jawaban SEBELUMNYA tanpa blok itu. Karena setiap hasil tool
+    dikirim sebagai pesan user, semua jawaban lama dulu dirender berbeda → cache prompt llama.cpp hilang tepat di
+    awal jawaban terakhir (semua token jawaban diproses ulang tiap langkah). Pesan user berbentuk
+    ``<tool_response>…</tool_response>`` tidak dihitung sebagai pertanyaan oleh templat itu, jadi pertanyaan
+    terakhir tetap pesan tugas dan prefix tidak berubah. Hanya dipakai bila templat server memang begitu."""
+    out = []
+    for i, m in enumerate(messages):
+        c = m.get("content")
+        if (i >= 2 and m.get("role") == "user" and isinstance(c, str)
+                and not (c.startswith("<tool_response>") and c.endswith("</tool_response>"))):
+            m = dict(m, content=TOOL_RESPONSE_OPEN + c + TOOL_RESPONSE_CLOSE)
+        out.append(m)
+    return out
+
+
+def unwrap_tool_response(content: str) -> str:
+    if content.startswith(TOOL_RESPONSE_OPEN) and content.endswith(TOOL_RESPONSE_CLOSE):
+        return content[len(TOOL_RESPONSE_OPEN):-len(TOOL_RESPONSE_CLOSE)]
+    return content
+
+
+def role_note(role: str, text: str) -> str:
+    return f"{ROLE_NOTE}Peran sekarang: {ROLE_LABEL.get(role, role)}\n{text}".rstrip()
 
 
 class _LiveStream:
@@ -393,15 +443,37 @@ class _LiveStream:
         self.waited = True
         self.agent._update(self.task_id, current_op=m, last_activity=_now())
 
+    def progress(self, p: dict) -> None:
+        """Progres llama-server membaca konteks (return_progress): tampil di Live agar menunggu lama tidak
+        terlihat hang. Dikirim maks. 1x/detik."""
+        total, done, cache = (int(p.get(k) or 0) for k in ("total", "processed", "cache"))
+        if total <= 0:
+            return
+        pct = max(0, min(100, round(done * 100 / total)))
+        live = self.live
+        live["prompt_progress"] = {"percent": pct, "total": total, "processed": done, "cache": cache}
+        now = time.time()
+        if now - self.pushed < 1.0 and pct < 100:
+            return
+        self.pushed = now
+        self.waited = True  # status kembali ke "sedang menjawab" saat token pertama keluar
+        cached = f", cache {_fmt_int(cache)}" if cache else ""
+        self.agent._update(self.task_id, current_op=f"Memproses konteks {pct}% ({_fmt_int(total)} token{cached})",
+                           last_activity=_now())
+
     def _answering(self) -> str:
         return f"{ROLE_LABEL.get(self.role, self.role)} ({self.model}) sedang menjawab…"
 
     async def collect(self, req: _ModelRequest) -> None:
         self.agent._snapshot_context(self.task_id, self.live, req.messages, self.model, self.role, req.temp,
                                      req.max_tok, req.extra)
-        async for kind, text in self.prov.stream_chat(self.model, req.messages, req.temp, req.max_tok, req.extra):
-            if self._chunk(kind, text, time.time()):
-                return
+        tok = ai_providers.prompt_progress_note.set(self.progress)
+        try:
+            async for kind, text in self.prov.stream_chat(self.model, req.messages, req.temp, req.max_tok, req.extra):
+                if self._chunk(kind, text, time.time()):
+                    return
+        finally:
+            ai_providers.prompt_progress_note.reset(tok)
 
     def _chunk(self, kind: str, text: str, now: float) -> bool:
         """Proses satu potongan; True = putuskan stream (model terus mengarang setelah tool call lengkap)."""
@@ -487,6 +559,8 @@ class AgentService:
         self.contexts = ContextStore("agent")
         # Pemantau WebSocket per task: dibangunkan setiap ada event/perubahan status (tanpa polling klien).
         self._watchers: dict[str, set[asyncio.Event]] = {}
+        # task -> id_slot llama.cpp tetap (cache prompt task tetap di slot yang sama)
+        self._slots: dict[str, int] = {}
 
     def watch(self, task_id: str) -> asyncio.Event:
         ev = asyncio.Event()
@@ -882,6 +956,8 @@ class AgentService:
         return out
 
     _ctx_tokens: dict[str, int] = {}  # model -> ukuran konteks (token) yang diketahui dari error server
+    _server_info: dict[str, dict] = {}  # model -> info server (n_ctx per slot, total_slots, llama_cpp, templat)
+    _server_probed: dict[str, float] = {}  # model -> waktu (monotonic) info server terakhir ditanyakan
 
     def any_active(self) -> bool:
         ph = ",".join("?" * len(ACTIVE))
@@ -890,20 +966,93 @@ class AgentService:
     def forget_context(self) -> None:
         """Konteks model diubah pengguna: lupakan ukuran yang dipelajari dari error server."""
         AgentService._ctx_tokens.clear()
+        AgentService._server_info.clear()
+        AgentService._server_probed.clear()
+
+    def _n_ctx(self, model: str) -> int | None:
+        """Ukuran konteks (token) model: nilai terkecil yang diketahui dari error server, dari server
+        (llama.cpp /props n_ctx per slot, atau context_length daftar model), dan dari pengaturan Konteks model."""
+        known = [self._ctx_tokens.get(model), self._server_info.get(model, {}).get("n_ctx")]
+        try:  # dari pengaturan Konteks model (file preset llama-server)
+            known.append(self.svc.llama_ctx.ctx_for(model))
+        except Exception:
+            pass
+        known = [int(n) for n in known if isinstance(n, (int, float)) and n > 0]
+        return min(known) if known else None
 
     def _budget(self, model: str, max_tokens: int) -> int:
-        """Anggaran karakter riwayat untuk model, dari ukuran konteks yang diketahui/dikonfigurasi."""
-        n_ctx = self._ctx_tokens.get(model)
-        if not n_ctx:
-            try:  # dari pengaturan Konteks model (file preset llama-server)
-                n_ctx = self.svc.llama_ctx.ctx_for(model)
-            except Exception:
-                n_ctx = None
+        """Anggaran karakter riwayat untuk model, dari ukuran konteks sebenarnya bila diketahui."""
+        n_ctx = self._n_ctx(model)
         if not n_ctx:
             return CONTEXT_BUDGET
         # Sisakan ruang untuk jawaban (maks sepertiga konteks) agar model masih bisa menulis isi file.
         room = max(1024, n_ctx - min(max_tokens, n_ctx // 3) - 256)
-        return min(CONTEXT_BUDGET, room * CHARS_PER_TOKEN)
+        return min(MAX_CONTEXT_BUDGET, room * CHARS_PER_TOKEN)
+
+    async def _probe_server(self, prov, model: str) -> dict:
+        """Info server untuk model; {} bila tidak tersedia. Ditanyakan ulang berkala (SERVER_INFO_TTL), karena
+        llama-server bisa dijalankan ulang dengan jumlah slot/konteks lain (mis. -np 1): id_slot lama yang sudah
+        tidak ada membuat permintaan tidak pernah dilayani."""
+        asked = self._server_probed.get(model)
+        known = self._server_info.get(model)
+        ttl = SERVER_INFO_TTL if known and known.get("llama_cpp") else SERVER_INFO_TTL_OTHER
+        if known is None or (asked is not None and time.monotonic() - asked > ttl):
+            fn = getattr(prov, "server_info", None)
+            info: dict = {}
+            if fn is not None:
+                try:
+                    info = await asyncio.wait_for(fn(model), 10) or {}
+                except Exception as e:  # info tambahan saja: jangan gagalkan langkah
+                    log.info("Info server untuk %s tidak tersedia: %s", model, e)
+            self._server_info[model] = info or known or {}
+            self._server_probed[model] = time.monotonic()
+        return self._server_info[model]
+
+    def _slot_for(self, task_id: str, total: int) -> int:
+        """id_slot llama.cpp tetap per task. Diambil dari slot TERTINGGI yang belum dipakai task lain: permintaan
+        tanpa id_slot (chat, Uji Model) memilih slot yang paling lama tidak dipakai, jadi slot task ini jarang
+        diambil dan cache prompt-nya bertahan."""
+        cur = self._slots.get(task_id)
+        if cur is not None and cur < total:
+            return cur
+        used = {v for k, v in self._slots.items() if k != task_id and k in self._tasks}
+        free = [i for i in range(total - 1, -1, -1) if i not in used]
+        slot = free[0] if free else total - 1
+        self._slots[task_id] = slot
+        return slot
+
+    def _freeze_compact(self, task_id: str, task: dict, messages: list[dict], budget: int, model: str,
+                        role: str) -> list[dict] | None:
+        """Pemangkasan dengan histeresis yang DIBEKUKAN di riwayat task (``messages`` diubah di tempat).
+
+        Bila riwayat melewati COMPACT_TRIGGER × anggaran, riwayat dipangkas sekaligus ke COMPACT_TARGET × anggaran
+        (system prompt & tugas tidak pernah dipangkas). Kembalikan salinan riwayat SEBELUM dipangkas (untuk menandai
+        pesan yang dipangkas/dibuang di snapshot konteks), atau None bila tidak ada yang dipangkas."""
+        before = _chars(messages)
+        if before <= budget * COMPACT_TRIGGER:
+            return None
+        old = list(messages)
+        new = self._compact(messages, int(budget * COMPACT_TARGET))
+        dropped = len(old) - len(new)
+        shrunk = sum(1 for j in range(2, len(new)) if new[j].get("content") != old[j + dropped].get("content"))
+        messages[:] = new
+        appended = self._ensure_role_note(task, messages, role, force_if_missing=True)
+        after = _chars(messages)
+        freed = max(0, (before - after) // 4)
+        comp = task.get("_compaction") or {"count": 0, "dropped": 0, "tokens_freed": 0}
+        task["_compaction"] = comp
+        comp["count"] += 1
+        comp["dropped"] += dropped
+        comp["tokens_freed"] += freed
+        self._event(task_id, "context_compact", {
+            "model": model, "n_ctx": self._n_ctx(model), "budget_chars": budget, "messages_before": len(old),
+            "messages_after": len(messages), "dropped": dropped, "shrunk": shrunk, "chars_before": before,
+            "chars_after": after, "tokens_freed": freed, "round": comp["count"]})
+        self._update(task_id, current_op=f"Konteks dipangkas: {dropped} pesan lama dibuang, {shrunk} dipersingkat "
+                                         f"(±{_fmt_int(freed)} token)", last_activity=_now())
+        log.info("Task %s: riwayat dipangkas & dibekukan %d -> %d karakter (%d pesan dibuang, %d dipersingkat)",
+                 task_id, before, after, dropped, shrunk)
+        return old + messages[len(messages) - 1:] if appended else old
 
     def _save_checkpoint(self, task_id: str, messages: list[dict], extra: dict) -> None:
         self._update(task_id, checkpoint=json.dumps({"messages": messages, **extra}, ensure_ascii=False))
@@ -931,16 +1080,22 @@ class AgentService:
                            code="ai_not_configured", status_code=503)
         return t
 
-    def _with_role_prompt(self, messages: list[dict], role: str) -> list[dict]:
-        """Tambahkan instruksi peran (kustom dari APK atau bawaan) ke system prompt untuk panggilan ini saja.
-
-        Riwayat/checkpoint tidak berubah, jadi peran berikutnya selalu mendapat instruksinya sendiri."""
+    def _ensure_role_note(self, task: dict, messages: list[dict], role: str, force_if_missing: bool = False) -> bool:
+        """Instruksi peran aktif (prompt pilihan pengguna atau prompt asli) sebagai pesan di AKHIR riwayat, hanya
+        saat peran/teksnya berganti. System prompt tetap sama untuk semua peran, jadi ganti peran tidak membuat
+        seluruh riwayat diproses ulang. force_if_missing: tambahkan lagi bila pesan peran terakhir ikut dibuang
+        pemangkasan. True = pesan ditambahkan."""
         text = self.svc.ai.role_prompt(role)
-        if not text or not messages or messages[0].get("role") != "system":
-            return messages
-        label = ROLE_LABEL.get(role, role)
-        first = dict(messages[0], content=messages[0]["content"] + f"\n\nPERANMU SAAT INI: {label}\n{text}")
-        return [first, *messages[1:]]
+        if not text:
+            return False
+        note = role_note(role, text)
+        if task.get("_role_note") == note and not force_if_missing:
+            return False
+        if force_if_missing and any(m.get("content") == note for m in messages[2:]):
+            return False
+        messages.append({"role": "user", "content": note})
+        task["_role_note"] = note
+        return True
 
     @staticmethod
     def _pick_role(task: dict) -> str:
@@ -974,15 +1129,16 @@ class AgentService:
 
     async def _ask_model(self, task_id: str, messages: list[dict], target: tuple[str, str],
                          role: str = "executor", target_path: str | None = None,
-                         history: list[dict] | None = None) -> tuple[str, str, dict]:
-        """history = riwayat lengkap sebelum dipangkas (hanya untuk menandai pesan yang dipangkas di snapshot)."""
+                         history: list[dict] | None = None, task: dict | None = None) -> tuple[str, str, dict]:
+        """history = riwayat lengkap sebelum dipangkas (hanya untuk menandai pesan yang dipangkas di snapshot).
+        task = status task: ``messages`` adalah riwayat task itu sendiri dan pemangkasan dibekukan di dalamnya."""
         ai = self.svc.ai
         cid, model = target
         live = {"phase": "loading", "role": role, "model": model, "started": time.time(), "tokens": 0,
                 "reasoning_tokens": 0, "first_token_s": None, "tps": None, "text": "",
                 "approx_prompt_tokens": sum(len(str(m.get("content") or "")) for m in messages) // 4,
                 "_act_id": self._next_act_id(), "_target_path": target_path,
-                "_history": history if history is not None else messages}
+                "_history": history if history is not None else messages, "_task": task}
         self._live[task_id] = live
         # Model ONLINE yang kuotanya habis dilewati / diganti cadangan (AI Pengaturan → Cadangan model online);
         # langkah diulang dengan model cadangan memakai riwayat yang sama, jadi task berlanjut.
@@ -1045,8 +1201,16 @@ class AgentService:
         self._update(task_id, current_op=f"{ROLE_LABEL.get(role, role)} ({model}) sedang berpikir…",
                      last_activity=_now())
         started = time.time()
+        info = await self._probe_server(prov, model)
         req = self._model_request(ai, row, model, role, messages)
-        req.messages = self._compact(req.messages, self._budget(model, int(req.max_tok or 2048)))
+        budget = self._budget(model, int(req.max_tok or 2048))
+        task = live.get("_task")
+        if task is not None:
+            pre = self._freeze_compact(task_id, task, messages, budget, model, role)
+            live["_history"] = pre if pre is not None else messages
+            req = self._model_request(ai, row, model, role, messages)
+        req.messages = self._compact(req.messages, budget)  # jaring pengaman (biasanya tidak memangkas apa pun)
+        self._llama_cpp_options(task_id, req, info)
         live["approx_prompt_tokens"] = _approx_tokens(req.messages)
         live.update(phase="prompt", started=time.time())
         stream = _LiveStream(self, task_id, live, prov, target, role)
@@ -1065,13 +1229,30 @@ class AgentService:
             ai.release(cid, model)
         text = answer_or_reasoning("".join(stream.parts), "".join(stream.rparts))
         live.pop("stopped_early", None)
-        return text, model, self._model_stats(prov, row, role, req.temp, text, stream.thinking, time.time() - started)
+        return text, model, self._model_stats(prov, row, role, req.temp, text, stream.thinking, time.time() - started,
+                                              live.get("first_token_s"))
+
+    def _llama_cpp_options(self, task_id: str, req: "_ModelRequest", info: dict) -> None:
+        """Opsi khusus server llama.cpp (terdeteksi lewat /props): slot tetap per task + cache_prompt agar cache
+        prompt task ada di slot yang sama (juga setelah stream diputus lebih awal: permintaan berikutnya menunggu
+        slot itu, bukan jatuh ke slot kosong), progres baca konteks untuk layar Live, dan pembungkus hasil tool
+        untuk templat Qwen3.5 (lihat wrap_tool_responses)."""
+        if not info.get("llama_cpp"):
+            return
+        extra = dict(req.extra or {})
+        extra.setdefault("cache_prompt", True)
+        extra.setdefault("return_progress", True)
+        if info.get("total_slots"):
+            extra.setdefault("id_slot", self._slot_for(task_id, int(info["total_slots"])))
+        req.extra = extra
+        if info.get("tool_response_wrap"):
+            req.messages = wrap_tool_responses(req.messages)
+            req.wrap = True
 
     def _model_request(self, ai, row: dict, model: str, role: str, messages: list[dict]) -> "_ModelRequest":
-        """Pesan + parameter sampling untuk satu langkah: instruksi peran, lalu profil model (Perencana/Peninjau/
+        """Pesan + parameter sampling untuk satu langkah (instruksi peran sudah ada di riwayat): profil model (Perencana/Peninjau/
         Online memakai preset "kualitas", Pelaksana preset "cepat"); profil dimatikan = pengaturan chat lama."""
         conf = ai.settings()
-        messages = self._with_role_prompt(messages, role)
         opts = ai.profiles.request_options(row, model, "cepat" if role == "executor" else "kualitas")
         if opts:
             return _ModelRequest(ai.profiles.with_prompt_extra(messages, opts["prompt_extra"]), opts["temperature"],
@@ -1103,7 +1284,11 @@ class AgentService:
             known = int(size.group(1)) if size else max(2048, int(sent / CHARS_PER_TOKEN * 0.8))
             self._ctx_tokens[model] = min(self._ctx_tokens.get(model, known), known)
         budget = min(int(sent * 0.7), self._budget(model, int(req.max_tok or 2048)))
-        req.messages = self._compact(req.messages, budget)
+        base = ([dict(x, content=unwrap_tool_response(x["content"])) if isinstance(x.get("content"), str) else x
+                 for x in req.messages] if req.wrap else req.messages)
+        req.messages = self._compact(base, budget)
+        if req.wrap:
+            req.messages = wrap_tool_responses(req.messages)
         live["approx_prompt_tokens"] = _approx_tokens(req.messages)
         self._event(task_id, "context_trim", {"model": model, "n_ctx": self._ctx_tokens[model],
                                               "chars_before": sent,
@@ -1113,12 +1298,26 @@ class AgentService:
         return True
 
     @staticmethod
-    def _model_stats(prov, row: dict, role: str, temp, text: str, thinking_tokens: int, secs: float) -> dict:
+    def _model_stats(prov, row: dict, role: str, temp, text: str, thinking_tokens: int, secs: float,
+                     first_token_s: float | None = None) -> dict:
+        """Statistik satu langkah. prompt_tokens = token prompt yang baru diproses (di luar cache), cache_tokens =
+        dari cache, context_tokens = keduanya (ukuran konteks sebenarnya). tps cadangan (penyedia tidak mengirim
+        kecepatan, mis. stream diputus lebih awal) = token jawaban+pikiran / waktu SETELAH token pertama."""
         st = dict(prov.last_stats)  # penyedia mengosongkan last_stats di awal stream (aman walau dihentikan awal)
         tokens = int(st.get("completion_tokens") or max(1, len(text) // 4))
+        gen_secs = secs - (first_token_s or 0) if first_token_s is not None and secs - first_token_s > 0.05 else secs
+        if st.get("completion_tokens"):
+            fallback_tps = tokens / max(gen_secs, 0.01)
+        else:  # perkiraan dari teks: pikiran juga ikut dihasilkan
+            fallback_tps = (tokens + thinking_tokens) / max(gen_secs, 0.01)
+        prompt, cache = st.get("prompt_tokens"), st.get("cache_tokens")
+        context = (int(prompt or 0) + int(cache)) if cache is not None else prompt
         return {"seconds": round(secs, 1), "tokens": tokens,
-                "tps": round(float(st.get("gen_tps") or tokens / max(secs, 0.01)), 2),
-                "prompt_tokens": st.get("prompt_tokens"), "connection": row["name"], "location": row["location"],
+                "tps": round(float(st.get("gen_tps") or fallback_tps), 2),
+                "prompt_tokens": prompt, "cache_tokens": cache, "context_tokens": context,
+                "prompt_ms": round(st["prompt_ms"]) if st.get("prompt_ms") else None,
+                "gen_ms": round(st["gen_ms"]) if st.get("gen_ms") else None,
+                "first_token_s": first_token_s, "connection": row["name"], "location": row["location"],
                 "thinking_tokens": thinking_tokens, "profile": "cepat" if role == "executor" else "kualitas",
                 "temperature": temp}
 
@@ -1132,17 +1331,20 @@ class AgentService:
         meta = {"kind": "agent", "task_id": task_id, "model": model, "role": role,
                 "role_label": ROLE_LABEL.get(role, role), "temperature": temp, "max_tokens": max_tok,
                 "extra": extra, "step": step, "target_path": live.get("_target_path")}
+        comp = (live.get("_task") or {}).get("_compaction")
+        if comp:  # pemangkasan yang sudah dibekukan di riwayat pada langkah-langkah sebelumnya
+            meta["compaction"] = dict(comp)
         live["context_rev"] = self.contexts.put(task_id, sent, meta, live.get("_history"))
 
     async def _ask_file_content(self, task_id: str, messages: list[dict], target: tuple[str, str], role: str,
-                                path: str) -> str | None:
+                                path: str, task: dict | None = None) -> str | None:
         """Lanjutan write_file: minta HANYA isi file. Tidak dihitung sebagai langkah task."""
         ask = continuation_prompt(path)
         messages.append({"role": "user", "content": ask})
         self._update(task_id, current_op=f"Meminta isi {path} dari model", last_activity=_now())
         try:
-            text, model, stats = await self._ask_model(task_id, self._compact(messages), target, role, target_path=path,
-                                                       history=messages)
+            text, model, stats = await self._ask_model(task_id, messages, target, role, target_path=path,
+                                                       task=task)
         except (AppError, asyncio.TimeoutError):
             messages.pop()
             return None
@@ -1248,9 +1450,9 @@ class AgentService:
         # Sinyal untuk UI (animasi "Berpikir"): model mana yang sedang menyusun langkah berikutnya.
         self._update(task_id, current_op=f"{ROLE_LABEL[role]} ({target[1]}) sedang berpikir…", last_activity=_now())
         self._event(task_id, "thinking", {"step": st.steps_used + 1, "role": role, "model": target[1]})
+        self._ensure_role_note(task, st.messages, role)
         try:
-            text, model, stats = await self._ask_model(task_id, self._compact(st.messages), target, role,
-                                                       history=st.messages)
+            text, model, stats = await self._ask_model(task_id, st.messages, target, role, task=task)
         except (AppError, asyncio.TimeoutError) as e:
             self._on_model_error(st, e, target)  # melempar kembali bila tidak bisa dieskalasi
             return _AGAIN
@@ -1322,7 +1524,7 @@ class AgentService:
         pargs = st.pending_call["args"]
         if (call["tool"] == "write_file" and code is None and isinstance(pargs, dict)
                 and pargs.get("content") is None and isinstance(pargs.get("path"), str)):
-            filled = await self._ask_file_content(st.task_id, st.messages, target, role, pargs["path"])
+            filled = await self._ask_file_content(st.task_id, st.messages, target, role, pargs["path"], st.task)
             if filled is not None:
                 st.pending_call["code"] = filled
         self._event(st.task_id, "thought", {"text": st.pending_call["thought"], "role": role, "model": model, **stats})
@@ -1394,7 +1596,8 @@ class AgentService:
                 "_reviews": int(ast.get("reviews") or 0), "_review_pending": bool(ast.get("review_pending")),
                 "_fail_runs": int(ast.get("fail_runs") or 0), "_free_plans": int(ast.get("free_plans") or 0),
                 "_diff_reviews": int(ast.get("diff_reviews") or 0),
-                "_diff_reviewed_at": int(ast.get("diff_reviewed_at") or 0)}
+                "_diff_reviewed_at": int(ast.get("diff_reviewed_at") or 0),
+                "_role_note": ast.get("role_note"), "_compaction": ast.get("compaction")}
 
     @staticmethod
     def _checkpoint_extra(task: dict, pc: dict | None = None) -> dict:
@@ -1402,7 +1605,8 @@ class AgentService:
             "esc_role": task["_esc_role"], "esc_left": task["_esc_left"], "reviews": task["_reviews"],
             "review_pending": task["_review_pending"], "fail_runs": task["_fail_runs"],
             "free_plans": task["_free_plans"], "diff_reviews": task["_diff_reviews"],
-            "diff_reviewed_at": task["_diff_reviewed_at"]}}
+            "diff_reviewed_at": task["_diff_reviewed_at"], "role_note": task.get("_role_note"),
+            "compaction": task.get("_compaction")}}
 
     def _hold_finish(self, task_id: str, task: dict, tool: str, role: str, model: str, messages: list[dict],
                      steps_used: int) -> tuple[bool, int]:

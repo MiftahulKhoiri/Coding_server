@@ -125,8 +125,8 @@ def test_profile_options_role_prompt_and_stats(real):
     text, model, stats = h.ask(msgs(), role="planner")
     assert (text, model) == (CALL, "m")
     call = prov.calls[0]
-    assert call["messages"][0]["content"] == ("SYS\n\nPERANMU SAAT INI: Perencana\nRencanakan dulu."
-                                              "\n\nAturan khusus model ini:\nSelalu JSON.")
+    # 1.29: instruksi peran tidak lagi di system prompt (pesan peran ditambahkan _next_call di akhir riwayat)
+    assert call["messages"][0]["content"] == "SYS\n\nAturan khusus model ini:\nSelalu JSON."
     assert call["messages"][1:] == msgs()[1:]
     assert (call["temperature"], call["max_tokens"], call["extra"]) == (0.3, 3000, {"top_k": 20})
     assert h.ai.profiles.presets == ["kualitas"]

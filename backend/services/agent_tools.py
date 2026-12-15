@@ -164,24 +164,82 @@ async def _search(ctx: ToolContext, a: dict) -> str:
 
 
 # ---------------- rencana ----------------
+PLAN_STATUSES = ("pending", "in_progress", "done", "skipped", "failed")
+MAX_PLAN_STEPS = 30
+
+
+def _plan_step(s, i: int) -> dict:
+    if not isinstance(s, dict) or not str(s.get("description", "")).strip():
+        raise ToolError("Setiap langkah butuh 'description'")
+    status = str(s.get("status", "pending")).lower()
+    if status not in PLAN_STATUSES:
+        status = "pending"
+    files = s.get("files") or []
+    return {"id": str(s.get("id") or i)[:20], "description": str(s["description"])[:400],
+            "files": [str(x)[:300] for x in files][:20] if isinstance(files, list) else [],
+            "depends_on": [str(x)[:20] for x in (s.get("depends_on") or [])][:10]
+            if isinstance(s.get("depends_on"), list) else [],
+            "risk": str(s.get("risk", "MEDIUM")).upper()[:6],
+            "verification": str(s.get("verification", ""))[:300], "status": status}
+
+
+def _plan_delta(plan: list[dict], a: dict) -> list[str]:
+    """Bentuk delta update_plan (hemat token; rencana tidak ditulis ulang): done=[id…], status={id: status},
+    add=[{description, …}]. Mengubah ``plan`` di tempat; kembalikan ringkasan perubahan."""
+    by_id = {s["id"]: s for s in plan}
+    notes: list[str] = []
+
+    def step(sid) -> dict:
+        key = str(sid).strip()
+        if key not in by_id:
+            raise ToolError(f"Langkah id {key} tidak ada di rencana (id yang ada: {', '.join(by_id) or '-'})")
+        return by_id[key]
+
+    changes: list[tuple[dict, str]] = [(step(sid), "done") for sid in (a.get("done") or [])]
+    for sid, st in (a.get("status") or {}).items():
+        st = str(st).lower()
+        if st not in PLAN_STATUSES:
+            raise ToolError(f"Status '{st}' tidak dikenal (pakai {'|'.join(PLAN_STATUSES)})")
+        changes.append((step(sid), st))
+    for s, st in changes:
+        s["status"] = st
+        notes.append(f"{s['id']}→{st}")
+    used = {s["id"] for s in plan}
+    nxt = max([int(x) for x in used if x.isdigit()] or [0]) + 1
+    for raw in a.get("add") or []:
+        if len(plan) >= MAX_PLAN_STEPS:
+            raise ToolError(f"Rencana maksimal {MAX_PLAN_STEPS} langkah")
+        new = _plan_step(raw, nxt)
+        if new["id"] in used:
+            new["id"] = str(nxt)
+        plan.append(new)
+        used.add(new["id"])
+        nxt = max(nxt, int(new["id"]) if new["id"].isdigit() else nxt) + 1
+        notes.append(f"+{new['id']}")
+    return notes
+
+
 async def _update_plan(ctx: ToolContext, a: dict) -> str:
-    steps = []
-    for i, s in enumerate(a["steps"][:30], 1):
-        if not isinstance(s, dict) or not str(s.get("description", "")).strip():
-            raise ToolError("Setiap langkah butuh 'description'")
-        status = str(s.get("status", "pending")).lower()
-        if status not in ("pending", "in_progress", "done", "skipped", "failed"):
-            status = "pending"
-        files = s.get("files") or []
-        steps.append({"id": str(s.get("id") or i)[:20], "description": str(s["description"])[:400],
-                      "files": [str(x)[:300] for x in files][:20] if isinstance(files, list) else [],
-                      "depends_on": [str(x)[:20] for x in (s.get("depends_on") or [])][:10]
-                      if isinstance(s.get("depends_on"), list) else [],
-                      "risk": str(s.get("risk", "MEDIUM")).upper()[:6],
-                      "verification": str(s.get("verification", ""))[:300], "status": status})
-    ctx.task["_plan"] = steps
-    done = sum(1 for s in steps if s["status"] in ("done", "skipped"))
-    return f"Rencana disimpan: {len(steps)} langkah ({done} selesai)."
+    delta = any(a.get(k) for k in ("done", "status", "add"))
+    if a.get("steps"):
+        if delta:
+            raise ToolError("Pakai steps (rencana lengkap) ATAU done/status/add (perubahan saja), jangan keduanya")
+        steps = [_plan_step(s, i) for i, s in enumerate(a["steps"][:MAX_PLAN_STEPS], 1)]
+        ctx.task["_plan"] = steps
+        done = sum(1 for s in steps if s["status"] in ("done", "skipped"))
+        return f"Rencana disimpan: {len(steps)} langkah ({done} selesai)."
+    if not delta:
+        raise ToolError("update_plan butuh steps (rencana lengkap) atau perubahan: done=[id], status={id: status}, "
+                        "add=[{description}]")
+    plan = [dict(s) for s in (ctx.task.get("_plan") or [])]
+    if not plan and not a.get("add"):
+        raise ToolError("Belum ada rencana: buat dulu dengan steps=[…]")
+    notes = _plan_delta(plan, a)
+    ctx.task["_plan"] = plan
+    done = sum(1 for s in plan if s["status"] in ("done", "skipped"))
+    nxt = next((s for s in plan if s["status"] in ("in_progress", "pending")), None)
+    tail = f" Berikutnya: {nxt['id']}. {nxt['description'][:120]}" if nxt else ""
+    return f"Rencana diperbarui ({', '.join(notes)}): {len(plan)} langkah, {done} selesai.{tail}"
 
 
 # ---------------- perubahan file (selalu lewat proposal) ----------------
@@ -425,9 +483,12 @@ TOOLS: dict[str, Tool] = {t.name: t for t in [
          {"path": Arg("string", True), "start_line": Arg("integer"), "end_line": Arg("integer")}, handler=_read_file),
     Tool("search", "Cari teks di isi file (content=true) atau nama file (content=false).", "read", "INSPECTING",
          {"query": Arg("string", True), "content": Arg("boolean"), "path": Arg("string")}, handler=_search),
-    Tool("update_plan", "Simpan/perbarui rencana kerja: steps=[{id, description, files, depends_on, risk, "
-         "verification, status}] dengan status pending|in_progress|done|skipped|failed.", "read", "PLANNING",
-         {"steps": Arg("array", True)}, handler=_update_plan),
+    Tool("update_plan", "Buat rencana kerja SEKALI: steps=[{id, description, files, depends_on, risk, verification, "
+         "status}] (status pending|in_progress|done|skipped|failed). Sesudahnya kirim PERUBAHAN saja: "
+         "done=[id], status={\"id\": \"in_progress\"}, add=[{description}] — jangan tulis ulang seluruh rencana.",
+         "read", "PLANNING",
+         {"steps": Arg("array"), "done": Arg("array"), "status": Arg("object"), "add": Arg("array")},
+         handler=_update_plan),
     Tool("write_file", "Buat/ganti file utuh. Isi di args.content ATAU blok kode tepat setelah JSON.", "write",
          "EXECUTING", {"path": Arg("string", True), "content": Arg("string"), "reason": Arg("string")},
          handler=_write_file),

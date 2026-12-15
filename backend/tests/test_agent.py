@@ -16,6 +16,7 @@ CTX_FAIL = {"n": 0}
 RATE_429 = {"n": 0}  # jumlah permintaan berikutnya yang dijawab 429 (batas per menit penyedia online)
 TPM_413 = {"n": 0, "limit": 6000}  # permintaan berikutnya ditolak 413 "Request too large" (batas token/menit Groq)
 DROP = {"n": 0}  # permintaan berikutnya gagal tersambung (koneksi putus sesaat)
+PROPS = {"body": None, "n": 0}  # jawaban GET /props (None = 404, server bukan llama.cpp)
 SLOW_FROM = {"n": None, "s": 30.0}  # permintaan chat ke-n dst. dibuat lambat (model "berpikir" lama)  # jumlah permintaan berikutnya yang ditolak "konteks terlampaui" (seperti llama-server)
 
 
@@ -27,6 +28,11 @@ async def _handler(request: httpx.Request) -> httpx.Response:
         await asyncio.sleep(SLOW_FROM["s"])
     if request.url.path == "/v1/models":
         return httpx.Response(200, json={"data": [{"id": "coder"}]})
+    if request.url.path == "/props":
+        PROPS["n"] += 1
+        if PROPS["body"] is None:
+            return httpx.Response(404, json={"error": "not found"})
+        return httpx.Response(200, json=PROPS["body"])
     if request.url.host == "habis.agent":  # penyedia online gratis: kuota harian habis
         return httpx.Response(429, json={"error": {"message": "Rate limit reached on tokens per day (TPD). "
                                                               "Please try again in 9m30s."}})
@@ -68,6 +74,8 @@ def fake(monkeypatch):
     DROP["n"] = 0
     SLOW_FROM["n"] = None
     AgentService._ctx_tokens.clear()
+    AgentService._server_info.clear()
+    PROPS["body"], PROPS["n"] = None, 0
     # Skrip tes lama tidak menyertakan putaran tinjau-diff; tes khusus menyalakannya lagi.
     from backend.services import agent_service
     monkeypatch.setattr(agent_service, "MAX_DIFF_REVIEWS", 0)
@@ -809,18 +817,26 @@ def test_context_snapshot_marks_compacted_messages(client, auth, project, model,
     """Riwayat melebihi anggaran: pesan yang dipangkas/dibuang _compact ditandai, yang terkirim tetap sama persis."""
     from backend.services import agent_service
     monkeypatch.setattr(agent_service, "CONTEXT_BUDGET", 9000)
+    monkeypatch.setattr(AgentService, "_n_ctx", lambda self, model: None)  # ukuran konteks model tidak diketahui
     client.put("/api/v1/files/write", json={"project_id": project, "path": "besar.py",
                                             "content": "".join(f"x{i} = {i}\n" for i in range(600))}, headers=auth)
     SCRIPT.extend([J("read_file", path="besar.py"), J("read_file", path="besar.py"), J("read_file", path="besar.py"),
                    J("finish", summary="ok", limitations="-")])
     tid = client.post("/api/v1/agent/tasks", json={"project_id": project, "description": "baca besar"},
                       headers=auth).json()["id"]
-    assert wait_status(client, auth, tid, {"COMPLETED", "FAILED"})["status"] == "COMPLETED"
+    st = wait_status(client, auth, tid, {"COMPLETED", "FAILED"})
+    assert st["status"] == "COMPLETED", st["error"]
     ctx = client.get(f"/api/v1/agent/tasks/{tid}/context", headers=auth).json()
     sent = [m for m in ctx["messages"] if not m["dropped"]]
     assert [m["content"] for m in sent] == [m["content"] for m in SEEN[-1]["messages"]]
     marked = [m for m in ctx["messages"] if m["compacted"]]
-    assert marked and ctx["meta"]["dropped"] + ctx["meta"]["compacted"] == len(marked)
+    meta = ctx["meta"]
+    assert marked and meta["dropped"] + meta["compacted"] + meta["compacted_earlier"] == len(marked)
     for m in marked:
-        assert m["original_chars"] > m["chars"]
-    assert ctx["meta"]["history_messages"] == ctx["meta"]["messages"] + ctx["meta"]["dropped"]
+        assert m["dropped"] or m.get("compacted_earlier") or m["original_chars"] > m["chars"]
+    assert meta["history_messages"] == meta["messages"] + meta["dropped"]
+    # pemangkasan dibekukan di riwayat task (histeresis) dan dicatat sebagai event context_compact
+    assert meta["compaction"]["count"] >= 1
+    evs = [e for e in client.get(f"/api/v1/agent/tasks/{tid}/events", headers=auth).json()["events"]
+           if e["kind"] == "context_compact"]
+    assert evs and evs[0]["data"]["chars_after"] < evs[0]["data"]["chars_before"]
