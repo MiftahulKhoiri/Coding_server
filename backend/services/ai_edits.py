@@ -185,9 +185,52 @@ def apply_replace(original: str, blocks: list[tuple[str, str]]) -> str:
                 text = "".join(lines)
                 break
         else:
-            first = s_lines[0].strip()[:60] if s_lines else ""
-            raise EditError(f"Blok #{idx}: teks SEARCH tidak ditemukan di file (\"{first}\")")
+            raise EditError(f"Blok #{idx}: teks SEARCH tidak ditemukan di file. " + search_miss_hint(lines, s_lines))
     return text
+
+
+MISS_CONTEXT = 5      # baris isi file di sekitar posisi yang menyimpang
+MISS_LINE_CHARS = 160  # potong baris yang sangat panjang di pesan
+
+
+def _excerpt(lines: list[str], center: int) -> str:
+    lo, hi = max(0, center - MISS_CONTEXT), min(len(lines), center + MISS_CONTEXT + 1)
+    return "\n".join(f"{i + 1:>5}| {lines[i].rstrip(chr(13) + chr(10))[:MISS_LINE_CHARS]}" for i in range(lo, hi))
+
+
+def search_miss_hint(lines: list[str], s_lines: list[str]) -> str:
+    """Pesan ringkas agar model bisa memperbaiki SEARCH yang tidak cocok: baris SEARCH pertama yang menyimpang +
+    cuplikan isi file (bernomor) di posisi itu; bila baris pertama SEARCH pun tidak ada, cuplikan bagian file yang
+    paling mirip (difflib)."""
+    key = [_norm(x).strip() for x in s_lines]
+    body = [_norm(x.rstrip("\r\n")).strip() for x in lines]
+    first = next((k for k, v in enumerate(key) if v), None)
+    if first is None or not lines:
+        return "File kosong atau SEARCH hanya berisi baris kosong; baca ulang file dengan read_file."
+    best_at, best_len = -1, -1
+    for i, v in enumerate(body):
+        if v != key[first]:
+            continue
+        n = 0
+        while first + n < len(key) and i + n < len(body) and body[i + n] == key[first + n]:
+            n += 1
+        if n > best_len:
+            best_at, best_len = i, n
+    if best_at >= 0:
+        k = first + best_len  # indeks baris SEARCH pertama yang menyimpang
+        pos = best_at + best_len
+        want = s_lines[k].strip()[:MISS_LINE_CHARS] if k < len(s_lines) else "(akhir SEARCH)"
+        return (f"{best_len} baris awal SEARCH cocok mulai baris {best_at + 1}, tetapi baris SEARCH ke-{k + 1} "
+                f"(\"{want}\") berbeda dengan isi file di baris {pos + 1}. Isi file di sana:\n"
+                f"{_excerpt(lines, min(pos, len(lines) - 1))}\nSalin SEARCH persis dari read_file terbaru.")
+    cand = difflib.get_close_matches(key[first], body, n=1, cutoff=0.5)
+    want = s_lines[first].strip()[:MISS_LINE_CHARS]
+    if cand:
+        at = body.index(cand[0])
+        return (f"Baris pertama SEARCH (\"{want}\") tidak ada di file. Bagian paling mirip (baris {at + 1}):\n"
+                f"{_excerpt(lines, at)}\nSalin SEARCH persis dari read_file terbaru.")
+    return (f"Baris pertama SEARCH (\"{want}\") tidak ada di file dan tidak ada bagian yang mirip; baca ulang "
+            f"file dengan read_file sebelum mengedit.")
 
 
 def looks_truncated(content: str) -> bool:

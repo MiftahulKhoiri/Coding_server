@@ -195,3 +195,27 @@ def test_normalize_search_replace_missing_opening_marker():
     ok = "<<<<<<< SEARCH\nx\n=======\ny\n>>>>>>> REPLACE\n"
     assert normalize_search_replace(ok) == ok          # sudah lengkap: tidak diubah
     assert normalize_search_replace("print(1)\n") == "print(1)\n"  # bukan editan: tidak diubah
+
+
+def test_search_miss_reports_first_divergent_line_with_excerpt():
+    """SEARCH yang menyimpang di tengah: pesan menyebut baris SEARCH yang berbeda + cuplikan file bernomor."""
+    original = "".join(f"line{i}\n" for i in range(1, 21))
+    with pytest.raises(EditError) as ei:
+        apply_replace(original, [("line8\nline9\nLINE10 diubah\nline11\n", "x\n")])
+    msg = str(ei.value)
+    assert "baris SEARCH ke-3" in msg and "LINE10 diubah" in msg and "baris 10" in msg
+    assert "   10| line10" in msg and "    5| line5" in msg and "   15| line15" in msg
+    assert "   16| line16" not in msg
+
+
+def test_search_miss_first_line_absent_shows_most_similar_part():
+    original = "def alpha():\n    return 1\n\n\ndef compute_total(items):\n    return sum(items)\n"
+    with pytest.raises(EditError) as ei:
+        apply_replace(original, [("def compute_totals(items, tax):\n    return 0\n", "x\n")])
+    msg = str(ei.value)
+    assert "Baris pertama SEARCH" in msg and "paling mirip (baris 5)" in msg and "    5| def compute_total(items):" in msg
+
+
+def test_search_miss_nothing_similar():
+    with pytest.raises(EditError, match="tidak ada bagian yang mirip"):
+        apply_replace("a = 1\n", [("zzzzzzzzzzzzzz qqqq\n", "x\n")])
