@@ -167,6 +167,17 @@ fun LiveReading(task: AgentTask, m: LiveMode.Reading, onOpen: (Int) -> Unit = {}
                 val metaText = if (m.reconstructed) "Rekonstruksi dari log (konteks asli tidak tersedia)" else m.meta
                 if (metaText.isNotBlank()) Text(metaText, color = if (m.reconstructed) Color(0xFFE0AF68) else SceneDim,
                     fontSize = 11.sp, modifier = Modifier.padding(horizontal = 18.dp))
+                // Kemajuan nyata dari llama-server: menunggu lama tidak lagi terlihat seperti hang.
+                val live = task.live?.takeIf { it.phase == "prompt" }?.prompt_progress
+                promptProgressText(live)?.let { label ->
+                    Column(Modifier.fillMaxWidth().padding(horizontal = 18.dp, vertical = 4.dp)) {
+                        Text(label, color = SceneFg, fontSize = 12.sp)
+                        androidx.compose.material3.LinearProgressIndicator(
+                            progress = { (live?.percent ?: 0).coerceIn(0, 100) / 100f },
+                            modifier = Modifier.fillMaxWidth().padding(top = 3.dp).height(4.dp),
+                            color = Color(0xFF7AA2F7), trackColor = Color(0xFF2A3350))
+                    }
+                }
                 Box(Modifier.weight(1f).fillMaxWidth().padding(horizontal = 18.dp, vertical = 6.dp)
                         .clickable { onOpen(cur.first) }, contentAlignment = Alignment.Center) {
                     listOf(-3f to 10.dp, 2.5f to 5.dp).forEach { (rot, off) ->
@@ -753,7 +764,13 @@ private fun ThoughtPanel(notes: List<String>, modifier: Modifier) {
 fun LivePlanning(task: AgentTask, m: LiveMode.Planning) {
     val secs = rememberElapsed(task, "plan")
     // Saat tool update_plan sudah jalan, pakai rencana tersimpan (lengkap dengan status) bila ada.
-    val steps = if (!m.writing && task.plan.isNotEmpty()) task.plan.map { PlanLine(it.description, it.status) } else m.steps
+    val steps = when {
+        !m.writing && task.plan.isNotEmpty() -> task.plan.map { PlanLine(it.description, it.status) }
+        m.delta != null -> m.delta.applyTo(task.plan)
+        else -> m.steps
+    }
+    // Delta tanpa langkah baru hanya mengubah tanda status: tidak ada baris yang sedang ditulis pena.
+    val pen = m.writing && (m.delta == null || m.delta.add.isNotEmpty())
     val lineH = 34.sp
     val lineHPx = with(LocalDensity.current) { lineH.toPx() }
     val tr = rememberInfiniteTransition(label = "pen")
@@ -762,7 +779,7 @@ fun LivePlanning(task: AgentTask, m: LiveMode.Planning) {
     LaunchedEffect(steps.size, steps.lastOrNull()?.text?.length) { if (steps.isNotEmpty()) list.animateScrollToItem(steps.size) }
 
     Column(Modifier.fillMaxSize()) {
-        SceneHeader(LiveIcons.Note, if (m.writing) "Menulis rencana…" else "Rencana tersimpan", m.who,
+        SceneHeader(LiveIcons.Note, if (m.writing) (if (m.delta != null) "Memperbarui rencana…" else "Menulis rencana…") else "Rencana tersimpan", m.who,
                     "$secs dtk · ${steps.size} langkah")
         Box(Modifier.weight(1f).fillMaxWidth().notebookPaper(lineHPx)) {
             Column(Modifier.fillMaxSize().padding(start = 56.dp, end = 14.dp, top = 16.dp)) {
@@ -778,8 +795,8 @@ fun LivePlanning(task: AgentTask, m: LiveMode.Planning) {
                         Row(verticalAlignment = Alignment.Top) {
                             Text(mark, color = if (s.status == "done") InkDone else Ink, fontFamily = LiveFont,
                                  fontSize = 22.sp, lineHeight = lineH, modifier = Modifier.width(30.dp))
-                            PenText(s.text, last && m.writing, Ink, 21.sp, lineH,
-                                    modifier = Modifier.weight(1f).offset(y = if (last && m.writing) bob.dp / 3 else 0.dp))
+                            PenText(s.text, last && pen, Ink, 21.sp, lineH,
+                                    modifier = Modifier.weight(1f).offset(y = if (last && pen) bob.dp / 3 else 0.dp))
                         }
                     }
                     if (steps.isEmpty()) item {

@@ -4,6 +4,8 @@ import id.codingserver.android.data.api.ApiJson
 import id.codingserver.android.data.api.ContextMeta
 import id.codingserver.android.data.api.ModelContext
 import id.codingserver.android.ui.agent.LiveMode
+import id.codingserver.android.ui.agent.contextUsageText
+import id.codingserver.android.ui.agent.promptProgressText
 import id.codingserver.android.ui.agent.LiveSheet
 import id.codingserver.android.ui.agent.chatLiveMode
 import id.codingserver.android.ui.agent.contextBlocks
@@ -52,6 +54,22 @@ class LiveContextTest {
         assertTrue(sheets[2].dropped && sheets[2].text.isEmpty())
         assertTrue(sheets[3].compacted && !sheets[3].dropped)
         assertEquals(listOf("system", "user", "assistant", "user", "assistant"), sheets.map { it.role })
+    }
+
+    @Test fun progressCacheAndEarlierCompaction() {
+        val l = ApiJson.decodeFromString(id.codingserver.android.data.api.BenchLive.serializer(),
+            "{\"phase\": \"prompt\", \"prompt_progress\": {\"percent\": 25, \"total\": 18101, \"processed\": 4525, \"cache\": 1200}}")
+        assertEquals("25% · 4.525 / 18.101 token · 1.200 dari cache", promptProgressText(l.prompt_progress))
+        assertEquals(null, promptProgressText(null))
+        assertEquals("konteks 8.000 token, cache 90%", contextUsageText(8000, 7200))
+        assertEquals("konteks 8.000 token", contextUsageText(8000, null))
+        assertEquals(null, contextUsageText(null, null))
+        val c = ApiJson.decodeFromString(ModelContext.serializer(),
+            "{\"meta\": {\"kind\": \"agent\", \"model\": \"m\", \"compacted_earlier\": 1, \"compaction\": {\"count\": 2, " +
+            "\"dropped\": 6, \"tokens_freed\": 5400}}, \"messages\": [{\"role\": \"user\", \"content\": \"x\", " +
+            "\"approx_tokens\": 3, \"compacted\": true, \"compacted_earlier\": true}]}")
+        assertEquals("m · total ±0 token · riwayat sudah dipangkas 2× (±5.400 token)", contextMetaLine(c.meta))
+        assertEquals("user · ±3 token · DIPANGKAS pada langkah sebelumnya", sheetCaption(contextSheets(c)[0]))
     }
 
     @Test fun metaLineAndCaptions() {

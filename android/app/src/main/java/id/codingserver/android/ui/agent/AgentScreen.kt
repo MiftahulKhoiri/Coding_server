@@ -476,7 +476,9 @@ private fun EventRow(ev: AgentEvent) {
         "thought" -> Column {
             val who = listOf(roleName(str(ev, "role")), str(ev, "model")).filter { it.isNotBlank() }.joinToString(" · ")
             val speed = listOfNotNull(str(ev, "tps").takeIf { it.isNotBlank() }?.let { "$it tok/dtk" },
-                                      str(ev, "seconds").takeIf { it.isNotBlank() }?.let { "${it} dtk" }).joinToString(" · ")
+                                      str(ev, "seconds").takeIf { it.isNotBlank() }?.let { "${it} dtk" },
+                                      contextUsageText(str(ev, "context_tokens").toDoubleOrNull()?.toInt(),
+                                                       str(ev, "cache_tokens").toDoubleOrNull()?.toInt())).joinToString(" · ")
             if (who.isNotBlank()) Text("$who${if (speed.isNotBlank()) "  ($speed)" else ""}",
                                        style = MaterialTheme.typography.labelSmall, color = Color.Gray)
             Text("💭 ${str(ev, "text")}", style = MaterialTheme.typography.bodySmall)
@@ -513,6 +515,11 @@ private fun EventRow(ev: AgentEvent) {
                          color = if (str(ev, "approved") == "true") OkGreen else Color(0xFF5E35B1))
         "diff_review" -> Text("🧐 Agen membaca ulang semua perubahannya (diff, putaran ${str(ev, "round")}) sebelum selesai",
                               style = MaterialTheme.typography.bodySmall, color = Color(0xFF5E35B1))
+        "context_compact" -> Text("✂️ Konteks dipangkas: ${str(ev, "dropped")} pesan lama dibuang, ${str(ev, "shrunk")} " +
+                                  "dipersingkat (±${tokenText(str(ev, "tokens_freed").toDoubleOrNull()?.toInt() ?: 0)} token)",
+                                  style = MaterialTheme.typography.labelSmall, color = Color.Gray)
+        "context_trim" -> Text("✂️ Konteks melebihi kapasitas ${str(ev, "model")} — dipangkas lalu dikirim ulang",
+                               style = MaterialTheme.typography.labelSmall, color = Color.Gray)
         "report" -> Text("📄 Laporan dibuat", style = MaterialTheme.typography.labelSmall)
         else -> Text("${ev.kind}: ${ev.data}", style = MaterialTheme.typography.labelSmall)
     }

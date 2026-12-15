@@ -482,6 +482,8 @@ import kotlinx.serialization.json.JsonElement
     val prompt_tambahan: String? = null, val kualitas: ModelPreset? = null, val cepat: ModelPreset? = null,
 )
 @Serializable data class ModelProfileImport(val profile: kotlinx.serialization.json.JsonObject)
+/** Progres llama-server membaca konteks (server 1.29+). processed sudah termasuk token dari cache. */
+@Serializable data class PromptProgress(val percent: Int = 0, val total: Int = 0, val processed: Int = 0, val cache: Int = 0)
 /** Keadaan langsung uji yang sedang berjalan. phase: loading|prompt|thinking|writing|checking */
 @Serializable data class BenchLive(
     val phase: String = "", val case: String? = null, val elapsed: Double = 0.0, val tokens: Int = 0,
@@ -493,6 +495,8 @@ import kotlinx.serialization.json.JsonElement
     val answer: String = "", val prompt: String = "",
     /** Revisi snapshot konteks asli panggilan model ini (server 1.28+). */
     val context_rev: Int? = null,
+    /** AI Agent + llama-server: kemajuan membaca konteks sebelum token pertama (server 1.29+). */
+    val prompt_progress: PromptProgress? = null,
 )
 @Serializable data class BenchLogEntry(val ts: Double = 0.0, val kind: String = "", val text: String = "")
 @Serializable data class BenchCase(
@@ -583,6 +587,9 @@ import kotlinx.serialization.json.JsonElement
     val context_rev: Int? = null,
 )
 
+/** Pemangkasan riwayat yang sudah dibekukan pada langkah-langkah sebelumnya (server 1.29+). */
+@Serializable data class ContextCompaction(val count: Int = 0, val dropped: Int = 0, val tokens_freed: Int = 0)
+
 /** Metadata konteks yang dikirim ke model pada satu panggilan (lihat GET …/context, server 1.28+). */
 @Serializable data class ContextMeta(
     val kind: String = "", val model: String? = null, val role: String? = null, val role_label: String? = null,
@@ -591,6 +598,7 @@ import kotlinx.serialization.json.JsonElement
     val messages: Int = 0, val approx_total_tokens: Int = 0, val total_chars: Int = 0, val dropped: Int = 0,
     val compacted: Int = 0, val history_messages: Int = 0, val truncated: Boolean = false,
     val extra: kotlinx.serialization.json.JsonElement? = null,
+    val compacted_earlier: Int = 0, val compaction: ContextCompaction? = null,
 )
 
 /** Satu pesan konteks persis seperti dikirim ke model. dropped = dibuang pemangkasan (tidak dikirim, tanpa isi). */
@@ -598,6 +606,8 @@ import kotlinx.serialization.json.JsonElement
     val index: Int? = null, val role: String = "", val label: String = "", val content: String = "",
     val chars: Int = 0, val original_chars: Int? = null, val approx_tokens: Int = 0,
     val compacted: Boolean = false, val dropped: Boolean = false, val truncated: Boolean = false,
+    /** Dipersingkat pada langkah sebelumnya (panjang aslinya tidak tersimpan). */
+    val compacted_earlier: Boolean = false,
 )
 
 @Serializable data class ModelContext(val meta: ContextMeta = ContextMeta(), val messages: List<ContextMessage> = emptyList())

@@ -1,9 +1,11 @@
 package id.codingserver.android
 
 import id.codingserver.android.data.api.AgentActivity
+import id.codingserver.android.data.api.AgentPlanStep
 import id.codingserver.android.data.api.AgentTask
 import id.codingserver.android.data.api.ApiJson
 import id.codingserver.android.ui.agent.LiveMode
+import id.codingserver.android.ui.agent.parsePlanDelta
 import id.codingserver.android.ui.agent.PlanLine
 import id.codingserver.android.ui.agent.LiveSheet
 import id.codingserver.android.ui.agent.EdKind
@@ -106,6 +108,24 @@ class AgentLiveModeTest {
             "{\"steps\": [{\"description\": \"A\", \"status\": \"in_progress\"}]}")
         val t = liveMode(AgentActivity(kind = "tool", tool = "update_plan", args = args, done = true, thought = "x"), "", "")
         assertEquals(LiveMode.Planning("", "x", listOf(PlanLine("A", "in_progress")), writing = false), t)
+    }
+
+    @Test fun planDeltaUpdatesSavedPlan() {
+        val plan = listOf(AgentPlanStep(id = "1", description = "A", status = "in_progress"),
+                          AgentPlanStep(id = "2", description = "B"), AgentPlanStep(id = "12", description = "C"))
+        // masih di-stream: id angka yang belum selesai ("1" dari "12") belum dihitung
+        val draft = parsePlanDelta("{\"tool\": \"update_plan\", \"args\": {\"done\": [\"1\", 1")!!
+        assertEquals(mapOf("1" to "done"), draft.status)
+        val txt = "{\"thought\": \"lanjut\", \"tool\": \"update_plan\", \"args\": {\"done\": [1, \"12\"], " +
+            "\"status\": {\"2\": \"in_progress\"}, \"add\": [{\"description\": \"Langkah ba"
+        val m = liveMode(AgentActivity(kind = "model", phase = "writing", text = txt), "", "") as LiveMode.Planning
+        assertEquals(listOf(PlanLine("A", "done"), PlanLine("B", "in_progress"), PlanLine("C", "done"), PlanLine("Langkah ba")),
+                     m.delta!!.applyTo(plan))
+        // tool berjalan: argumen lengkap; langkah yang sudah tersimpan tidak digandakan
+        val args = kotlinx.serialization.json.Json.parseToJsonElement("{\"done\": [\"2\"], \"add\": [{\"description\": \"C\"}]}")
+        val t = liveMode(AgentActivity(kind = "tool", tool = "update_plan", args = args), "", "") as LiveMode.Planning
+        assertEquals(listOf(PlanLine("A", "in_progress"), PlanLine("B", "done"), PlanLine("C")), t.delta!!.applyTo(plan))
+        assertEquals(null, parsePlanDelta("{\"tool\": \"update_plan\", \"args\": {\"steps\": [{\"description\": \"A\""))
     }
 
     @Test fun runTestsToolShowsTerminalWithProcess() {

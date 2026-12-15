@@ -3,6 +3,7 @@ package id.codingserver.android.ui.agent
 import id.codingserver.android.data.api.AgentActivity
 import id.codingserver.android.data.api.ContextMeta
 import id.codingserver.android.data.api.ModelContext
+import id.codingserver.android.data.api.PromptProgress
 import kotlinx.serialization.json.JsonArray
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
@@ -35,7 +36,9 @@ sealed interface LiveMode {
     }
 
     /** Menulis rencana: kertas catatan yang ditulisi langkah demi langkah. */
-    data class Planning(val who: String, val thought: String, val steps: List<PlanLine>, val writing: Boolean) : LiveMode {
+    data class Planning(val who: String, val thought: String, val steps: List<PlanLine>, val writing: Boolean,
+                        /** Terisi bila model hanya mengirim perubahan (update_plan delta), bukan seluruh rencana. */
+                        val delta: PlanDelta? = null) : LiveMode {
         override val key get() = "plan"
     }
 
@@ -86,13 +89,31 @@ private val WRITE_TOOLS = setOf("write_file", "edit_file")
 data class LiveSheet(
     val title: String, val text: String, val role: String = "", val tokens: Int = 0,
     val compacted: Boolean = false, val dropped: Boolean = false, val originalChars: Int? = null,
-    val truncated: Boolean = false,
+    val truncated: Boolean = false, val compactedEarlier: Boolean = false,
 )
+
+/** Angka token dengan pemisah ribuan titik: 18101 → 18.101. */
+fun tokenText(n: Int): String = String.format(java.util.Locale.US, "%,d", n).replace(',', '.')
+
+/** Keterangan progres membaca konteks; null bila server belum/tidak mengirim progres. */
+fun promptProgressText(p: PromptProgress?): String? {
+    if (p == null || p.total <= 0) return null
+    return "${p.percent.coerceIn(0, 100)}% · ${tokenText(p.processed)} / ${tokenText(p.total)} token" +
+        if (p.cache > 0) " · ${tokenText(p.cache)} dari cache" else ""
+}
+
+/** Ukuran konteks satu langkah dan bagian yang diambil dari cache (tidak diproses ulang); null untuk server lama. */
+fun contextUsageText(contextTokens: Int?, cacheTokens: Int?): String? {
+    if (contextTokens == null || contextTokens <= 0) return null
+    return "konteks ${tokenText(contextTokens)} token" +
+        (cacheTokens?.let { ", cache ${(it.toLong() * 100 / contextTokens).coerceIn(0, 100)}%" } ?: "")
+}
 
 /** Lembar dari konteks ASLI yang dikirim ke model (GET …/context). */
 fun contextSheets(ctx: ModelContext): List<LiveSheet> = ctx.messages.map { m ->
     LiveSheet(m.label.ifBlank { m.role.ifBlank { "Pesan" } }, if (m.dropped) "" else m.content, m.role, m.approx_tokens,
-              compacted = m.compacted, dropped = m.dropped, originalChars = m.original_chars, truncated = m.truncated)
+              compacted = m.compacted, dropped = m.dropped, originalChars = m.original_chars, truncated = m.truncated,
+              compactedEarlier = m.compacted_earlier)
 }
 
 private fun num(d: Double): String = d.toString().removeSuffix(".0")
@@ -106,11 +127,13 @@ fun contextMetaLine(meta: ContextMeta): String {
     }
     val cut = listOfNotNull(meta.compacted.takeIf { it > 0 }?.let { "$it dipangkas" },
                             meta.dropped.takeIf { it > 0 }?.let { "$it tidak dikirim" }).joinToString(", ")
+    val before = meta.compaction?.takeIf { it.count > 0 }
+        ?.let { "riwayat sudah dipangkas ${it.count}× (±${tokenText(it.tokens_freed)} token)" }
     return listOfNotNull(
         meta.model?.takeIf { it.isNotBlank() }, role?.takeIf { it.isNotBlank() },
         meta.step?.let { "langkah $it" }, if (meta.continuation) "lanjutan" else null,
         meta.temperature?.let { "temp ${num(it)}" }, meta.max_tokens?.let { "max_tokens $it" },
-        "total ±${meta.approx_total_tokens} token", cut.ifBlank { null },
+        "total ±${meta.approx_total_tokens} token", cut.ifBlank { null }, before,
         if (meta.truncated) "dipotong batas 2 MB" else null,
     ).joinToString(" · ")
 }
@@ -121,6 +144,7 @@ fun sheetCaption(sh: LiveSheet): String = listOfNotNull(
     if (sh.dropped) null else "±${sh.tokens} token",
     when {
         sh.dropped -> "TIDAK DIKIRIM — dibuang pemangkasan riwayat" + (sh.originalChars?.let { " ($it karakter)" } ?: "")
+        sh.compactedEarlier -> "DIPANGKAS pada langkah sebelumnya"
         sh.compacted -> "DIPANGKAS" + (sh.originalChars?.let { " dari $it karakter" } ?: "")
         else -> null
     },
@@ -194,6 +218,35 @@ fun parsePlanDraft(text: String): List<PlanLine> {
         val status = STATUS_RE.find(seg)?.groupValues?.get(1) ?: "pending"
         PlanLine(decodePartialJsonString(seg), status)
     }
+}
+
+/** Perubahan rencana (update_plan delta): status baru per id langkah dan langkah tambahan. */
+data class PlanDelta(val status: Map<String, String> = emptyMap(), val add: List<PlanLine> = emptyList()) {
+    /** Rencana tersimpan setelah perubahan ini (langkah yang sudah ikut tersimpan tidak digandakan). */
+    fun applyTo(plan: List<id.codingserver.android.data.api.AgentPlanStep>): List<PlanLine> {
+        val known = plan.map { it.description }.toSet()
+        return plan.map { PlanLine(it.description, status[it.id] ?: it.status) } + add.filter { it.text !in known }
+    }
+}
+
+private val DELTA_DONE_RE = Regex("\"done\"\\s*:\\s*\\[([^\\]]*\\]?)")
+private val DELTA_ID_RE = Regex("\"([^\"]+)\"|(\\d+)(?=\\s*[,\\]])")
+private val DELTA_STATUS_RE = Regex("\"status\"\\s*:\\s*\\{([^}]*)")
+private val DELTA_PAIR_RE = Regex("\"([^\"]+)\"\\s*:\\s*\"([a-z_]+)\"")
+private val DELTA_ADD_RE = Regex("\"add\"\\s*:\\s*\\[")
+
+/** Delta dari JSON update_plan (boleh belum selesai di-stream); null bila berisi rencana lengkap (steps) / belum ada isi. */
+fun parsePlanDelta(text: String): PlanDelta? {
+    val args = ARGS_RE.find(text)?.let { text.substring(it.range.last) } ?: return null
+    if ("\"steps\"" in args) return null
+    val addAt = DELTA_ADD_RE.find(args)
+    val done = DELTA_DONE_RE.find(args)
+    val status = DELTA_STATUS_RE.find(args)
+    if (addAt == null && done == null && status == null) return null
+    val map = LinkedHashMap<String, String>()
+    done?.let { d -> DELTA_ID_RE.findAll(d.groupValues[1]).forEach { m -> map[m.groupValues[1].ifEmpty { m.groupValues[2] }] = "done" } }
+    status?.let { s -> DELTA_PAIR_RE.findAll(s.groupValues[1]).forEach { m -> map[m.groupValues[1]] = m.groupValues[2] } }
+    return PlanDelta(map, addAt?.let { parsePlanDraft(args.substring(it.range.last)) }.orEmpty())
 }
 
 private val ARGS_RE = Regex("\"args\"\\s*:\\s*\\{")
@@ -385,7 +438,9 @@ fun liveMode(act: AgentActivity?, statusText: String, currentOp: String, sheets:
         if (phase == "thinking") return LiveMode.Thinking(who, act.reasoning, note = "Berpikir")
         val d = parseModelDraft(act.text)
         if (d.tool == "update_plan") {
-            return LiveMode.Planning(who, parseThought(act.text).orEmpty(), parsePlanDraft(act.text), writing = true)
+            val delta = parsePlanDelta(act.text)
+            return LiveMode.Planning(who, parseThought(act.text).orEmpty(),
+                                     if (delta == null) parsePlanDraft(act.text) else emptyList(), writing = true, delta = delta)
         }
         if (d.tool == "edit_file" && d.search != null) {
             return LiveMode.Editor(d.path ?: "(file)", "", writing = true,
@@ -411,7 +466,8 @@ fun liveMode(act: AgentActivity?, statusText: String, currentOp: String, sheets:
                 val o = el as? JsonObject ?: return@mapNotNull null
                 PlanLine(o.s("description").orEmpty(), o.s("status") ?: "pending")
             }
-            LiveMode.Planning(who, act.thought, steps, writing = !act.done)
+            LiveMode.Planning(who, act.thought, steps, writing = !act.done,
+                              delta = args?.let { parsePlanDelta("\"args\": $it") })
         }
         tool in WRITE_TOOLS -> {
             val status = when {
