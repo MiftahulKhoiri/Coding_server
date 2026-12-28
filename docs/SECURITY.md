@@ -21,6 +21,7 @@
 | Android | token dienkripsi AES-256-GCM dengan kunci Android Keystore (1.21.0, menggantikan EncryptedSharedPreferences), data aplikasi tidak ikut cadangan cloud/transfer; APK update diverifikasi SHA-256 & tanda tangan; CI tidak pernah merilis APK bertanda tangan debug |
 | AI | hak AI = irisan hak user ∩ peran `ai` (tanpa terminal/admin/delete); perubahan berupa proposal yang butuh persetujuan, tercatat & bisa di-undo; risiko LOW/MEDIUM/HIGH, HIGH tidak pernah auto-apply & butuh konfirmasi eksplisit |
 | Agen AI | tanpa shell; tool berskema & ber-izin; eksekusi lewat sandbox yang sama; perintah uji disusun server; lihat `AI_AGENT.md` |
+| Unggah & unduh file | nama dari klien hanya dipakai nama dasarnya (tanpa karakter kontrol); tidak bisa menulis ke `.git` maupun lewat symlink; symlink keluar proyek ditolak, di ZIP semua symlink dilewati; dibatasi `CS_MAX_UPLOAD_MB`/`CS_MAX_ZIP_MB` & sisa disk; tercatat di audit |
 | Pencarian | pencarian isi tidak pernah membaca lewat symlink |
 | Pratinjau & Buka web | origin terpisah (port pratinjau); token 1 jam terikat versi sandi & sesi pembuat (ikut mati saat logout/ganti sandi/akun nonaktif); body proxy dibatasi `CS_WEB_PROXY_MAX_BODY_MB` |
 | Dokumentasi API | `/docs`, `/redoc`, `/openapi.json` mati secara bawaan (`CS_API_DOCS=true`) |

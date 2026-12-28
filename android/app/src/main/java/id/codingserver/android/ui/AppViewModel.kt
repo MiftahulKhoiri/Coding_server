@@ -128,6 +128,9 @@ class AppViewModel(application: Application) : AndroidViewModel(application) {
 
     fun toast(msg: String) { _messages.tryEmit(msg) }
 
+    /** Unggah/unduh file HP <-> server (berlanjut saat pindah layar). */
+    val transfers = id.codingserver.android.ui.transfer.TransferController(application, viewModelScope, { _client.value }, ::toast)
+
     /** false selama ganti server/login: perubahan tab saat itu (dikosongkan) tidak boleh menimpa tab tersimpan. */
     @Volatile private var tabsReady = false
 

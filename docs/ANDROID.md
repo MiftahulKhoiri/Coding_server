@@ -12,7 +12,7 @@ Terminal = WebView `assets/web/terminal.html` (xterm.js). minSdk 26 (Android 8.0
 | Login | `/auth/login`; token disimpan terenkripsi; refresh otomatis (rotasi) saat 401 |
 | Dashboard | IP server, CPU/RAM/disk/suhu, jumlah proyek, eksekusi aktif, proyek terbaru (`/monitor/dashboard`, refresh 5 dtk) |
 | Proyek | daftar, buat (dengan template bahasa), hapus, clone dari Git |
-| Project Explorer | pohon folder (lazy), buka, buat file/folder, ganti nama, salin, pindah, hapus, cari nama/isi, favorit, refresh, jalankan |
+| Project Explorer | pohon folder (lazy), buka, buat file/folder, ganti nama, salin, pindah, hapus, cari nama/isi, favorit, refresh, jalankan; **unggah dari HP & unduh ke HP** (lihat di bawah) |
 | Code Editor | banyak tab, simpan (deteksi konflik SHA-256), simpan sebagai, run, build, undo/redo, cari & ganti, ke baris, simbol, ke definisi, fold, word wrap, font, tema, riwayat versi/restore |
 | Terminal | banyak sesi PTY, xterm.js, tombol ESC/TAB/Ctrl-C/D/Z/L/panah, tutup sesi |
 | Build Output | status, fase build/run, stdout/stderr real-time berwarna, stdin, Stop, exit code, durasi, lokasi artefak, error compiler yang bisa diklik (lompat ke baris + diagnostics di editor), riwayat eksekusi, pratinjau HTML |
@@ -26,6 +26,18 @@ Terminal = WebView `assets/web/terminal.html` (xterm.js). minSdk 26 (Android 8.0
 
 Bila server tidak bisa dihubungi, aplikasi tetap berjalan dan menampilkan banner **OFFLINE** (health dicek
 tiap 5–15 detik) — tidak ada data palsu.
+
+## Unggah & unduh file
+- **Unggah:** Project Explorer → tombol **+** → *Unggah dari HP* (banyak file sekaligus, semua jenis), atau menu file/folder → *Unggah ke folder ini*,
+  atau dari aplikasi lain (Galeri, Files, WhatsApp, …) → *Bagikan* → **Unggah ke Coding Server** → pilih proyek & folder.
+- **Unduh:** menu file → *Unduh ke HP* / *Bagikan*; folder → *Unduh ke HP (ZIP)*; seluruh proyek → menu ⋮ → *Unduh proyek (ZIP)*.
+  Android 10+ menyimpan ke `Download/CodingServer`; Android 8-9 menanyakan lokasinya. Tidak ada izin penyimpanan yang diminta.
+- Nama yang sudah ada ditanyakan: *Ganti*, *Simpan dengan nama baru*, atau *Lewati* (bisa diterapkan ke semua).
+- Transfer berjalan satu per satu dan lanjut saat pindah layar; kartu di bawah Explorer menampilkan progres, batal, dan ulangi. Transfer
+  berhenti bila aplikasi ditutup, dan bisa terhenti bila Android membekukan aplikasi di latar belakang.
+- Batas ukuran diatur di server: `CS_MAX_UPLOAD_MB` (200) dan `CS_MAX_ZIP_MB` (1024). Butuh server 1.30.0+.
+- Kode: `data/transfer/` (TransferApi, TransferManager, DeviceFiles) dan `ui/transfer/`. File mengalir tanpa ditampung di RAM; SHA-256 unggahan
+  dicocokkan dengan jawaban server.
 
 ## Build & rilis otomatis
 Workflow `.github/workflows/android.yml` pada setiap push ke `main` yang mengubah `android/**` atau `web_editor/**`:

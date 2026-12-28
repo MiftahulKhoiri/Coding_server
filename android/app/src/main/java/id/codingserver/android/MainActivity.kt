@@ -109,6 +109,9 @@ class MainActivity : ComponentActivity() {
             CodingServerTheme(theme) { App(vm, editor, terminal) }
         }
         handleAgentIntent(intent)
+        // Dibuat ulang / dibuka lagi dari daftar aplikasi terakhir membawa intent lama: jangan tawarkan file yang sama dua kali.
+        if (savedInstanceState == null && intent.flags and android.content.Intent.FLAG_ACTIVITY_LAUNCHED_FROM_HISTORY == 0)
+            vm.transfers.receive(intent)
         // Izin notifikasi (Android 13+) sejak awal: pembaruan APK, task agent & Uji Model memakai notifikasi.
         if (Build.VERSION.SDK_INT >= 33 &&
             checkSelfPermission(Manifest.permission.POST_NOTIFICATIONS) != PackageManager.PERMISSION_GRANTED)
@@ -129,6 +132,7 @@ class MainActivity : ComponentActivity() {
         super.onNewIntent(intent)
         setIntent(intent)
         handleAgentIntent(intent)
+        vm.transfers.receive(intent)
     }
 
     /** Notifikasi membawa id task agent atau layar yang harus dibuka. */
@@ -248,6 +252,7 @@ private fun App(vm: AppViewModel, editor: EditorController, terminal: TerminalCo
                  modifier = Modifier.padding(pad).consumeWindowInsets(pad).imePadding().fillMaxSize())
     }
 
+    id.codingserver.android.ui.transfer.TransferOverlays(vm)
     if (exitDialog) ExitDialog(
         work = exitWork,
         onDismiss = { exitDialog = false },

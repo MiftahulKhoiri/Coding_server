@@ -37,6 +37,9 @@ Error: `{"error":{"code","message","details"}}`.
 | POST | /files/create | write | file/folder |
 | PUT | /files/write | write | atomik; `expected_sha256` → 409 `write_conflict` bila berubah |
 | POST | /files/rename · /files/copy · /files/move | write | |
+| POST | /files/upload?project_id&name&path&conflict&size | write | satu file; **body = isi mentah** (bukan multipart). `path` = folder tujuan (dibuat bila belum ada); `conflict` = `error` (409 `file_exists`/`folder_exists`) · `rename` ("nama (1).ext") · `overwrite` (versi lama ≤ 10 MB masuk riwayat). Balasan: entri file + `sha256`, `renamed`. Batas `CS_MAX_UPLOAD_MB` → 413 `upload_too_large`; disk penuh → 507 `disk_full`. Kirim `Expect: 100-continue` agar penolakan datang sebelum isi dikirim |
+| GET | /files/download?project_id&path | read | satu file biner utuh, mendukung `Range`, nama UTF-8 di `Content-Disposition` |
+| GET | /files/download-zip?project_id&path | read | folder (path kosong = seluruh proyek) sebagai ZIP yang dibuat sambil dikirim, jadi tanpa `Content-Length`; isi & jumlah file di header `X-Zip-Content-Size` / `X-Zip-Files`. Tanpa symlink, `.git`, `node_modules`, `.venv`, `build`, cache. Batas `CS_MAX_ZIP_MB` → 413 `zip_too_large`; > 20.000 entri → 413 `zip_too_many_files` |
 | DELETE | /files/delete?recursive | delete | folder tidak kosong butuh `recursive=true` |
 | GET | /files/history[/{id}] · POST /files/restore | read / write | riwayat versi & undo |
 | GET/POST/DELETE | /files/favorites · GET /files/recent | login | |

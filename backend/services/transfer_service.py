@@ -21,6 +21,7 @@ from collections.abc import AsyncIterable, Iterator
 from pathlib import Path, PurePosixPath
 
 from starlette.concurrency import run_in_threadpool
+from starlette.responses import StreamingResponse
 
 from backend.config import Settings
 from backend.core.exceptions import AppError, Conflict, NotFound, PathSecurityError
@@ -87,6 +88,21 @@ class _ZipBuffer:
         out = b"".join(self._parts)
         self._parts.clear()
         return out
+
+
+class ZipResponse(StreamingResponse):
+    """Menutup generator ZIP begitu respons berakhir, juga saat klien putus: tanpa ini file & folder proyek yang
+    sedang dibaca tetap terbuka sampai garbage collector kebetulan berjalan."""
+
+    def __init__(self, parts: Iterator[bytes], **kw):
+        super().__init__(parts, media_type="application/zip", **kw)
+        self._parts = parts
+
+    async def __call__(self, scope, receive, send) -> None:
+        try:
+            await super().__call__(scope, receive, send)
+        finally:
+            self._parts.close()
 
 
 class TransferService:

@@ -1,7 +1,7 @@
 import time
 
 from fastapi import APIRouter, Depends, Query, Request
-from fastapi.responses import FileResponse, StreamingResponse
+from fastapi.responses import FileResponse
 from starlette.concurrency import run_in_threadpool
 from starlette.requests import ClientDisconnect
 
@@ -10,6 +10,7 @@ from backend.dependencies import Services, client_ip, current_user, project_dir,
 from backend.schemas.models import (FavoriteRequest, FileContent, FileCreate, FileEntry, FileMove, FileRename,
                                     FileWrite, FormatRequest, GrepRequest, OkResponse, ReplaceRequest, RestoreRequest,
                                     UploadResult)
+from backend.services.transfer_service import ZipResponse
 
 router = APIRouter(prefix="/files", tags=["files"])
 
@@ -149,7 +150,7 @@ async def download_zip(request: Request, project_id: str, path: str = "", user: 
     base, plan = await run_in_threadpool(svc.transfer.zip_plan, root, path)
     top = base.name  # akar proyek: folder bernama id proyek (selalu aman sebagai nama file)
     svc.db.audit("file_download_zip", user=user, target=f"{project_id}:{path}", detail=plan, ip=client_ip(request))
-    return StreamingResponse(svc.transfer.zip_stream(base, top), media_type="application/zip", headers={
+    return ZipResponse(svc.transfer.zip_stream(base, top), headers={
         "Content-Disposition": FileResponse(base, filename=svc.transfer.zip_name(top)).headers["content-disposition"],
         "X-Content-Type-Options": "nosniff",
         # Ukuran ZIP belum diketahui (dibuat sambil dikirim): isi sebelum dikompres untuk perkiraan progres.
