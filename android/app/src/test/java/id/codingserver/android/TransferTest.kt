@@ -136,6 +136,7 @@ class TransferTest {
         val dev = fileActions(dir, setOf("read", "write", "delete", "terminal"))
         assertTrue(FileAction.UPLOAD in dev && dev.last() == FileAction.DELETE)
         assertFalse(FileAction.UPLOAD in fileActions(file, setOf("read", "write")))
+        assertFalse(FileAction.UPLOAD in fileActions(FileEntry("hooks", ".git/hooks", "folder"), setOf("read", "write")))
     }
 
     @Test fun cardAndSummaryTexts() {

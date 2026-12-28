@@ -60,7 +60,9 @@ fun fileActions(e: FileEntry, perms: Set<String>): List<FileAction> = buildList 
         add(FileAction.DOWNLOAD)
         if (!e.isFolder) add(FileAction.SHARE)
     }
-    if (write && e.isFolder) { add(FileAction.UPLOAD); add(FileAction.NEW_FILE); add(FileAction.NEW_FOLDER) }
+    // Server menolak unggahan ke dalam .git (bisa merusak repo).
+    if (write && e.isFolder && ".git" !in e.path.split('/')) add(FileAction.UPLOAD)
+    if (write && e.isFolder) { add(FileAction.NEW_FILE); add(FileAction.NEW_FOLDER) }
     if (write) { add(FileAction.RENAME); add(FileAction.COPY); add(FileAction.MOVE) }
     if (!e.isFolder) add(FileAction.FAVORITE)
     if ("terminal" in perms) add(FileAction.TERMINAL)
