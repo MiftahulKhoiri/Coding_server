@@ -177,23 +177,46 @@ fun colorSchemeFor(accent: AccentPalette, dark: Boolean, amoled: Boolean,
     applyBackground(baseScheme(accent, dark, amoled), background, dark, amoled,
                     if (dark) accent.darkPrimary else accent.lightPrimary)
 
-private fun baseScheme(accent: AccentPalette, dark: Boolean, amoled: Boolean): ColorScheme =
-    if (dark) {
-        val bg = if (amoled) Color.Black else Color(0xFF121212)
-        val surface = if (amoled) Color(0xFF0A0A0A) else Color(0xFF1B1B1F)
-        darkColorScheme(
-            primary = accent.darkPrimary, onPrimary = onColor(accent.darkPrimary),
-            secondary = accent.darkSecondary, onSecondary = onColor(accent.darkSecondary),
-            tertiary = accent.darkTertiary, onTertiary = onColor(accent.darkTertiary),
-            background = bg, surface = surface,
-        )
-    } else {
-        lightColorScheme(
-            primary = accent.lightPrimary, onPrimary = onColor(accent.lightPrimary),
-            secondary = accent.lightSecondary, onSecondary = onColor(accent.lightSecondary),
-            tertiary = accent.lightTertiary, onTertiary = onColor(accent.lightTertiary),
-        )
-    }
+/** Tingkat permukaan netral (abu-abu tanpa rona) untuk satu mode. */
+private class Neutrals(val bg: Color, val surface: Color, val low: Color, val mid: Color, val high: Color, val highest: Color,
+                       val on: Color, val onVariant: Color, val outline: Color, val outlineVariant: Color)
+
+private val DarkNeutrals = Neutrals(Color(0xFF121212), Color(0xFF1B1B1F), Color(0xFF191A1D), Color(0xFF1E1F23), Color(0xFF27282D),
+    Color(0xFF323439), Color(0xFFE6E7EA), Color(0xFFB9BDC5), Color(0xFF8A8F98), Color(0xFF3A3D43))
+private val AmoledNeutrals = Neutrals(Color.Black, Color(0xFF0A0A0A), Color(0xFF0D0E10), Color(0xFF141518), Color(0xFF1D1E22),
+    Color(0xFF292B30), Color(0xFFE6E7EA), Color(0xFFB9BDC5), Color(0xFF8A8F98), Color(0xFF303338))
+private val LightNeutrals = Neutrals(Color(0xFFF3F4F6), Color(0xFFFFFFFF), Color(0xFFFAFAFB), Color(0xFFFFFFFF), Color(0xFFECEEF1),
+    Color(0xFFE2E5E9), Color(0xFF1A1C1F), Color(0xFF50555D), Color(0xFF757B84), Color(0xFFD5D9DE))
+
+/**
+ * Skema dasar: satu warna aksen. Wadah (tombol nada, chip, tab aktif) diturunkan dari aksen pilihan pengguna,
+ * bukan ungu bawaan Material, dan permukaannya abu-abu netral.
+ */
+private fun baseScheme(accent: AccentPalette, dark: Boolean, amoled: Boolean): ColorScheme {
+    val n = if (!dark) LightNeutrals else if (amoled) AmoledNeutrals else DarkNeutrals
+    val primary = if (dark) accent.darkPrimary else accent.lightPrimary
+    val secondary = if (dark) accent.darkSecondary else accent.lightSecondary
+    val tertiary = if (dark) accent.darkTertiary else accent.lightTertiary
+    fun container(c: Color, t: Float) = mix(n.surface, c, t)
+    fun onContainer(c: Color) = mix(c, if (dark) Color.White else Color.Black, if (dark) 0.55f else 0.6f)
+    val base = if (dark) darkColorScheme() else lightColorScheme()
+    return base.copy(
+        primary = primary, onPrimary = onColor(primary),
+        primaryContainer = container(primary, if (dark) 0.28f else 0.20f), onPrimaryContainer = onContainer(primary),
+        secondary = secondary, onSecondary = onColor(secondary),
+        secondaryContainer = container(primary, if (dark) 0.22f else 0.15f), onSecondaryContainer = onContainer(primary),
+        tertiary = tertiary, onTertiary = onColor(tertiary),
+        tertiaryContainer = container(tertiary, if (dark) 0.26f else 0.20f), onTertiaryContainer = onContainer(tertiary),
+        inversePrimary = if (dark) accent.lightPrimary else accent.darkPrimary, surfaceTint = primary,
+        error = if (dark) Color(0xFFFF7B72) else Color(0xFFB3261E), onError = if (dark) Color(0xFF2B0503) else Color.White,
+        errorContainer = container(if (dark) Color(0xFFFF7B72) else Color(0xFFB3261E), if (dark) 0.24f else 0.14f),
+        onErrorContainer = onContainer(if (dark) Color(0xFFFF7B72) else Color(0xFFB3261E)),
+        background = n.bg, onBackground = n.on, surface = n.surface, onSurface = n.on,
+        surfaceVariant = n.high, onSurfaceVariant = n.onVariant, outline = n.outline, outlineVariant = n.outlineVariant,
+        surfaceDim = n.bg, surfaceBright = n.highest, surfaceContainerLowest = n.bg, surfaceContainerLow = n.low,
+        surfaceContainer = n.mid, surfaceContainerHigh = n.high, surfaceContainerHighest = n.highest,
+    )
+}
 
 /** Gaya ikon menu yang sedang dipakai (diisi CodingServerTheme, berubah live tanpa restart). */
 val LocalMenuIconStyle = androidx.compose.runtime.staticCompositionLocalOf { MenuIconStyle.COLORFUL }

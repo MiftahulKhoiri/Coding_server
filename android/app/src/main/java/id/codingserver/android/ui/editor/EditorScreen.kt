@@ -3,7 +3,7 @@ package id.codingserver.android.ui.editor
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Box
-import androidx.compose.material.icons.filled.Apps
+import androidx.compose.material.icons.filled.Folder
 import androidx.compose.foundation.border
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.size
@@ -56,6 +56,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.viewinterop.AndroidView
+import id.codingserver.android.ui.common.kit.LocalAppShell
 import id.codingserver.android.data.api.ApiException
 import id.codingserver.android.data.api.FileEntry
 import id.codingserver.android.data.api.FileCreate
@@ -75,7 +76,7 @@ import kotlinx.coroutines.launch
 /** Code editor: tab, simpan, simpan sebagai, jalankan, build, cari/ganti, undo/redo, simbol, riwayat. */
 @OptIn(androidx.compose.foundation.layout.ExperimentalLayoutApi::class)
 @Composable
-fun EditorScreen(vm: AppViewModel, editor: EditorController, onHome: () -> Unit = {}, onRunStarted: () -> Unit) {
+fun EditorScreen(vm: AppViewModel, editor: EditorController, onRunStarted: () -> Unit) {
     val client by vm.client.collectAsState()
     val tabs by vm.tabs.collectAsState()
     val activeId by vm.activeTab.collectAsState()
@@ -320,9 +321,9 @@ fun EditorScreen(vm: AppViewModel, editor: EditorController, onHome: () -> Unit 
     }
 
     Column(Modifier.fillMaxSize()) {
-        // Baris 1 (ringkas): tombol beranda + tab file. Menggantikan AppBar besar agar area kode lebih luas.
+        // Baris 1 (ringkas): ganti proyek + tab file. Menggantikan AppBar besar agar area kode lebih luas.
         Row(Modifier.fillMaxWidth().height(40.dp), verticalAlignment = Alignment.CenterVertically) {
-            ToolIcon(Icons.Default.Apps, "Beranda", onClick = onHome)
+            ToolIcon(Icons.Default.Folder, "Ganti proyek", onClick = LocalAppShell.current::pickProject)
             Row(Modifier.weight(1f).horizontalScroll(rememberScrollState()), verticalAlignment = Alignment.CenterVertically) {
                 if (tabs.isEmpty()) Text("Code Editor", style = MaterialTheme.typography.titleSmall, modifier = Modifier.padding(start = 4.dp))
                 tabs.forEach { t ->
@@ -452,11 +453,10 @@ fun EditorScreen(vm: AppViewModel, editor: EditorController, onHome: () -> Unit 
             modifier = Modifier.fillMaxWidth().clickable { scope.launch { editor.outline() } }.padding(horizontal = 8.dp, vertical = 1.dp))
         loadError?.let { Text(it, color = MaterialTheme.colorScheme.error, modifier = Modifier.padding(8.dp)) }
         if (tabs.isEmpty()) {
-            Text(
-                if (project == null) "Belum ada proyek terbuka. Pilih proyek di menu Proyek dulu."
-                else "Belum ada file terbuka. Tekan ikon + (File baru) atau buka file dari Project Explorer.",
-                Modifier.padding(12.dp), style = MaterialTheme.typography.bodyMedium,
-            )
+            val shell = LocalAppShell.current
+            if (project == null) id.codingserver.android.ui.common.kit.NoProjectState()
+            else id.codingserver.android.ui.common.kit.EmptyState(Icons.Default.Folder, "Belum ada file yang dibuka.",
+                actionLabel = "Pilih file", onAction = { shell.open("explorer") })
         }
         Box(Modifier.fillMaxWidth().weight(1f, fill = true).heightIn(min = 300.dp)) {
             AndroidView(factory = { editor.detach(); editor.webView }, modifier = Modifier.fillMaxSize().heightIn(min = 300.dp))

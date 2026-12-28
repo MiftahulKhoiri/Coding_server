@@ -9,16 +9,16 @@ import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.Code
+import androidx.compose.material.icons.filled.Email
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
-import androidx.compose.material3.Card
 import androidx.compose.material3.Checkbox
 import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
@@ -47,7 +47,11 @@ import id.codingserver.android.data.api.UserOut
 import id.codingserver.android.data.api.apiCall
 import id.codingserver.android.ui.AppViewModel
 import id.codingserver.android.ui.common.ConfirmDialog
-import id.codingserver.android.ui.common.TitleWithInfo
+import id.codingserver.android.ui.common.kit.IconTile
+import id.codingserver.android.ui.common.kit.KitTextButton
+import id.codingserver.android.ui.common.kit.ListRow
+import id.codingserver.android.ui.common.kit.SectionCard
+import id.codingserver.android.ui.common.kit.Tone
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 
@@ -67,35 +71,27 @@ fun LinkedAccountsCard(vm: AppViewModel, u: UserOut, c: ApiClient) {
         apiCall { c.api.identities() }.onSuccess { ids = it }
         apiCall { c.api.oauthProviders() }.onSuccess { providers = it }
     }
-    Card(Modifier.fillMaxWidth()) {
-        Column(Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-            TitleWithInfo("Akun tertaut", "Tautkan akun GitHub atau Google untuk memakai email aktif (terverifikasi) di " +
-                "profil. GitHub juga bisa dipakai untuk push repo tanpa membuat token manual, dan commit tercatat " +
-                "atas nama & emailmu.\n\nCara kerja: aplikasi menampilkan kode, kamu membuka halaman GitHub/Google di " +
-                "browser, memasukkan kode, lalu menyetujui. Sandi GitHub/Google tidak pernah melewati server ini.")
-            listOf("github", "google").forEach { p ->
-                val id = ids?.identities?.firstOrNull { it.provider == p }
-                val enabled = if (p == "github") providers.github else providers.google
-                Row(verticalAlignment = Alignment.CenterVertically) {
-                    Column(Modifier.weight(1f)) {
-                        Text(PROVIDER_NAME[p] ?: p, style = MaterialTheme.typography.titleSmall)
-                        if (id != null) {
-                            Text("@${id.login}" + if (id.git_push) " · push aktif" else "", style = MaterialTheme.typography.bodySmall)
-                            id.emails.forEach { e -> Text("✓ $e", style = MaterialTheme.typography.labelSmall,
-                                                         color = MaterialTheme.colorScheme.primary) }
-                        } else Text(when {
-                            enabled -> "Belum ditautkan"
-                            u.is_root -> "Belum diatur — ketuk \"Atur Client ID\" di bawah"
-                            else -> "Belum bisa: admin utama (akun @admin) harus mengisi Client ID dulu"
-                        }, style = MaterialTheme.typography.bodySmall,
-                            color = if (enabled) MaterialTheme.colorScheme.onSurfaceVariant else MaterialTheme.colorScheme.error)
-                    }
-                    if (id != null) TextButton(onClick = { unlinking = p }) { Text("Lepas", color = MaterialTheme.colorScheme.error) }
-                    else Button(enabled = enabled, onClick = { linking = p }) { Text("Tautkan") }
-                }
-            }
-            if (u.is_root) OutlinedButton(onClick = { config = true }) { Text("Atur Client ID GitHub/Google") }
+    SectionCard("Akun tertaut", padded = false, info = "Tautkan akun GitHub atau Google untuk memakai email aktif (terverifikasi) di " +
+        "profil. GitHub juga bisa dipakai untuk push repo tanpa membuat token manual, dan commit tercatat " +
+        "atas nama & emailmu.\n\nCara kerja: aplikasi menampilkan kode, kamu membuka halaman GitHub/Google di " +
+        "browser, memasukkan kode, lalu menyetujui. Sandi GitHub/Google tidak pernah melewati server ini.") {
+        listOf("github", "google").forEach { p ->
+            val id = ids?.identities?.firstOrNull { it.provider == p }
+            val enabled = if (p == "github") providers.github else providers.google
+            ListRow(PROVIDER_NAME[p] ?: p, supportingLines = 4,
+                supporting = if (id != null) (listOf("@${id.login}" + if (id.git_push) ", push aktif" else "") + id.emails).joinToString("\n")
+                    else when {
+                        enabled -> "Belum ditautkan"
+                        u.is_root -> "Isi Client ID dulu"
+                        else -> "Admin utama (@admin) harus mengisi Client ID dulu"
+                    },
+                leading = { IconTile(if (p == "github") Icons.Default.Code else Icons.Default.Email, if (id != null) Tone.OK else Tone.NEUTRAL) },
+                trailing = {
+                    if (id != null) KitTextButton("Lepas", { unlinking = p }, danger = true)
+                    else KitTextButton("Tautkan", { linking = p }, enabled = enabled)
+                })
         }
+        if (u.is_root) ListRow("Atur Client ID GitHub/Google", chevron = true, onClick = { config = true })
     }
     linking?.let { p ->
         LinkDialog(vm, c, p, onDone = { linked ->

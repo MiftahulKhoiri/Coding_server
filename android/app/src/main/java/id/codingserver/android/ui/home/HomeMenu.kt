@@ -7,7 +7,7 @@ import kotlin.math.min
 import kotlin.math.pow
 
 /**
- * Kelompok menu beranda. Warna aksen per kelompok konstan (tidak ikut palet aksen pengguna) supaya ikon
+ * Kelompok menu beranda (tiap kelompok paling banyak 4 menu = satu baris di HP). Warna aksen per kelompok konstan (tidak ikut palet aksen pengguna) supaya ikon
  * mudah dikenali; varian terang dipakai saat aplikasi bertema terang (kontras di latar putih).
  */
 enum class MenuGroup(
@@ -15,19 +15,20 @@ enum class MenuGroup(
     val fgDark: Color, val bgDark: Color,
     val fgLight: Color, val bgLight: Color,
 ) {
-    WORKSPACE("WORKSPACE", Color(0xFF8AB4F8), Color(0xFF1E2A3D), Color(0xFF1A56C4), Color(0xFFDCE8FD)),
-    DEVELOPMENT("DEVELOPMENT", Color(0xFF81C995), Color(0xFF1C2E23), Color(0xFF1B6E36), Color(0xFFDCF2E2)),
+    WORKSPACE("Proyek", Color(0xFF8AB4F8), Color(0xFF1E2A3D), Color(0xFF1A56C4), Color(0xFFDCE8FD)),
+    DEVELOPMENT("Jalankan & uji", Color(0xFF81C995), Color(0xFF1C2E23), Color(0xFF1B6E36), Color(0xFFDCF2E2)),
     AI("AI", Color(0xFFC58AF9), Color(0xFF2C2140), Color(0xFF7B2CBF), Color(0xFFEEDFFC)),
-    TOOLS("PROJECT TOOLS", Color(0xFFFDB16E), Color(0xFF3A2A1A), Color(0xFF9A4E00), Color(0xFFFDE8D2)),
-    SYSTEM("SISTEM", Color(0xFF78D9EC), Color(0xFF173238), Color(0xFF00687F), Color(0xFFD6F2F8));
+    TOOLS("Data & server", Color(0xFFFDB16E), Color(0xFF3A2A1A), Color(0xFF9A4E00), Color(0xFFFDE8D2)),
+    SYSTEM("Aplikasi", Color(0xFF78D9EC), Color(0xFF173238), Color(0xFF00687F), Color(0xFFD6F2F8));
 
     fun fg(dark: Boolean) = if (dark) fgDark else fgLight
     fun bg(dark: Boolean) = if (dark) bgDark else bgLight
 }
 
 /**
- * Satu tujuan navigasi. [label] = teks pendek di bawah ikon beranda, [title] = judul TopAppBar layar itu.
+ * Satu tujuan navigasi. [label] = teks pendek di bawah ikon beranda, [title] = judul bilah atas layar itu.
  * [perm] = hak yang dibutuhkan; item disembunyikan bila pengguna tidak punya hak itu.
+ * [keywords] = nama lama & kata lain, hanya untuk pencarian.
  */
 data class MenuSpec(
     val route: String,
@@ -35,35 +36,33 @@ data class MenuSpec(
     val group: MenuGroup,
     val perm: String? = null,
     val title: String = label,
+    val keywords: String = "",
 )
 
-/** Daftar menu bersama: beranda (grid + dock), panel cepat, dan judul TopAppBar memakai sumber yang sama. */
+/** Daftar menu bersama: grid beranda, panel cepat, dan judul bilah atas memakai sumber yang sama. */
 object HomeMenu {
     const val HOME = "home"
     const val EXIT_LABEL = "Keluar aplikasi"
 
     val ITEMS: List<MenuSpec> = listOf(
-        MenuSpec("dashboard", "Dashboard", MenuGroup.WORKSPACE),
-        MenuSpec("projects", "Proyek", MenuGroup.WORKSPACE),
-        MenuSpec("explorer", "Explorer", MenuGroup.WORKSPACE, title = "Project Explorer"),
-        MenuSpec("editor", "Code Editor", MenuGroup.WORKSPACE),
-        MenuSpec("terminal", "Terminal", MenuGroup.DEVELOPMENT, perm = "terminal"),
-        MenuSpec("output", "Build Output", MenuGroup.DEVELOPMENT),
-        MenuSpec("tests", "Testing", MenuGroup.DEVELOPMENT, perm = "execute", title = "Testing Center"),
+        MenuSpec("projects", "Proyek", MenuGroup.WORKSPACE, keywords = "clone template baru"),
+        MenuSpec("explorer", "File", MenuGroup.WORKSPACE, keywords = "Project Explorer folder upload unduh"),
+        MenuSpec("editor", "Editor", MenuGroup.WORKSPACE, keywords = "Code Editor kode"),
+        MenuSpec("git", "Git", MenuGroup.WORKSPACE, perm = "write", keywords = "commit push pull branch"),
+        MenuSpec("terminal", "Terminal", MenuGroup.DEVELOPMENT, perm = "terminal", keywords = "shell bash"),
+        MenuSpec("output", "Output", MenuGroup.DEVELOPMENT, title = "Output program", keywords = "Build Output hasil jalan log"),
+        MenuSpec("tests", "Tes", MenuGroup.DEVELOPMENT, perm = "execute", title = "Tes proyek", keywords = "Testing Center uji"),
+        MenuSpec("http", "HTTP", MenuGroup.DEVELOPMENT, perm = "execute", title = "HTTP Client", keywords = "api request"),
         // Uji Model & Profil Model ada di dalam Model AI (Laboratorium & Konfigurasi), bukan menu terpisah.
-        MenuSpec("ai_chat", "AI Chat", MenuGroup.AI, perm = "execute"),
-        MenuSpec("agent", "AI Agent", MenuGroup.AI, perm = "execute"),
-        MenuSpec("ai_models", "Model & Uji", MenuGroup.AI, title = "AI Pengaturan"),
-        MenuSpec("git", "Git", MenuGroup.TOOLS, perm = "write"),
-        MenuSpec("database", "Database", MenuGroup.TOOLS),
-        MenuSpec("http", "HTTP Client", MenuGroup.TOOLS, perm = "execute"),
-        MenuSpec("monitor", "Server Monitor", MenuGroup.SYSTEM),
-        MenuSpec("servers", "Koneksi Server", MenuGroup.SYSTEM),
-        MenuSpec("settings", "Pengaturan", MenuGroup.SYSTEM),
+        MenuSpec("ai_chat", "Chat", MenuGroup.AI, perm = "execute", title = "AI Chat"),
+        MenuSpec("agent", "Agent", MenuGroup.AI, perm = "execute", title = "AI Agent", keywords = "task tugas"),
+        MenuSpec("ai_models", "Model", MenuGroup.AI, title = "Model AI", keywords = "AI Pengaturan uji profil benchmark"),
+        MenuSpec("database", "Database", MenuGroup.TOOLS, keywords = "sqlite sql"),
+        MenuSpec("dashboard", "Ringkasan", MenuGroup.TOOLS, title = "Ringkasan server", keywords = "Dashboard aktivitas"),
+        MenuSpec("monitor", "Monitor", MenuGroup.TOOLS, title = "Monitor server", keywords = "Server Monitor cpu ram bahasa backup"),
+        MenuSpec("servers", "Server", MenuGroup.TOOLS, title = "Server", keywords = "Koneksi Server ganti"),
+        MenuSpec("settings", "Pengaturan", MenuGroup.SYSTEM, keywords = "tema font akun"),
     )
-
-    /** Pintasan dock bawah beranda (urut). */
-    val DOCK_ROUTES = listOf("editor", "terminal", "ai_chat", "agent")
 
     fun allowed(spec: MenuSpec, perms: Collection<String>) = spec.perm == null || spec.perm in perms
 
@@ -72,10 +71,11 @@ object HomeMenu {
     fun isAllowed(route: String, perms: Collection<String>): Boolean =
         ITEMS.firstOrNull { it.route == route }?.let { allowed(it, perms) } ?: true
 
-    /** Cocokkan teks cari (tanpa beda huruf besar/kecil) dengan label atau judul layar. Kosong = semua. */
+    /** Cocokkan teks cari (tanpa beda huruf besar/kecil) dengan label, judul, atau awal kata kunci. Kosong = semua. */
     fun matches(spec: MenuSpec, query: String): Boolean {
         val q = query.trim()
-        return q.isEmpty() || spec.label.contains(q, ignoreCase = true) || spec.title.contains(q, ignoreCase = true)
+        return q.isEmpty() || spec.label.contains(q, ignoreCase = true) || spec.title.contains(q, ignoreCase = true) ||
+            " ${spec.keywords}".contains(" $q", ignoreCase = true)
     }
 
     fun search(items: List<MenuSpec>, query: String): List<MenuSpec> = items.filter { matches(it, query) }
@@ -84,12 +84,7 @@ object HomeMenu {
     fun grouped(items: List<MenuSpec>): List<Pair<MenuGroup, List<MenuSpec>>> =
         MenuGroup.entries.mapNotNull { g -> items.filter { it.group == g }.takeIf { it.isNotEmpty() }?.let { g to it } }
 
-    fun dock(perms: Collection<String>): List<MenuSpec> {
-        val v = visible(perms)
-        return DOCK_ROUTES.mapNotNull { r -> v.firstOrNull { it.route == r } }
-    }
-
-    /** Judul TopAppBar untuk rute; null bila rute tidak ada di menu. */
+    /** Judul bilah atas untuk rute; null bila rute tidak ada di menu. */
     fun titleFor(route: String?): String? = ITEMS.firstOrNull { it.route == route }?.title
 }
 

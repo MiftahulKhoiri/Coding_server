@@ -1,41 +1,41 @@
 package id.codingserver.android.ui.settings
 
-import androidx.compose.foundation.background
-import androidx.compose.foundation.border
-import androidx.compose.foundation.clickable
-import androidx.compose.foundation.layout.height
-import id.codingserver.android.ui.common.InfoButton
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.PickVisualMediaRequest
 import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.foundation.background
+import androidx.compose.foundation.border
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.Badge
+import androidx.compose.material.icons.filled.Block
+import androidx.compose.material.icons.filled.CheckCircle
+import androidx.compose.material.icons.filled.Delete
+import androidx.compose.material.icons.filled.Key
 import androidx.compose.material.icons.filled.Lock
 import androidx.compose.material.icons.filled.MoreVert
-import androidx.compose.material.icons.filled.PersonAdd
 import androidx.compose.material3.AlertDialog
-import androidx.compose.material3.Card
-import androidx.compose.material3.DropdownMenu
-import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.FilterChip
-import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
@@ -61,11 +61,24 @@ import id.codingserver.android.data.api.UserOut
 import id.codingserver.android.data.api.UserUpdate
 import id.codingserver.android.data.api.apiCall
 import id.codingserver.android.ui.AppViewModel
-import id.codingserver.android.ui.common.ConfirmDialog
-import id.codingserver.android.ui.common.TitleWithInfo
+import id.codingserver.android.ui.common.InfoButton
 import id.codingserver.android.ui.common.UserAvatar
-import id.codingserver.android.ui.common.prepareAvatar
 import id.codingserver.android.ui.common.formatTime
+import id.codingserver.android.ui.common.kit.ActionSheet
+import id.codingserver.android.ui.common.kit.ButtonRow
+import id.codingserver.android.ui.common.kit.ConfirmSheet
+import id.codingserver.android.ui.common.kit.DetailLine
+import id.codingserver.android.ui.common.kit.ErrorState
+import id.codingserver.android.ui.common.kit.Kit
+import id.codingserver.android.ui.common.kit.KitAction
+import id.codingserver.android.ui.common.kit.KitTextButton
+import id.codingserver.android.ui.common.kit.ListRow
+import id.codingserver.android.ui.common.kit.LoadingState
+import id.codingserver.android.ui.common.kit.SecondaryButton
+import id.codingserver.android.ui.common.kit.SectionCard
+import id.codingserver.android.ui.common.kit.StatusPill
+import id.codingserver.android.ui.common.kit.Tone
+import id.codingserver.android.ui.common.prepareAvatar
 import kotlinx.coroutines.launch
 import okhttp3.MediaType.Companion.toMediaType
 import okhttp3.MultipartBody
@@ -99,25 +112,19 @@ fun ProfileSection(vm: AppViewModel) {
 }
 
 /** Bagian Manajer akun: server & sesi, lalu (admin) kelola pengguna. */
-@OptIn(ExperimentalLayoutApi::class)
 @Composable
 fun AccountManagerSection(vm: AppViewModel, onServers: () -> Unit) {
     val user by vm.user.collectAsState()
     val client by vm.client.collectAsState()
     val u = user
     val c = client
-    Card(Modifier.fillMaxWidth()) {
-        Column(Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-            TitleWithInfo("Server & sesi", "Server yang sedang dipakai dan akun yang login di aplikasi ini. Tambah/ganti " +
-                "server di Kelola server; Logout untuk masuk dengan akun lain.")
-            Text("Server: ${c?.server?.name ?: "-"}", style = MaterialTheme.typography.bodyMedium)
-            Text("Login sebagai @${u?.username ?: "-"} · ${ROLE_LABEL[u?.role] ?: u?.role ?: "-"}",
-                 style = MaterialTheme.typography.bodySmall)
-            Text("Izin: ${u?.permissions?.joinToString() ?: "-"}", style = MaterialTheme.typography.labelSmall)
-            FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                OutlinedButton(onClick = onServers) { Text("Kelola server") }
-                OutlinedButton(onClick = { vm.logout() }) { Text("Logout") }
-            }
+    SectionCard("Sesi ini") {
+        DetailLine("Server", c?.server?.name ?: "-")
+        DetailLine("Akun", "@${u?.username ?: "-"}, ${ROLE_LABEL[u?.role] ?: u?.role ?: "-"}")
+        DetailLine("Izin", u?.permissions?.joinToString() ?: "-")
+        ButtonRow(Modifier.padding(top = Kit.s)) {
+            SecondaryButton("Ganti server", onServers, Modifier.weight(1f))
+            SecondaryButton("Keluar akun", { vm.logout() }, Modifier.weight(1f))
         }
     }
     if (u != null && c != null && "users" in u.permissions) UsersCard(vm, u, c)
@@ -138,13 +145,13 @@ private fun ProfileCard(vm: AppViewModel, u: UserOut?, c: ApiClient?) {
     var editPassword by remember { mutableStateOf(false) }
     var viewPhoto by remember { mutableStateOf(false) }
     val themeCover = listOf(MaterialTheme.colorScheme.primaryContainer, MaterialTheme.colorScheme.tertiaryContainer)
-    Card(Modifier.fillMaxWidth()) {
+    Surface(Modifier.fillMaxWidth(), shape = Kit.cardShape, color = MaterialTheme.colorScheme.surfaceContainer) {
         Column {
             // Latar profil + foto (ketuk foto = tampilan penuh)
             Box(Modifier.fillMaxWidth().height(132.dp)) {
                 Box(Modifier.fillMaxWidth().height(92.dp).background(id.codingserver.android.ui.common.coverBrush(u?.cover, themeCover)))
                 Box(Modifier.align(Alignment.BottomStart).padding(start = 16.dp)
-                        .background(MaterialTheme.colorScheme.surfaceVariant, androidx.compose.foundation.shape.CircleShape)
+                        .background(MaterialTheme.colorScheme.surfaceContainer, androidx.compose.foundation.shape.CircleShape)
                         .padding(3.dp)
                         .clickable(enabled = u?.avatar_version != null) { viewPhoto = true }) {
                     UserAvatar(c, u, 80.dp)
@@ -157,18 +164,18 @@ private fun ProfileCard(vm: AppViewModel, u: UserOut?, c: ApiClient?) {
             }
             Column(Modifier.padding(start = 16.dp, end = 16.dp, bottom = 12.dp, top = 6.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
                 Text(u?.shownName ?: "-", style = MaterialTheme.typography.titleLarge, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                Text("@${u?.username ?: "-"} · ${ROLE_LABEL[u?.role] ?: u?.role ?: "-"}",
+                Text("@${u?.username ?: "-"}, ${ROLE_LABEL[u?.role] ?: u?.role ?: "-"}",
                     style = MaterialTheme.typography.bodySmall, maxLines = 1, overflow = TextOverflow.Ellipsis)
                 if (u?.is_root == true) RootBadge()
                 u?.email?.takeIf { it.isNotBlank() }?.let {
-                    Text("✉ $it " + if (u.email_verified) "✓ terverifikasi" else "(belum terverifikasi — tautkan akun)",
+                    Text(it + if (u.email_verified) " (terverifikasi)" else " (belum terverifikasi, tautkan akun)",
                          style = MaterialTheme.typography.bodySmall,
                          color = if (u.email_verified) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.error)
                 }
                 u?.bio?.takeIf { it.isNotBlank() }?.let { Text(it, style = MaterialTheme.typography.bodyMedium) }
-                FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    OutlinedButton(enabled = u != null, onClick = { editProfile = true }) { Text("Ubah profil") }
-                    OutlinedButton(enabled = u != null, onClick = { editPassword = true }) { Text("Ganti sandi") }
+                ButtonRow(Modifier.padding(top = Kit.xs)) {
+                    SecondaryButton("Ganti sandi", { editPassword = true }, Modifier.weight(1f), enabled = u != null)
+                    SecondaryButton("Ubah profil", { editProfile = true }, Modifier.weight(1f), enabled = u != null)
                 }
             }
         }
@@ -341,22 +348,13 @@ private fun UsersCard(vm: AppViewModel, me: UserOut, c: ApiClient) {
     }
     fun refresh() { reload++ }
 
-    Card(Modifier.fillMaxWidth()) {
-        Column(Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
-            Row(verticalAlignment = Alignment.CenterVertically) {
-                Box(Modifier.weight(1f)) {
-                    TitleWithInfo("Pengguna", "Tambah akun untuk orang lain atau untuk dirimu sendiri (profil harian), " +
-                        "atur perannya, reset sandi yang terlupa, nonaktifkan, atau hapus. Proyek milik akun yang dihapus " +
-                        "dipindahkan ke admin utama.\n\nHanya admin utama yang boleh membuat/mengubah akun berperan Admin.")
-                }
-                IconButton(onClick = { adding = true }) { Icon(Icons.Default.PersonAdd, "Tambah pengguna") }
-            }
-            error?.let { Text(it, color = MaterialTheme.colorScheme.error) }
-            users?.forEachIndexed { i, u ->
-                if (i > 0) HorizontalDivider()
-                UserRow(vm, me, u, c, onChanged = ::refresh)
-            }
-        }
+    SectionCard("Pengguna", padded = false, info = "Tambah akun untuk orang lain atau untuk dirimu sendiri (profil harian), " +
+        "atur perannya, reset sandi yang terlupa, nonaktifkan, atau hapus. Proyek milik akun yang dihapus dipindahkan ke admin utama.\n\n" +
+        "Hanya admin utama yang boleh membuat/mengubah akun berperan Admin.",
+        action = { KitTextButton("Tambah", { adding = true }) }) {
+        error?.let { ErrorState(it, Modifier.padding(horizontal = Kit.s)) { refresh() } }
+        if (users == null && error == null) LoadingState(rows = 2)
+        users?.forEach { u -> UserRow(vm, me, u, c, onChanged = ::refresh) }
     }
     if (adding) AddUserDialog(me, c, onDone = { adding = false; refresh(); vm.toast("Pengguna ditambahkan") }) { adding = false }
 }
@@ -374,35 +372,27 @@ private fun UserRow(vm: AppViewModel, me: UserOut, u: UserOut, c: ApiClient, onC
         apiCall { c.api.updateUser(u.id, body) }.onSuccess { vm.toast(ok); onChanged() }.onFailure { vm.toast(it.message ?: "Gagal") }
     }
 
-    Row(Modifier.fillMaxWidth().padding(vertical = 4.dp), verticalAlignment = Alignment.CenterVertically) {
-        UserAvatar(c, u, 44.dp)
-        Column(Modifier.weight(1f).padding(start = 10.dp)) {
-            Text(u.shownName + if (self) " (kamu)" else "", style = MaterialTheme.typography.bodyLarge, maxLines = 1,
-                overflow = TextOverflow.Ellipsis)
-            Text("@${u.username} · ${ROLE_LABEL[u.role] ?: u.role}" + if (!u.is_active) " · NONAKTIF" else "",
-                style = MaterialTheme.typography.bodySmall,
-                color = if (u.is_active) Color.Unspecified else MaterialTheme.colorScheme.error)
-            if (u.is_root) RootBadge()
-            u.last_login_at?.let { Text("Login terakhir ${formatTime(it)}", style = MaterialTheme.typography.labelSmall) }
-        }
-        if (manageable) Box {
-            IconButton(onClick = { menu = true }) { Icon(Icons.Default.MoreVert, "Aksi") }
-            DropdownMenu(expanded = menu, onDismissRequest = { menu = false }) {
-                DropdownMenuItem(text = { Text("Ubah peran") }, onClick = { menu = false; dlg = "role" })
-                DropdownMenuItem(text = { Text("Reset sandi") }, onClick = { menu = false; dlg = "password" })
-                DropdownMenuItem(text = { Text(if (u.is_active) "Nonaktifkan" else "Aktifkan") }, onClick = {
-                    menu = false
-                    update(UserUpdate(is_active = !u.is_active), if (u.is_active) "${u.username} dinonaktifkan" else "${u.username} diaktifkan")
-                })
-                DropdownMenuItem(text = { Text("Hapus", color = MaterialTheme.colorScheme.error) }, onClick = { menu = false; dlg = "delete" })
-            }
-        }
-    }
+    ListRow(u.shownName + if (self) " (kamu)" else "", titleLines = 1,
+        supporting = listOfNotNull("@${u.username}, ${ROLE_LABEL[u.role] ?: u.role}", if (u.is_root) "admin utama" else null,
+            u.last_login_at?.let { "masuk ${formatTime(it)}" }).joinToString(", "),
+        leading = { UserAvatar(c, u, Kit.tile) },
+        trailing = if (manageable || !u.is_active) ({
+            if (!u.is_active) StatusPill("Nonaktif", Tone.ERROR, dot = false)
+            if (manageable) IconButton(onClick = { menu = true }) { Icon(Icons.Default.MoreVert, "Aksi untuk ${u.username}") }
+        }) else null)
+    if (menu) ActionSheet(u.shownName, listOf(
+        KitAction("Ubah peran", Icons.Default.Badge, supporting = ROLE_LABEL[u.role]) { dlg = "role" },
+        KitAction("Reset sandi", Icons.Default.Key) { dlg = "password" },
+        KitAction(if (u.is_active) "Nonaktifkan" else "Aktifkan", if (u.is_active) Icons.Default.Block else Icons.Default.CheckCircle) {
+            update(UserUpdate(is_active = !u.is_active), if (u.is_active) "${u.username} dinonaktifkan" else "${u.username} diaktifkan")
+        },
+        KitAction("Hapus akun", Icons.Default.Delete, danger = true) { dlg = "delete" },
+    ), { menu = false })
     when (dlg) {
         "role" -> RoleDialog(u.role, allowAdmin = me.is_root, onPick = { r -> dlg = null; update(UserUpdate(role = r), "Peran ${u.username} → ${ROLE_LABEL[r]}") }) { dlg = null }
         "password" -> ResetPasswordDialog(u, onSave = { pw -> dlg = null; update(UserUpdate(password = pw), "Sandi ${u.username} direset") }) { dlg = null }
-        "delete" -> ConfirmDialog("Hapus ${u.username}?", "Akun dihapus permanen. Proyek miliknya dipindahkan ke admin utama.",
-            confirmText = "Hapus", onConfirm = {
+        "delete" -> ConfirmSheet("Hapus ${u.username}?", "Akun dihapus permanen. Proyek miliknya dipindahkan ke admin utama.",
+            confirmText = "Hapus akun", onConfirm = {
                 scope.launch {
                     apiCall { c.api.deleteUser(u.id) }.onSuccess { vm.toast(it.message); onChanged() }
                         .onFailure { vm.toast(it.message ?: "Gagal") }
