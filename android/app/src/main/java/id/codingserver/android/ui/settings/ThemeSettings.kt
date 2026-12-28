@@ -17,11 +17,8 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Check
-import androidx.compose.material3.Card
-import androidx.compose.material3.FilterChip
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.collectAsState
@@ -39,73 +36,51 @@ import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import id.codingserver.android.ui.AppViewModel
+import id.codingserver.android.ui.common.kit.ChoiceChips
+import id.codingserver.android.ui.common.kit.FieldLabel
+import id.codingserver.android.ui.common.kit.Kit
+import id.codingserver.android.ui.common.kit.SectionCard
+import id.codingserver.android.ui.common.kit.ToggleRow
+import id.codingserver.android.ui.home.MenuIconPreview
 import id.codingserver.android.ui.theme.AccentPalette
 import id.codingserver.android.ui.theme.BackgroundTone
-import id.codingserver.android.ui.theme.colorSchemeFor
 import id.codingserver.android.ui.theme.MenuIconStyle
 import id.codingserver.android.ui.theme.ThemeMode
-import id.codingserver.android.ui.home.MenuIconPreview
+import id.codingserver.android.ui.theme.colorSchemeFor
 import id.codingserver.android.ui.theme.isAppDark
 
-/** Pengaturan tampilan aplikasi: mode terang/gelap, warna aksen, latar AMOLED. */
+/** Pengaturan › Tampilan: mode terang/gelap, warna aksen & latar, AMOLED, warna ikon menu. */
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
 fun ThemeSettingsCard(vm: AppViewModel) {
     val theme by vm.appTheme.collectAsState()
     val dark = isAppDark(theme)
-    Card(Modifier.fillMaxWidth()) {
-        Column(Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-            Text("Tampilan", style = MaterialTheme.typography.titleMedium)
-            ThemePreview()
-
-            Text("Mode", style = MaterialTheme.typography.labelLarge)
-            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                ThemeMode.entries.forEach { m ->
-                    FilterChip(selected = theme.mode == m, onClick = { vm.setAppTheme(theme.copy(mode = m)) }, label = { Text(m.label) })
-                }
-            }
-
-            Text("Warna tema", style = MaterialTheme.typography.labelLarge)
-            FlowRow(horizontalArrangement = Arrangement.spacedBy(10.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                AccentPalette.entries.forEach { p ->
-                    val enabled = p != AccentPalette.DYNAMIC || AccentPalette.dynamicSupported
-                    AccentSwatch(p, dark, selected = theme.accent == p, enabled = enabled) { vm.setAppTheme(theme.copy(accent = p)) }
-                }
-            }
-            if (!AccentPalette.dynamicSupported) {
-                Text("\"Dinamis\" (warna dari wallpaper) butuh Android 12 ke atas.", style = MaterialTheme.typography.bodySmall)
-            }
-
-            Text("Warna ikon menu", style = MaterialTheme.typography.labelLarge)
-            Text("Ikon beranda, dock & panel cepat: warna tetap per kelompok, atau ikut warna tema (termasuk Dinamis).",
-                style = MaterialTheme.typography.bodySmall)
-            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                MenuIconStyle.entries.forEach { st ->
-                    FilterChip(selected = theme.menuIcons == st, onClick = { vm.setAppTheme(theme.copy(menuIcons = st)) },
-                               label = { Text(st.label) })
-                }
-            }
-            MenuIconPreview()
-
-            Text("Warna latar tampilan", style = MaterialTheme.typography.labelLarge)
-            Text("Warna dasar layar, kartu, menu & dialog — berlaku di mode terang maupun gelap.",
-                style = MaterialTheme.typography.bodySmall)
-            FlowRow(horizontalArrangement = Arrangement.spacedBy(10.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                BackgroundTone.entries.forEach { t ->
-                    BackgroundSwatch(t, theme.accent, dark, selected = theme.background == t) {
-                        vm.setAppTheme(theme.copy(background = t))
-                    }
-                }
-            }
-
-            Row(verticalAlignment = Alignment.CenterVertically) {
-                Column(Modifier.weight(1f)) {
-                    Text("Hitam pekat (AMOLED)")
-                    Text("Latar hitam murni di mode gelap, hemat baterai.", style = MaterialTheme.typography.bodySmall)
-                }
-                Switch(theme.amoled, { vm.setAppTheme(theme.copy(amoled = it)) }, enabled = dark)
+    ThemePreview()
+    SectionCard("Mode", padded = false) {
+        ChoiceChips(ThemeMode.entries, theme.mode, { vm.setAppTheme(theme.copy(mode = it)) }, Modifier.padding(horizontal = Kit.inset, vertical = Kit.xs)) {
+            Text(it.label)
+        }
+        ToggleRow("Hitam pekat (AMOLED)", theme.amoled, { vm.setAppTheme(theme.copy(amoled = it)) }, enabled = dark,
+                  supporting = "Latar hitam murni di mode gelap, lebih hemat baterai")
+    }
+    SectionCard("Warna") {
+        FieldLabel("Warna tema", if (AccentPalette.dynamicSupported) null else "\"Dinamis\" (warna wallpaper) butuh Android 12 ke atas")
+        FlowRow(horizontalArrangement = Arrangement.spacedBy(Kit.xs), verticalArrangement = Arrangement.spacedBy(Kit.s)) {
+            AccentPalette.entries.forEach { p ->
+                val enabled = p != AccentPalette.DYNAMIC || AccentPalette.dynamicSupported
+                AccentSwatch(p, dark, selected = theme.accent == p, enabled = enabled) { vm.setAppTheme(theme.copy(accent = p)) }
             }
         }
+        FieldLabel("Warna latar", "Berlaku di mode terang maupun gelap")
+        FlowRow(horizontalArrangement = Arrangement.spacedBy(Kit.xs), verticalArrangement = Arrangement.spacedBy(Kit.s)) {
+            BackgroundTone.entries.forEach { t ->
+                BackgroundSwatch(t, theme.accent, dark, selected = theme.background == t) { vm.setAppTheme(theme.copy(background = t)) }
+            }
+        }
+    }
+    SectionCard("Ikon menu", supporting = "Warna tetap per kelompok, atau mengikuti warna tema") {
+        MenuIconPreview()
+        ChoiceChips(MenuIconStyle.entries, theme.menuIcons, { vm.setAppTheme(theme.copy(menuIcons = it)) }) { Text(it.label) }
     }
 }
 
@@ -116,7 +91,7 @@ private fun AccentSwatch(p: AccentPalette, dark: Boolean, selected: Boolean, ena
         Brush.sweepGradient(listOf(Color(0xFFEF5350), Color(0xFFFFCA28), Color(0xFF66BB6A), Color(0xFF42A5F5), Color(0xFFAB47BC), Color(0xFFEF5350)))
     else Brush.linearGradient(listOf(primary, if (dark) p.darkSecondary else p.lightSecondary))
     Column(
-        Modifier.width(60.dp).alpha(if (enabled) 1f else 0.4f)
+        Modifier.width(72.dp).alpha(if (enabled) 1f else 0.4f)
             .clickable(enabled = enabled, role = Role.RadioButton, onClick = onClick)
             .semantics { this.selected = selected; contentDescription = "Warna ${p.label}" },
         horizontalAlignment = Alignment.CenterHorizontally,
@@ -160,7 +135,7 @@ private fun ThemePreview() {
 private fun BackgroundSwatch(t: BackgroundTone, accent: AccentPalette, dark: Boolean, selected: Boolean, onClick: () -> Unit) {
     val s = colorSchemeFor(if (accent == AccentPalette.DYNAMIC) AccentPalette.BLUE else accent, dark, amoled = false, background = t)
     Column(
-        Modifier.width(64.dp).clickable(role = Role.RadioButton, onClick = onClick)
+        Modifier.width(80.dp).clickable(role = Role.RadioButton, onClick = onClick)
             .semantics { this.selected = selected; contentDescription = "Latar ${t.label}" },
         horizontalAlignment = Alignment.CenterHorizontally,
     ) {
