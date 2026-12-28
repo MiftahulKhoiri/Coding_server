@@ -53,7 +53,11 @@ class ThinkStyleTest {
         assertEquals("10s", p[stringPreferencesKey("app_think_rotate")])
         // kunci unik
         assertEquals(ThinkStyle.entries.size, ThinkStyle.entries.map { it.key }.toSet().size)
-        assertEquals(6, ThinkStyle.concrete.size)
+        assertEquals(7, ThinkStyle.concrete.size)
+        // kunci tersimpan dari versi lama tetap terbaca; gaya baru punya kunci sendiri
+        assertEquals(listOf("neural", "orbit", "wave", "constellation", "keywords", "bubble"),
+                     ThinkStyle.concrete.filter { it != ThinkStyle.CHARACTER }.map { it.key })
+        assertEquals(ThinkStyle.CHARACTER, ThinkStyle.fromKey("karakter"))
         assertFalse(ThinkStyle.AUTO in ThinkStyle.concrete)
     }
 
@@ -91,8 +95,8 @@ class ThinkStyleTest {
         val prefs = ThinkPrefs(rotate = ThinkRotate.EVERY_10S)
         val all = ThinkStyle.concrete
         val start = all.indexOf(pickThinkStyle(prefs, "chat:7", 0, 0))
-        for (tick in 0 until 13) assertEquals(all[(start + tick) % all.size], pickThinkStyle(prefs, "chat:7", 0, tick))
-        assertEquals(ThinkStyle.concrete.toSet(), (0 until 6).map { pickThinkStyle(prefs, "chat:7", 0, it) }.toSet())
+        for (tick in 0 until 15) assertEquals(all[(start + tick) % all.size], pickThinkStyle(prefs, "chat:7", 0, tick))
+        assertEquals(ThinkStyle.concrete.toSet(), all.indices.map { pickThinkStyle(prefs, "chat:7", 0, it) }.toSet())
     }
 
     @Test fun keywordsFromRealThought() {
