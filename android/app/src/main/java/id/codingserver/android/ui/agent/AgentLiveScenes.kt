@@ -490,20 +490,31 @@ internal fun buildNeuralNet(seed: Int): NeuralNet {
     val lry = r(0.70f, 0.90f); val rry = r(0.70f, 0.90f)
     val lcy = r(-0.08f, 0.08f); val rcy = r(-0.08f, 0.08f)
     val pool = mutableListOf<Neuron>()
-    while (pool.size < MAX_NEURONS) {
-        val x = rnd.nextFloat() * 2f - 1f
-        val y = rnd.nextFloat() * 2f - 1f
-        val left = x < 0
-        val dx = (x - if (left) lcx else rcx) / (if (left) lrx else rrx)
-        val dy = (y - if (left) lcy else rcy) / (if (left) lry else rry)
-        if (abs(x) > 0.05f && dx * dx + dy * dy <= 1f) pool += Neuron(x, y)
-    }
     fun d2(a: Neuron, b: Neuron) = (a.x - b.x) * (a.x - b.x) + (a.y - b.y) * (a.y - b.y)
+    fun candidate(): Neuron {
+        while (true) {
+            val x = rnd.nextFloat() * 2f - 1f
+            val y = rnd.nextFloat() * 2f - 1f
+            val left = x < 0
+            val dx = (x - if (left) lcx else rcx) / (if (left) lrx else rrx)
+            val dy = (y - if (left) lcy else rcy) / (if (left) lry else rry)
+            if (abs(x) > 0.05f && dx * dx + dy * dy <= 1f) return Neuron(x, y)
+        }
+    }
+    // Dari beberapa calon dipilih yang paling jauh dari neuron lain: jarak merata, tidak menggumpal di satu tempat.
+    while (pool.size < MAX_NEURONS) {
+        var pick = candidate(); var far = pool.minOfOrNull { d2(it, pick) } ?: 9f
+        repeat(5) {
+            val c = candidate(); val d = pool.minOfOrNull { d2(it, c) } ?: 9f
+            if (d > far) { pick = c; far = d }
+        }
+        pool += pick
+    }
     val order = mutableListOf<Neuron>()
     // inti: titik acak di dalam tiap belahan (jumlah & letak berbeda tiap sesi)
     repeat(START_NEURONS) { k ->
         val left = k % 2 == 0
-        val target = Neuron((if (left) lcx else rcx) + r(-0.25f, 0.25f), (if (left) lcy else rcy) + r(-0.4f, 0.4f))
+        val target = Neuron((if (left) lcx else rcx) + r(-0.25f, 0.25f), (if (left) lcy else rcy) + r(-0.55f, 0.55f))
         pool.minByOrNull { d2(it, target) }?.let { order += it; pool.remove(it) }
     }
     val best = MutableList(pool.size) { i -> order.minOf { d2(pool[i], it) } }
@@ -577,7 +588,7 @@ internal class NeuroSim(private val net: NeuralNet, seed: Int) {
         val start = rnd.nextInt(n)
         var left = branches
         for (k in 0 until n) {
-            if (left == 0 || sparks.size >= MAX_SPARKS) return
+            if (left == 0 || sparks.size >= minOf(MAX_SPARKS, 5 + visible / 3)) return
             val to = adj[i][(start + k) % n]
             if (to == prev || !ready(to, visible, time)) continue
             sparks += Spark(i, to, if (made++ % 3 == 2) 2 + rnd.nextInt(2) else rnd.nextInt(2), power)
@@ -662,7 +673,9 @@ fun LiveBrain(task: AgentTask, m: LiveMode.Thinking) {
 /** Keadaan adegan neuron: waktu tumbuh (lebih cepat saat teks mengalir), posisi per frame, dan pemicu impuls. */
 private class NeuralStage(val net: NeuralNet, seed: Int) {
     val sim = NeuroSim(net, seed)
-    var time = 2f
+    var time = 10f                          // mulai dari ±25 neuron: sudah berbentuk, masih jauh dari penuh
+    /** Detik sejak tampil: neuron awal muncul beruntun, tidak serempak. */
+    var intro = 0f
     val x = FloatArray(net.neurons.size)
     val y = FloatArray(net.neurons.size)
     private var lastT = -1f
@@ -675,7 +688,7 @@ private class NeuralStage(val net: NeuralNet, seed: Int) {
         val dt = if (lastT < 0f) 0f else (life.t - lastT).coerceIn(0f, 0.1f)
         lastT = life.t
         if (dt <= 0f) return
-        time += dt * (0.8f + 1.4f * life.energy)
+        time += dt * (0.8f + 1.4f * life.energy); intro += dt
         val visible = grownCount(time)
         // Kiriman teks menyulut beberapa pusat sekaligus; tiap token satu letupan kecil; akhir kalimat = gelombang besar.
         if (arrivals != life.arrivals) {
@@ -687,9 +700,12 @@ private class NeuralStage(val net: NeuralNet, seed: Int) {
         sim.step(dt, visible, time, 0.24f + 0.16f * life.energy - 0.17f * life.drowsy)
     }
 
+    /** Seberapa tumbuh neuron [i], 0..1. */
+    fun grown(i: Int) = minOf((time - birthTime(i)) / POP_SECS, (intro - i * 0.05f) / POP_SECS).coerceIn(0f, 1f)
+
     /** Hapus animasi: jaringan setengah tumbuh dengan beberapa impuls di jalan. */
     fun settle() {
-        time = 55f
+        time = 55f; intro = 99f
         val n = grownCount(time)
         repeat(150) { if (it % 20 == 0) sim.excite(1, 0.95f, 3, n, time); sim.step(1f / 60f, n, time) }
     }
@@ -730,14 +746,15 @@ internal fun NeuralScene(c: ThinkClock, reduce: Boolean, modifier: Modifier) {
         for (k in net.synapses.indices) {
             val (a, b) = net.synapses[k]
             if (b >= visible) continue
-            val g = ((time - birthTime(b)) / POP_SECS).coerceIn(0f, 1f)
+            val g = stage.grown(b)
             val tr = sim.trace[k]
             val end = Offset(nx[a] + (nx[b] - nx[a]) * g, ny[a] + (ny[b] - ny[a]) * g)
             drawLine(neuronColor(b), Offset(nx[a], ny[a]), end, (0.9f + 1.0f * tr) * dp1, alpha = 0.17f + 0.55f * tr)
         }
         // neuron: menyala saat menembak, lalu lebih redup dari biasa selama masa refrakter
         for (i in 0 until visible) {
-            val g = ((time - birthTime(i)) / POP_SECS).coerceIn(0f, 1f)
+            val g = stage.grown(i)
+            if (g <= 0f) continue
             val lit = maxOf(sim.glow[i], if (g < 1f) 1f - g else 0f)
             if (lit > 0.03f) glow(glows[i % NEURON_COLORS.size], nx[i], ny[i], dp1 * (7f + 11f * lit), 0.75f * lit)
             val r = 1.5f + 1.1f * hash01(seed, i)               // badan sel tidak seragam
@@ -749,7 +766,7 @@ internal fun NeuralScene(c: ThinkClock, reduce: Boolean, modifier: Modifier) {
         for (k in sim.sparks.indices) {
             val sp = sim.sparks[k]
             val fade = sp.life * (if (sp.dying >= 0f) 1f - sp.dying else 1f) * (0.45f + 0.55f * sp.power)
-            if (fade <= 0.02f) continue
+            if (fade <= 0.02f || stage.grown(maxOf(sp.from, sp.to)) < 1f) continue
             val col = SPARK_COLORS[sp.colorIdx]
             val ax = nx[sp.from]; val ay = ny[sp.from]
             val bx = nx[sp.to] - ax; val by = ny[sp.to] - ay

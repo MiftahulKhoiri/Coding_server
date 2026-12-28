@@ -241,6 +241,7 @@ internal class ThinkLife(val seed: Int) {
             }
         }
         pulse *= exp(-dt * 3.2f)
+        if (alwaysBusy) pulse = max(pulse, 0.32f + 0.32f * lifeDrift(t * 0.9f, seed + 33))
         burst.step(0f, dt)
         // Napas: laju per suasana, digoyang derau; kedalaman tiap tarikan berbeda.
         val rate = 0.23f + 0.13f * energy - 0.09f * drowsy

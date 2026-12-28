@@ -341,10 +341,10 @@ private fun DrawScope.waitingDots(life: ThinkLife, center: Offset, accent: Color
 
 private const val RINGS = 3
 private const val SATS = 7
-private const val COMET = 16
+private const val COMET = 18
 private val RING_R = floatArrayOf(58f, 90f, 124f)
-private val RING_FLAT = floatArrayOf(0.40f, 0.34f, 0.30f)      // kemiringan bidang orbit (cos inklinasi)
-private val RING_NODE = floatArrayOf(-24f, 27f, -7f)           // arah kemiringan (derajat)
+private val RING_FLAT = floatArrayOf(0.46f, 0.40f, 0.36f)      // kemiringan bidang orbit (cos inklinasi)
+private val RING_NODE = floatArrayOf(-30f, 33f, -10f)           // arah kemiringan (derajat)
 private val RING_SPIN = floatArrayOf(1f, -1f, 1f)
 private val RING_SECS = floatArrayOf(4.6f, 7.4f, 11.5f)
 private val SAT_RING = intArrayOf(0, 1, 1, 2, 2, 2, 0)
@@ -353,7 +353,7 @@ private val SAT_SIZE = floatArrayOf(4.2f, 5f, 2.6f, 5.6f, 3.2f, 2.2f, 2.2f)
 private class OrbitSim(private val seed: Int) {
     val timer = SceneTimer()
     val angle = FloatArray(SATS) { TAU * (hash01(seed + 5, SAT_RING[it]) + it * 0.37f) }
-    val speed = FloatArray(SATS)
+    val speed = FloatArray(SATS) { 1.2f }
     val shock = FloatArray(3) { 9f }       // umur gelombang kejut dari inti
     private var nextShock = 0
     private var ahas = -1
@@ -441,7 +441,7 @@ private fun DrawScope.orbitHalf(sim: OrbitSim, life: ThinkLife, r: Int, front: B
                 val x = cos(a) * rx; val s = sin(a); val y = s * ry
                 if ((s >= 0f) == front) {
                     val f = 1f - k / (COMET + 1f)
-                    drawLine(cols[i], Offset(px, py), Offset(x, y), SAT_SIZE[i] * (0.35f + 1.15f * f) * (1f + 0.3f * s), StrokeCap.Round,
+                    drawLine(cols[i], Offset(px, py), Offset(x, y), SAT_SIZE[i] * (0.35f + 1.15f * f) * (1f + 0.3f * s), StrokeCap.Butt,
                              alpha = 0.5f * f * f * (0.62f + 0.38f * s))
                 }
                 px = x; py = y
@@ -484,14 +484,14 @@ private class WaveSim(private val seed: Int) {
         val dt = timer.tick(life.t)
         if (first) { arrivals = life.arrivals; ticks = life.ticks }
         // Tiap kiriman teks = gelombang yang merambat ke dua arah dari titik jatuhnya; tiap token = satu batang tersentil.
-        if (arrivals != life.arrivals) {
-            arrivals = life.arrivals
-            front(0.25f + 0.5f * hash01(seed + 2, arrivals), 0.35f + 0.6f * life.lastStrength)
+        if (arrivals != life.arrivals && fAge[(fNext + FRONTS - 1) % FRONTS] > 0.45f) {  // jeda: token bisa datang 20×/dtk
+            front(0.15f + 0.7f * hash01(seed + 2, arrivals), 0.3f + 0.45f * maxOf(life.lastStrength, life.pulse))
         }
+        arrivals = life.arrivals
         while (ticks < life.ticks) {
             ticks++
             val at = (hash01(seed + 3, ticks) * WAVE_BARS).toInt().coerceAtMost(WAVE_BARS - 1)
-            for (o in -1..1) if (at + o in 0 until WAVE_BARS) bars[at + o].v += if (o == 0) 4.6f else 2.4f
+            for (o in -1..1) if (at + o in 0 until WAVE_BARS) bars[at + o].v += if (o == 0) 3.4f else 1.5f
         }
         for (k in 0 until FRONTS) fAge[k] += dt
         if (first) repeat(60) { settle(life, 1f / 60f) } else if (dt > 0f) settle(life, dt)
@@ -500,18 +500,18 @@ private class WaveSim(private val seed: Int) {
     private fun settle(life: ThinkLife, dt: Float) {
         for (i in 0 until WAVE_BARS) {
             val x = (i + 0.5f) / WAVE_BARS
-            val edge = 0.45f + 0.55f * sin(PI.toFloat() * x)
-            val swell = 0.5f + 0.5f * lifeDrift(x * 2.6f - life.flow * 0.62f, seed + 7)            // alun panjang
-            val chop = 0.5f + 0.5f * lifeNoise(x * 9f + life.flow * 1.9f, seed + 8)                // riak pendek
+            val edge = 0.55f + 0.45f * sin(PI.toFloat() * x)
+            val swell = 0.5f + 0.5f * lifeDrift(x * 3.6f - life.flow * 0.62f, seed + 7)            // alun panjang
+            val chop = 0.5f + 0.5f * lifeNoise(x * 13f + life.flow * 1.9f, seed + 8)                // riak pendek
             var h = 0.05f + (0.10f + 0.07f * life.breath) * swell * (1f - 0.55f * life.drowsy) +
-                life.energy * (0.40f * swell * swell + 0.24f * chop * swell + 0.05f)
+                life.energy * (0.42f * swell * swell + 0.36f * chop * (0.25f + 0.75f * swell))
             for (k in 0 until FRONTS) if (fAge[k] < 2f) {
                 val d = (abs(x - fPos[k]) - fAge[k] * 0.62f) / 0.075f
                 h += fAmp[k] * exp(-d * d) * exp(-fAge[k] * 1.7f) * 0.75f
             }
-            val v = bars[i].step(h * edge, dt).coerceIn(0.03f, 1f)
+            val v = bars[i].step(0.98f * (1f - exp(-1.5f * h * edge)), dt).coerceIn(0.03f, 1f)
             if (v >= peak[i]) { peak[i] = v; fall[i] = -0.12f }        // puncak tertahan sejenak lalu jatuh oleh gravitasi
-            else { fall[i] += 1.5f * dt; peak[i] = maxOf(v, peak[i] - maxOf(0f, fall[i]) * dt) }
+            else { fall[i] += 2.2f * dt; peak[i] = maxOf(v, peak[i] - maxOf(0f, fall[i]) * dt) }
         }
     }
 }
@@ -536,7 +536,7 @@ private fun WaveScene(c: ThinkClock, accent: Color, modifier: Modifier) {
         val barW = pitch * 0.58f
         val x0 = (size.width - total) / 2 + (pitch - barW) / 2
         val base = size.height * 0.66f                       // "lantai": batang di atas, pantulan redup di bawah
-        val up = size.height * 0.56f; val down = size.height * 0.22f
+        val up = size.height * 0.58f; val down = size.height * 0.23f
         val round = CornerRadius(barW / 2)
         withTransform({ translate(size.width / 2, base); scale(1f, 0.42f, Offset.Zero) }) {
             glow(aura, 0f, 0f, total * 0.62f, 0.12f + 0.14f * life.energy + 0.22f * life.pulse)
@@ -593,6 +593,7 @@ private class SkySim(private val seed: Int, private val links: IntArray) {
 
     private fun launch(at: Int, prev: Int, hops: Int, n: Int, t: Float) {
         made++
+        if (!ready(at, t)) return
         val to = neighbour(at, prev, n, t)
         if (to < 0) return
         val k = lNext
@@ -606,7 +607,7 @@ private class SkySim(private val seed: Int, private val links: IntArray) {
         val dt = timer.tick(life.t)
         if (ticks < 0) ticks = life.ticks
         if (n > 1) {
-            repeat(min(2, life.ticks - ticks)) { if (hash01(seed + 8, ++made) < 0.6f) launch(anyStar(n), -1, 3, n, life.t) }
+            repeat(min(2, life.ticks - ticks)) { if (hash01(seed + 8, ++made) < 0.38f) launch(anyStar(n), -1, 2, n, life.t) }
             idle += dt * (1f - 0.6f * life.drowsy)
             if (idle > 2.4f) { idle = -1.5f * hash01(seed + 6, made); launch(anyStar(n), -1, 1, n, life.t) }
         }
@@ -678,9 +679,9 @@ private fun ConstellationScene(c: ThinkClock, accent: Color, notes: Int, key: St
             val p = sim.lp[k]
             if (p >= 1f || sim.lFrom[k] >= n || sim.lTo[k] >= n) continue
             val ax = px(sim.lFrom[k]); val ay = py(sim.lFrom[k]); val bx = px(sim.lTo[k]); val by = py(sim.lTo[k])
-            val h = smooth01(p); val q = smooth01(p - 0.22f)
+            val h = smooth01(p); val q = smooth01(p - 0.16f)
             val head = Offset(ax + (bx - ax) * h, ay + (by - ay) * h)
-            drawLine(Color.White, Offset(ax + (bx - ax) * q, ay + (by - ay) * q), head, 1.7f * dp1, StrokeCap.Round, alpha = 0.55f)
+            drawLine(Color.White, Offset(ax + (bx - ax) * q, ay + (by - ay) * q), head, 1.6f * dp1, StrokeCap.Round, alpha = 0.45f)
             glow(white, head.x, head.y, 8f * dp1, 0.9f * sin(PI.toFloat() * p.coerceIn(0f, 1f)).coerceAtLeast(0.2f))
         }
         for (i in 0 until n) {
@@ -721,8 +722,8 @@ private fun starColor(i: Int, accent: Color): Color = STAR_COLORS[i % STAR_COLOR
 
 // ------------------------------------------------------------------ 5. Kata kunci mengalir -------------
 
-private const val KW_MAX = 9
-private const val KW_ROWS = 3
+private const val KW_MAX = 7          // panggung besar: 4 baris × 2 kolom berselang-seling
+private const val KW_MAX_COMPACT = 5  // pratinjau: 3 baris × 2 kolom
 private const val KW_MOTES = 16
 
 /** Satu kata yang melayang di panggung (koordinat piksel, titik pusat). */
@@ -755,9 +756,13 @@ private class WordSim(private val seed: Int) {
     }
 
     private fun homeX(h: Int, w: Float) =
-        w * (0.20f + 0.30f * (h % 3) + (if (h / 3 % 2 == 0) -0.04f else 0.04f) + 0.03f * (hash01(seed, h) - 0.5f))
+        w * (0.27f + 0.46f * (h % 2) + (if (h / 2 % 2 == 0) -0.045f else 0.045f) + 0.05f * (hash01(seed, h) - 0.5f))
 
-    private fun homeY(h: Int, hh: Float) = hh * ((h / 3 + 0.5f) / KW_ROWS * 0.86f + 0.07f + 0.08f * (hash01(seed + 1, h) - 0.5f))
+    /** Baris genap/ganjil berselang setengah tinggi antar kolom agar tidak terlihat seperti tabel. */
+    private fun homeY(h: Int, hh: Float, max: Int): Float {
+        val rows = (max + 1) / 2
+        return hh * (0.09f + 0.82f * (h / 2 + 0.34f + 0.42f * (h % 2)) / rows)
+    }
 
     /** Munculkan satu kata terbaru yang belum tampil; false bila tidak ada. */
     private fun spawn(kw: List<String>, w: Float, h: Float, max: Int, instant: Boolean, measure: (String) -> TextLayoutResult): Boolean {
@@ -773,7 +778,7 @@ private class WordSim(private val seed: Int) {
         val d = hash01(seed + 4, made)
         val f = FloatingWord(pick, measure(pick), home, if (made % 3 == 1) 0.35f + 0.25f * d else 0.72f + 0.28f * d)
         f.scale = min(0.76f + 0.36f * f.depth, w * 0.42f / f.tl.size.width)
-        if (instant) { f.x = homeX(home, w); f.y = homeY(home, h); f.age = 5f - made * 0.4f }
+        if (instant) { f.x = homeX(home, w); f.y = homeY(home, h, max); f.age = 5f - made * 0.4f }
         else { f.x = w * (0.5f + 0.24f * (hash01(seed + 5, made) - 0.5f)); f.y = h + f.h; f.vy = -h * 0.55f }  // masuk dari panel isi pikiran
         words += f; shown += pick; made++; gap = 0f
         return true
@@ -781,7 +786,7 @@ private class WordSim(private val seed: Int) {
 
     fun step(life: ThinkLife, kw: List<String>, w: Float, h: Float, compact: Boolean, instant: Boolean, measure: (String) -> TextLayoutResult) {
         val dt = timer.tick(life.t)
-        val max = if (compact) 7 else KW_MAX
+        val max = if (compact) KW_MAX_COMPACT else KW_MAX
         gap += dt
         if (kw !== lastKw) {
             lastKw = kw
@@ -789,13 +794,13 @@ private class WordSim(private val seed: Int) {
             shown.retainAll(kw.toSet())
         }
         if (instant) while (spawn(kw, w, h, max, true, measure)) { /* sampai penuh */ }
-        else if (gap >= 0.34f) spawn(kw, w, h, max, false, measure)
+        else if (gap >= 0.62f) spawn(kw, w, h, max, false, measure)
         for (f in words) {
             f.age += dt
             if (f.leaving >= 0f) f.leaving += dt
             val sway = (0.5f + 0.7f * f.depth) * (1f - 0.5f * life.drowsy)
             val hx = homeX(f.home, w) + w * 0.035f * sway * lifeDrift(life.flow * 0.16f + f.home * 5f, seed + 6)
-            val hy = homeY(f.home, h) + h * 0.05f * sway * lifeDrift(life.flow * 0.19f + f.home * 5f, seed + 7) - h * 0.012f * life.breath
+            val hy = homeY(f.home, h, max) + h * 0.035f * sway * lifeDrift(life.flow * 0.19f + f.home * 5f, seed + 7) - h * 0.012f * life.breath
             val pull = if (f.leaving >= 0f) 0.4f else 3.2f
             f.vx += (hx - f.x) * pull * dt
             f.vy += ((hy - f.y) * pull - (if (f.leaving >= 0f) h * 0.5f else 0f) - h * 0.10f * life.burst.x * f.depth) * dt
@@ -820,11 +825,12 @@ private class WordSim(private val seed: Int) {
             val ox = (a.w + b.w) / 2 + h * 0.05f - abs(a.x - b.x)
             val oy = (a.h + b.h) / 2 + h * 0.02f - abs(a.y - b.y)
             if (ox <= 0f || oy <= 0f) continue
-            val s = if (a.y < b.y) -1f else 1f
+            val s = if (a.home / 2 != b.home / 2) sign(a.home - b.home + 0f) else if (a.y < b.y) -1f else 1f  // menurut urutan rumah: bisa saling melewati
             if (instant) { a.y += s * oy / 2; b.y -= s * oy / 2; continue }
             val sx = if (a.x < b.x) -1f else 1f
-            a.vy += s * oy * 26f * dt; b.vy -= s * oy * 26f * dt
-            a.vx += sx * ox * 3f * dt; b.vx -= sx * ox * 3f * dt
+            val push = approach(dt, 7f) * 0.5f        // geser posisi langsung (halus) agar teks tidak bertumpuk lama
+            a.y += s * oy * push; b.y -= s * oy * push
+            a.vx += sx * ox * 2f * dt; b.vx -= sx * ox * 2f * dt
         }
     }
 }
@@ -862,8 +868,8 @@ private fun KeywordScene(c: ThinkClock, accent: Color, text: String, reduce: Boo
             val a = smooth01(f.age * 2.6f) * (if (f.leaving >= 0f) 1f - smooth01(f.leaving / 1.3f) else 1f)
             if (a <= 0.01f) continue
             val glowing = exp(-f.age * 0.55f)
-            withTransform({ translate(f.x, f.y); scale(f.w / 70f, f.h / 26f, Offset.Zero) }) {
-                glow(aura, 0f, 0f, 62f, a * (0.75f * glowing + 0.10f * f.depth * life.breath))
+            withTransform({ translate(f.x, f.y); scale(f.w / 90f + f.h / 60f, f.h / 24f, Offset.Zero) }) {
+                glow(aura, 0f, 0f, 58f, a * (0.52f * glowing + 0.10f * f.depth * life.breath))
             }
             val grow = f.scale * (1f + 0.22f * exp(-f.age * 1.6f))
             withTransform({
@@ -1026,7 +1032,7 @@ private fun BubbleScene(c: ThinkClock, accent: Color, text: String, reduce: Bool
             else if (reduce) tele.scroll = target
             else {
                 val diff = target - tele.scroll
-                val step = (abs(diff) * 1.8f).coerceIn(14.dp.toPx() * sc, 160.dp.toPx()) * dt
+                val step = (abs(diff) * 2.4f).coerceIn(14.dp.toPx() * sc, 160.dp.toPx()) * dt
                 tele.scroll = if (abs(diff) <= step) target else tele.scroll + sign(diff) * step
             }
             translate(0f, floatY) {
@@ -1041,7 +1047,7 @@ private fun BubbleScene(c: ThinkClock, accent: Color, text: String, reduce: Bool
                         val swell = 0.10f * lifeDrift(life.t * 0.32f + k * 5f, seed + 83) + 0.05f * life.breath +
                             0.10f * life.burst.x * lifeNoise(life.t * 1.6f - u * 2f, seed + 84)
                         val base = r * (if (top) 0.74f + 0.42f * hash01(seed + 85, k) else 0.52f + 0.2f * hash01(seed + 85, k))
-                        val px = left + w * (0.03f + 0.94f * u).coerceIn(0.09f, 0.91f) +
+                        val px = left + w * (0.03f + 0.94f * u).coerceIn(0.09f, 0.895f) +
                             2.5f * dp1 * lifeDrift(life.t * 0.25f + k * 3f, seed + 86)
                         val py = if (top) bodyTop + base * 0.52f else bodyBottom - base * 0.52f
                         drawCircle(col, base * (1f + swell) + grow, Offset(px, py))

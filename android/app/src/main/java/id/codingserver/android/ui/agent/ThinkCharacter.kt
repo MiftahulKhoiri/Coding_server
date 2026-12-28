@@ -74,6 +74,7 @@ internal class RobotSkin(accent: Color) {
     val stem = Stroke(4f, cap = StrokeCap.Round)
     val mouth = Stroke(2.4f, cap = StrokeCap.Round, join = StrokeJoin.Round)
     val smile = Stroke(4f, cap = StrokeCap.Round)
+    val brow = Stroke(2.3f, cap = StrokeCap.Round)
 }
 
 /** Gerak tubuh robot: pegas-pegas yang mengejar keadaan [ThinkLife]. Tanpa Compose, tanpa alokasi per langkah. */
@@ -93,6 +94,7 @@ internal class RobotRig(private val seed: Int) {
     private val finger = Spring(13f, 0.6f)
     private val mouthPath = Path()
     private val stemPath = Path()
+    private val browPath = Path()
     private var ahas = -1
     private var lastT = -1f
 
@@ -145,9 +147,9 @@ internal class RobotRig(private val seed: Int) {
         val calm = (1f - life.energy) * (1f - life.drowsy)
         val f = life.energy * (1f - aha); val d = life.drowsy * (1f - aha); val c = calm * (1f - aha)
         val mumble = life.pulse * (0.5f + 0.5f * lifeNoise(t * 7f, seed + 54))
-        mouthW.step(4.6f * f + 6.5f * c + 9f * aha + 2.8f * d, dt)
-        mouthUp.step(-1.5f * mumble * f + 4.5f * c + 1f * aha - (1.5f + 2f * life.breath) * d, dt)
-        mouthLow.step((0.6f + 7f * mumble) * f + 5.2f * c + 14f * aha + (1.5f + 3f * life.breath) * d, dt)
+        mouthW.step(5f * f + 6.5f * c + 9f * aha + 2.8f * d, dt)
+        mouthUp.step((1.6f - 2.6f * mumble) * f + 4.5f * c + 1f * aha - (1.5f + 2f * life.breath) * d, dt)
+        mouthLow.step((2.4f + 6f * mumble) * f + 5.2f * c + 14f * aha + (1.5f + 3f * life.breath) * d, dt)
         stepHands(life, dt, aha)
     }
 
@@ -245,13 +247,16 @@ internal class RobotRig(private val seed: Int) {
                 drawRoundRect(skin.eye, Offset(ex - w / 2, cy - h / 2), Size(w, h), CornerRadius(min(w, h) / 2))
                 if (h > 9f) drawCircle(Color.White, 1.9f, Offset(ex - w * 0.18f, cy - h * 0.24f), alpha = 0.95f)
             }
-            // Alis: satu terangkat saat menimbang-nimbang, keduanya naik saat "aha"
-            val lift = 2.6f * calmBrow * s * (if (chinSide == 1) 1f else -1f) + 3.2f * brow.x
+            // Alis melengkung ramah: satu terangkat saat menimbang-nimbang, keduanya naik saat "aha"
+            val raised = if ((s > 0) == (chinSide == 1)) calmBrow else 0f
             val ba = (0.85f - 1.1f * life.drowsy).coerceIn(0f, 1f) * 0.8f
             if (ba > 0.03f) {
-                val by = (ey - 13.5f - lift).coerceAtLeast(-24.5f + vy)
-                val tilt = 1.7f * calmBrow
-                drawLine(skin.eye, Offset(ex - 5f, by - s * tilt * -1f), Offset(ex + 5f, by - s * tilt), 2.4f, StrokeCap.Round, alpha = ba)
+                val by = (ey - 11.5f - 3f * raised - 2.5f * brow.x).coerceAtLeast(-24f + vy)
+                val arch = 1.2f + 1.8f * raised + 1.2f * brow.x
+                browPath.rewind()
+                browPath.moveTo(ex - 5f, by + 0.9f * (1 - s) * calmBrow * 0.5f + arch * 0.5f)
+                browPath.quadraticTo(ex, by - arch, ex + 5f, by + 0.9f * (1 + s) * calmBrow * 0.5f + arch * 0.5f)
+                drawPath(browPath, skin.eye, alpha = ba, style = skin.brow)
             }
         }
         glow(skin.cheek, -31f + vx, 13f + vy, 11f, 0.30f + 0.35f * life.aha)
@@ -269,10 +274,12 @@ internal class RobotRig(private val seed: Int) {
     private fun DrawScope.drawHand(skin: RobotSkin, h: Int) {
         withTransform({ translate(handX[h].x, handY[h].x) }) {
             val f = if (h == chinSide) finger.x else 0f
-            if (f > 0.05f) drawLine(skin.shell, Offset(0f, -4f), Offset(0f, -6f - 13f * f), 7f, StrokeCap.Round)
+            if (f > 0.05f) {  // jari menunjuk ke atas: "aha!"
+                drawLine(skin.shellDeep, Offset(0f, -4f), Offset(0f, -7f - 11f * f), 10.6f, StrokeCap.Round)
+                drawLine(skin.shell, Offset(0f, -4f), Offset(0f, -7f - 11f * f), 8.4f, StrokeCap.Round)
+            }
             drawCircle(skin.shellDeep, 12.4f, Offset(0f, 0.8f))
             drawCircle(skin.hand, 11.2f, Offset.Zero)
-            if (f > 0.05f) drawLine(skin.shellLight, Offset(0f, -6f), Offset(0f, -6f - 13f * f), 5f, StrokeCap.Round)
         }
     }
 }
@@ -360,8 +367,8 @@ internal fun CharacterScene(c: ThinkClock, accent: Color, text: String, reduce: 
     Canvas(modifier) {
         c.frame.longValue  // berlangganan frame (hanya menggambar ulang)
         val life = c.life
-        val u = min(size.height / 212f, size.width / 260f)
-        val cx = size.width / 2; val cy = size.height * 0.575f
+        val u = min(size.height / 222f, size.width / 260f)
+        val cx = size.width / 2; val cy = size.height * 0.59f
         rig.update(life); motes.update(life, rig)
         rig.draw(this, life, skin, cx, cy, u, hands = true, floor = true)
         withTransform({ translate(cx, cy); scale(u, u, Offset.Zero) }) {
