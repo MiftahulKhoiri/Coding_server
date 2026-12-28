@@ -32,8 +32,9 @@ object ProjectList {
             .sortedWith(compareByDescending<Project> { it.id == currentId }.thenByDescending { it.updated_at })
     }
 
+    /** "Python, 29 Des 01:57" (bahasa, terakhir diubah). */
     fun describe(p: Project): String =
-        listOf(p.language.ifBlank { "Tanpa bahasa" }, "diubah ${formatTime(p.updated_at)}").joinToString(", ")
+        listOf(langName(p.language), formatTime(p.updated_at)).joinToString(", ")
 }
 
 /** Panel pilih proyek; dibuka lewat `LocalAppShell.current.pickProject()`. */

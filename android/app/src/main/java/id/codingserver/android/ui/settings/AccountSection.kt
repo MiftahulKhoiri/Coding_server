@@ -164,7 +164,7 @@ private fun ProfileCard(vm: AppViewModel, u: UserOut?, c: ApiClient?) {
             }
             Column(Modifier.padding(start = 16.dp, end = 16.dp, bottom = 12.dp, top = 6.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
                 Text(u?.shownName ?: "-", style = MaterialTheme.typography.titleLarge, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                Text("@${u?.username ?: "-"} · ${ROLE_LABEL[u?.role] ?: u?.role ?: "-"}",
+                Text("@${u?.username ?: "-"}, ${ROLE_LABEL[u?.role] ?: u?.role ?: "-"}",
                     style = MaterialTheme.typography.bodySmall, maxLines = 1, overflow = TextOverflow.Ellipsis)
                 if (u?.is_root == true) RootBadge()
                 u?.email?.takeIf { it.isNotBlank() }?.let {

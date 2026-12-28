@@ -76,7 +76,7 @@ fun AppBottomBar(tabs: List<NavTab>, selected: NavTab, compact: Boolean, onSelec
             ) {
                 tabs.forEach { t ->
                     val on = t == selected
-                    NavCell(t, on, inline = compact, Modifier.weight(if (compact && on) 1.7f else 1f), { onSelect(t) }, { onLongPress(t) })
+                    NavCell(t, on, inline = compact, Modifier.weight(if (compact && on) 2.2f else 1f), { onSelect(t) }, { onLongPress(t) })
                 }
             }
         }
@@ -116,7 +116,7 @@ private fun NavCell(tab: NavTab, on: Boolean, inline: Boolean, modifier: Modifie
         onLongClickLabel = if (tab == NavTab.AI) "Pilih Chat, Agent, atau Model" else null,
     ).semantics { selected = on; contentDescription = tab.label }
     if (inline) Box(modifier.fillMaxHeight().clip(Kit.controlShape).then(click), contentAlignment = Alignment.Center) {
-        Row(Modifier.clip(Kit.pillShape).background(pill).padding(horizontal = 14.dp, vertical = 6.dp),
+        Row(Modifier.clip(Kit.pillShape).background(pill).padding(horizontal = Kit.m, vertical = 6.dp),
             verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
             Icon(navIcon(tab), null, tint = fg, modifier = Modifier.size(20.dp))
             if (on) Text(tab.label, style = MaterialTheme.typography.labelMedium, fontWeight = FontWeight.SemiBold, color = fg,

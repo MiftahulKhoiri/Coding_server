@@ -7,7 +7,7 @@ import kotlin.math.min
 import kotlin.math.pow
 
 /**
- * Kelompok menu beranda. Warna aksen per kelompok konstan (tidak ikut palet aksen pengguna) supaya ikon
+ * Kelompok menu beranda (tiap kelompok paling banyak 4 menu = satu baris di HP). Warna aksen per kelompok konstan (tidak ikut palet aksen pengguna) supaya ikon
  * mudah dikenali; varian terang dipakai saat aplikasi bertema terang (kontras di latar putih).
  */
 enum class MenuGroup(
@@ -15,11 +15,11 @@ enum class MenuGroup(
     val fgDark: Color, val bgDark: Color,
     val fgLight: Color, val bgLight: Color,
 ) {
-    WORKSPACE("Proyek & file", Color(0xFF8AB4F8), Color(0xFF1E2A3D), Color(0xFF1A56C4), Color(0xFFDCE8FD)),
+    WORKSPACE("Proyek", Color(0xFF8AB4F8), Color(0xFF1E2A3D), Color(0xFF1A56C4), Color(0xFFDCE8FD)),
     DEVELOPMENT("Jalankan & uji", Color(0xFF81C995), Color(0xFF1C2E23), Color(0xFF1B6E36), Color(0xFFDCF2E2)),
     AI("AI", Color(0xFFC58AF9), Color(0xFF2C2140), Color(0xFF7B2CBF), Color(0xFFEEDFFC)),
-    TOOLS("Alat proyek", Color(0xFFFDB16E), Color(0xFF3A2A1A), Color(0xFF9A4E00), Color(0xFFFDE8D2)),
-    SYSTEM("Server & aplikasi", Color(0xFF78D9EC), Color(0xFF173238), Color(0xFF00687F), Color(0xFFD6F2F8));
+    TOOLS("Data & server", Color(0xFFFDB16E), Color(0xFF3A2A1A), Color(0xFF9A4E00), Color(0xFFFDE8D2)),
+    SYSTEM("Aplikasi", Color(0xFF78D9EC), Color(0xFF173238), Color(0xFF00687F), Color(0xFFD6F2F8));
 
     fun fg(dark: Boolean) = if (dark) fgDark else fgLight
     fun bg(dark: Boolean) = if (dark) bgDark else bgLight
@@ -48,19 +48,19 @@ object HomeMenu {
         MenuSpec("projects", "Proyek", MenuGroup.WORKSPACE, keywords = "clone template baru"),
         MenuSpec("explorer", "File", MenuGroup.WORKSPACE, keywords = "Project Explorer folder upload unduh"),
         MenuSpec("editor", "Editor", MenuGroup.WORKSPACE, keywords = "Code Editor kode"),
+        MenuSpec("git", "Git", MenuGroup.WORKSPACE, perm = "write", keywords = "commit push pull branch"),
         MenuSpec("terminal", "Terminal", MenuGroup.DEVELOPMENT, perm = "terminal", keywords = "shell bash"),
         MenuSpec("output", "Output", MenuGroup.DEVELOPMENT, title = "Output program", keywords = "Build Output hasil jalan log"),
         MenuSpec("tests", "Tes", MenuGroup.DEVELOPMENT, perm = "execute", title = "Tes proyek", keywords = "Testing Center uji"),
+        MenuSpec("http", "HTTP", MenuGroup.DEVELOPMENT, perm = "execute", title = "HTTP Client", keywords = "api request"),
         // Uji Model & Profil Model ada di dalam Model AI (Laboratorium & Konfigurasi), bukan menu terpisah.
         MenuSpec("ai_chat", "Chat", MenuGroup.AI, perm = "execute", title = "AI Chat"),
         MenuSpec("agent", "Agent", MenuGroup.AI, perm = "execute", title = "AI Agent", keywords = "task tugas"),
         MenuSpec("ai_models", "Model", MenuGroup.AI, title = "Model AI", keywords = "AI Pengaturan uji profil benchmark"),
-        MenuSpec("git", "Git", MenuGroup.TOOLS, perm = "write", keywords = "commit push pull branch"),
         MenuSpec("database", "Database", MenuGroup.TOOLS, keywords = "sqlite sql"),
-        MenuSpec("http", "HTTP", MenuGroup.TOOLS, perm = "execute", title = "HTTP Client", keywords = "api request"),
-        MenuSpec("dashboard", "Ringkasan", MenuGroup.SYSTEM, title = "Ringkasan server", keywords = "Dashboard aktivitas"),
-        MenuSpec("monitor", "Monitor", MenuGroup.SYSTEM, title = "Monitor server", keywords = "Server Monitor cpu ram bahasa backup"),
-        MenuSpec("servers", "Server", MenuGroup.SYSTEM, title = "Server", keywords = "Koneksi Server ganti"),
+        MenuSpec("dashboard", "Ringkasan", MenuGroup.TOOLS, title = "Ringkasan server", keywords = "Dashboard aktivitas"),
+        MenuSpec("monitor", "Monitor", MenuGroup.TOOLS, title = "Monitor server", keywords = "Server Monitor cpu ram bahasa backup"),
+        MenuSpec("servers", "Server", MenuGroup.TOOLS, title = "Server", keywords = "Koneksi Server ganti"),
         MenuSpec("settings", "Pengaturan", MenuGroup.SYSTEM, keywords = "tema font akun"),
     )
 

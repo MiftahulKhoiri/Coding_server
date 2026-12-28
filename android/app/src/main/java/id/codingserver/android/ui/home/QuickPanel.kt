@@ -126,7 +126,7 @@ fun QuickPanel(vm: AppViewModel, onOpen: (String) -> Unit, onClose: () -> Unit) 
 
             // ---- ubin 2 kolom ----
             val tiles = buildList {
-                add(QsTile("Server", "${client?.server?.name ?: "-"} ${serverState(online).first.lowercase()}",
+                add(QsTile(client?.server?.name ?: "Server", serverState(online).first,
                     Icons.Default.Dns, online == true) { onOpen("monitor") })
                 val aiSub = ai?.let { st ->
                     when (st.status) {
@@ -197,15 +197,15 @@ private fun QsTileView(t: QsTile, modifier: Modifier) {
     val fg = if (t.active) cs.onPrimaryContainer else cs.onSurface
     Row(
         modifier.heightIn(min = 64.dp).clip(Kit.cardShape).background(if (t.active) cs.primaryContainer else cs.surfaceContainerHigh)
-            .clickable(role = Role.Button, onClick = t.onClick).padding(horizontal = 14.dp, vertical = Kit.s),
+            .clickable(role = Role.Button, onClick = t.onClick).padding(horizontal = Kit.m, vertical = Kit.s),
         verticalAlignment = Alignment.CenterVertically,
     ) {
         Icon(t.icon, null, tint = if (t.active) fg else cs.onSurfaceVariant, modifier = Modifier.size(22.dp))
-        Column(Modifier.padding(start = Kit.m)) {
+        Column(Modifier.padding(start = 10.dp)) {
             Text(t.title, style = MaterialTheme.typography.labelLarge, fontWeight = FontWeight.SemiBold, color = fg,
-                 maxLines = 1, overflow = TextOverflow.Ellipsis)
+                 maxLines = 2, overflow = TextOverflow.Ellipsis)
             Text(t.subtitle, style = MaterialTheme.typography.bodySmall, color = if (t.active) fg else cs.onSurfaceVariant,
-                 maxLines = 1, overflow = TextOverflow.Ellipsis)
+                 maxLines = 2, overflow = TextOverflow.Ellipsis)
         }
     }
 }

@@ -13,7 +13,6 @@ import androidx.compose.foundation.gestures.detectVerticalDragGestures
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
-import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
@@ -46,6 +45,7 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.platform.LocalWindowInfo
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
@@ -141,7 +141,7 @@ private fun HomeHeader(vm: AppViewModel, onOpen: (String) -> Unit, onPanel: () -
     PollEffect(client, everyMs = 10_000) { client?.let { c -> res = apiCall { c.api.resources() }.getOrNull() } }
     val threshold = with(LocalDensity.current) { 48.dp.toPx() }
     val cs = MaterialTheme.colorScheme
-    Row(
+    Column(
         Modifier.fillMaxWidth()
             .pointerInput(Unit) {
                 var total = 0f
@@ -151,30 +151,30 @@ private fun HomeHeader(vm: AppViewModel, onOpen: (String) -> Unit, onPanel: () -
                     change.consume()
                 }
             }
-            .padding(start = Kit.gutter, end = Kit.s, top = Kit.m, bottom = Kit.s),
-        verticalAlignment = Alignment.CenterVertically,
+            .padding(start = Kit.gutter, end = Kit.s, top = Kit.xs, bottom = Kit.xs),
     ) {
-        Column(Modifier.weight(1f)) {
+        Row(verticalAlignment = Alignment.CenterVertically) {
             Text("Halo, ${user?.shownName ?: user?.username ?: "…"}", style = MaterialTheme.typography.headlineSmall,
-                 fontWeight = FontWeight.SemiBold, maxLines = 1, overflow = TextOverflow.Ellipsis)
-            // Ketuk: rincian server; saat terputus langsung ke daftar server.
-            Row(
-                Modifier.clip(Kit.wellShape).clickable(role = Role.Button) { onOpen(if (online == false) "servers" else "dashboard") }
-                    .heightIn(min = 40.dp).padding(end = Kit.s),
-                verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(Kit.s),
-            ) {
-                val name = client?.server?.name ?: "Server"
-                val (state, tone) = serverState(online)
-                StatusPill(if (online == true) name else "$name ${state.lowercase()}", tone, Modifier.weight(1f, fill = false))
-                res?.takeIf { online == true }?.let {
-                    Text(loadLine(it), style = MaterialTheme.typography.bodySmall, color = cs.onSurfaceVariant, maxLines = 1,
-                         overflow = TextOverflow.Ellipsis)
-                }
+                 fontWeight = FontWeight.SemiBold, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f))
+            IconButton(onPanel) { Icon(Icons.Default.KeyboardArrowDown, "Buka panel cepat") }
+            IconButton({ onOpen("settings"); vm.selectSettingsPage(SettingsPage.ACCOUNT.key) }) {
+                Box(Modifier.clip(CircleShape)) { UserAvatar(client, user, 40.dp) }
             }
         }
-        IconButton(onPanel) { Icon(Icons.Default.KeyboardArrowDown, "Buka panel cepat") }
-        IconButton({ onOpen("settings"); vm.selectSettingsPage(SettingsPage.ACCOUNT.key) }) {
-            Box(Modifier.clip(CircleShape)) { UserAvatar(client, user, 40.dp) }
+        // Baris sendiri selebar layar supaya nama server utuh pada teks besar.
+        // Ketuk: rincian server; saat terputus langsung ke daftar server.
+        Row(
+            Modifier.clip(Kit.wellShape).clickable(role = Role.Button) { onOpen(if (online == false) "servers" else "dashboard") }
+                .heightIn(min = 40.dp).padding(end = Kit.s),
+            verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(Kit.s),
+        ) {
+            val name = client?.server?.name ?: "Server"
+            val (state, tone) = serverState(online)
+            StatusPill(if (online == true) name else "$name ${state.lowercase()}", tone, Modifier.weight(1f, fill = false))
+            res?.takeIf { online == true }?.let {
+                Text(loadLine(it), style = MaterialTheme.typography.bodySmall, color = cs.onSurfaceVariant, maxLines = 1,
+                     overflow = TextOverflow.Ellipsis)
+            }
         }
     }
 }
@@ -186,25 +186,22 @@ private fun MenuSection(group: MenuGroup, tiles: List<Tile>) {
     val colors = iconColors(group)
     Column {
         SectionLabel(group.title)
-        BoxWithConstraints(Modifier.fillMaxWidth()) {
-            // 4 kolom di HP; layar lebar memuat lebih banyak tanpa meregangkan ikon.
-            val columns = (maxWidth / 96.dp).toInt().coerceIn(4, 10)
-            Column {
-                tiles.chunked(columns).forEach { row ->
-                    Row(Modifier.fillMaxWidth()) {
-                        row.forEach { t ->
-                            Column(
-                                Modifier.weight(1f).clip(Kit.controlShape).clickable(role = Role.Button, onClick = t.onClick).padding(vertical = Kit.s),
-                                horizontalAlignment = Alignment.CenterHorizontally,
-                            ) {
-                                MenuSquircle(t.icon, colors, 54.dp)
-                                Text(t.label, style = MaterialTheme.typography.labelMedium, textAlign = TextAlign.Center, maxLines = 1,
-                                     overflow = TextOverflow.Ellipsis, modifier = Modifier.padding(top = 6.dp))
-                            }
-                        }
-                        repeat(columns - row.size) { Spacer(Modifier.weight(1f)) }
+        // 4 kolom di HP; layar lebar memuat lebih banyak tanpa meregangkan ikon.
+        val width = LocalWindowInfo.current.containerSize.width / LocalDensity.current.density
+        val columns = (width / 110f).toInt().coerceIn(4, 8)
+        tiles.chunked(columns).forEach { row ->
+            Row(Modifier.fillMaxWidth()) {
+                row.forEach { t ->
+                    Column(
+                        Modifier.weight(1f).clip(Kit.controlShape).clickable(role = Role.Button, onClick = t.onClick).padding(vertical = Kit.s),
+                        horizontalAlignment = Alignment.CenterHorizontally,
+                    ) {
+                        MenuSquircle(t.icon, colors, 54.dp)
+                        Text(t.label, style = MaterialTheme.typography.labelMedium, textAlign = TextAlign.Center, maxLines = 1,
+                             overflow = TextOverflow.Ellipsis, modifier = Modifier.padding(top = 6.dp))
                     }
                 }
+                repeat(columns - row.size) { Spacer(Modifier.weight(1f)) }
             }
         }
     }

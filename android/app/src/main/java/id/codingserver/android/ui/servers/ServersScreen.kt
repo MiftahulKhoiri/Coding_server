@@ -118,7 +118,7 @@ fun ServersScreen(vm: AppViewModel, onBack: (() -> Unit)? = null, onConnected: (
     }
 
     Column(Modifier.fillMaxSize()) {
-        AppTopBar("Pilih server", subtitle = if (servers.isEmpty()) null else "Ketuk Hubungkan pada server yang aktif", onBack = onBack,
+        AppTopBar("Pilih server", onBack = onBack,
             actions = if (servers.isEmpty()) emptyList()
                       else listOf(KitAction("Periksa semua server", Icons.Default.Refresh, pinned = true) { servers.forEach { test(it) } }))
         if (servers.isEmpty()) {
@@ -163,7 +163,7 @@ private fun ServerCard(s: ServerProfile, probe: Probe?, isActive: Boolean, isLas
     val urlError = validateBaseUrl(s.baseUrl)
     val p = probe ?: Probe(Tone.NEUTRAL, "Memeriksa…")
     SectionCard(padded = false) {
-        ListRow(s.name, supporting = if (urlError == null) normalizeBaseUrl(s.baseUrl) else s.baseUrl, titleLines = 1,
+        ListRow(s.name, supporting = (if (urlError == null) normalizeBaseUrl(s.baseUrl) else s.baseUrl).trimEnd('/'), titleLines = 1,
                 leading = { IconTile(Icons.Default.Dns, if (urlError != null) Tone.ERROR else p.tone, 44.dp) },
                 trailing = { IconButton(onMenu) { Icon(Icons.Default.MoreVert, "Aksi untuk ${s.name}") } })
         Column(Modifier.padding(start = Kit.inset, end = Kit.inset, bottom = Kit.s), verticalArrangement = Arrangement.spacedBy(Kit.m)) {

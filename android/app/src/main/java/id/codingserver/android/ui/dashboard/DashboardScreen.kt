@@ -36,7 +36,6 @@ import id.codingserver.android.ui.common.kit.Meter
 import id.codingserver.android.ui.common.kit.PollEffect
 import id.codingserver.android.ui.common.kit.ProjectList
 import id.codingserver.android.ui.common.kit.SectionCard
-import id.codingserver.android.ui.common.kit.StatusPill
 import id.codingserver.android.ui.home.serverState
 import id.codingserver.android.ui.settings.SettingsPage
 
@@ -57,8 +56,7 @@ fun DashboardScreen(vm: AppViewModel, onOpen: (String) -> Unit = {}, onOpenProje
            verticalArrangement = Arrangement.spacedBy(Kit.m)) {
         error?.let { ErrorState(it) { reload++ } }
         val d = data
-        val (state, tone) = serverState(online)
-        SectionCard(client?.server?.name ?: "Server", supporting = client?.baseUrl, action = { StatusPill(state, tone) }) {
+                SectionCard(client?.server?.name ?: "Server", supporting = client?.baseUrl?.trimEnd('/'), status = serverState(online)) {
             if (d != null) {
                 DetailLine("Mesin", listOfNotNull(d.info.board ?: d.info.hostname, d.info.architecture).joinToString(", "))
                 d.info.os?.let { DetailLine("Sistem", it) }

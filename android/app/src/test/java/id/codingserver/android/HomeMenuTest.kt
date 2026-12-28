@@ -64,8 +64,10 @@ class HomeMenuTest {
     @Test fun groupsAndLabels() {
         val g = HomeMenu.grouped(HomeMenu.ITEMS)
         assertEquals(MenuGroup.entries.toList(), g.map { it.first })
-        assertEquals(listOf("projects", "explorer", "editor"), g.first().second.map { it.route })
-        assertEquals(listOf("dashboard", "monitor", "servers", "settings"), g.last().second.map { it.route })
+        assertEquals(listOf("projects", "explorer", "editor", "git"), g.first().second.map { it.route })
+        assertEquals(listOf("settings"), g.last().second.map { it.route })
+        // Tiap kelompok muat satu baris di HP.
+        g.forEach { (k, items) -> assertTrue(k.name, items.size <= 4) }
         // Label satu baris di grid 4 kolom, juga pada teks "Sangat besar".
         HomeMenu.ITEMS.forEach { assertTrue(it.label, it.label.length <= 10 && ' ' !in it.label) }
     }

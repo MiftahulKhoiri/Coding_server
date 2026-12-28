@@ -60,19 +60,21 @@ fun SectionLabel(text: String, modifier: Modifier = Modifier, action: String? = 
 
 /**
  * Kartu bagian. [padded] = false bila isinya [ListRow]/[ToggleRow] (baris punya jarak sendiri dan area sentuh
- * selebar kartu). [action] = isi kanan judul, mis. [StatusPill] atau [KitTextButton].
+ * selebar kartu). [status] = keadaan di kanan judul; [action] = tombol di kanan judul ([KitTextButton]).
  */
 @Composable
 fun SectionCard(
     title: String? = null, modifier: Modifier = Modifier, info: String? = null, supporting: String? = null,
-    padded: Boolean = true, onClick: (() -> Unit)? = null, action: (@Composable () -> Unit)? = null,
-    content: @Composable ColumnScope.() -> Unit,
+    padded: Boolean = true, onClick: (() -> Unit)? = null, status: Pair<String, Tone>? = null,
+    action: (@Composable () -> Unit)? = null, content: @Composable ColumnScope.() -> Unit,
 ) {
     val body: @Composable () -> Unit = {
-        Column(Modifier.fillMaxWidth().padding(vertical = if (padded) Kit.m else Kit.xs)) {
+        // Tombol di judul setinggi 48dp: jarak atas dikurangi supaya judul tetap sebaris dengan kartu lain.
+        val top = if (title == null) (if (padded) Kit.m else Kit.xs) else if (action != null) 2.dp else Kit.m
+        Column(Modifier.fillMaxWidth().padding(top = top, bottom = if (padded) 14.dp else Kit.xs)) {
             if (title != null) Row(
                 Modifier.fillMaxWidth().heightIn(min = 32.dp)
-                    .padding(start = Kit.inset, end = if (action != null) Kit.s else Kit.inset, top = if (padded) 0.dp else Kit.s),
+                    .padding(start = Kit.inset, end = if (action != null) Kit.xs else Kit.inset),
                 verticalAlignment = Alignment.CenterVertically,
             ) {
                 Column(Modifier.weight(1f)) {
@@ -84,10 +86,11 @@ fun SectionCard(
                     if (supporting != null) Text(supporting, style = MaterialTheme.typography.bodySmall,
                                                  color = MaterialTheme.colorScheme.onSurfaceVariant)
                 }
+                if (status != null) StatusPill(status.first, status.second, Modifier.padding(end = if (action != null) Kit.s else 0.dp))
                 action?.invoke()
             }
             Column(
-                if (padded) Modifier.fillMaxWidth().padding(start = Kit.inset, end = Kit.inset, top = if (title != null) Kit.s else 0.dp)
+                if (padded) Modifier.fillMaxWidth().padding(start = Kit.inset, end = Kit.inset, top = if (title == null || action != null) 0.dp else Kit.s)
                 else Modifier.fillMaxWidth(),
                 verticalArrangement = if (padded) Arrangement.spacedBy(Kit.s) else Arrangement.Top,
                 content = content,
@@ -194,6 +197,14 @@ fun langMark(language: String): String? = when (language.lowercase()) {
     else -> language.lowercase().take(4)
 }
 
+/** Nama bahasa untuk dibaca: cpp → "C++". */
+fun langName(language: String): String = when (language.lowercase()) {
+    "" -> "Tanpa bahasa"
+    "javascript" -> "JavaScript"; "typescript" -> "TypeScript"; "cpp" -> "C++"; "csharp" -> "C#"
+    "php" -> "PHP"; "sql" -> "SQL"
+    else -> language.replaceFirstChar { it.uppercase() }
+}
+
 /** Kotak bertulisan singkatan bahasa, untuk proyek & file. */
 @Composable
 fun LangTile(language: String, fallback: ImageVector, size: Dp = Kit.tile, group: MenuGroup = MenuGroup.WORKSPACE) {
@@ -263,7 +274,7 @@ fun Meter(label: String, percent: Double, detail: String, modifier: Modifier = M
 /** Pasangan nama–nilai (rincian). Nilai boleh membungkus baris. */
 @Composable
 fun DetailLine(label: String, value: String, modifier: Modifier = Modifier) {
-    Row(modifier.fillMaxWidth().padding(vertical = 2.dp), horizontalArrangement = Arrangement.spacedBy(Kit.m)) {
+    Row(modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(Kit.m)) {
         Text(label, style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant,
              modifier = Modifier.weight(0.36f))
         Text(value, style = MaterialTheme.typography.bodyMedium, modifier = Modifier.weight(0.64f))

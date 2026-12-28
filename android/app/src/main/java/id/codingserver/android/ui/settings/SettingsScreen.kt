@@ -63,7 +63,6 @@ import id.codingserver.android.ui.common.kit.SearchField
 import id.codingserver.android.ui.common.kit.SecondaryButton
 import id.codingserver.android.ui.common.kit.SectionCard
 import id.codingserver.android.ui.common.kit.ShellBar
-import id.codingserver.android.ui.common.kit.StatusPill
 import id.codingserver.android.ui.common.kit.ToggleRow
 import id.codingserver.android.ui.common.kit.Tone
 import id.codingserver.android.ui.common.kit.dangerText
@@ -224,7 +223,7 @@ private fun UpdateCard(vm: AppViewModel) {
     SectionCard("Versi", info = "Aplikasi memeriksa versi terbaru di GitHub saat dibuka, saat kembali ke aplikasi, dan tiap 6 jam. " +
         "Bila ada yang baru, muncul notifikasi dan pemberitahuan di atas layar.\n\nPemasangan tetap butuh persetujuanmu di layar Android, " +
         "dan hanya diterima bila tanda tangan aplikasinya sama.",
-        action = { StatusPill(if (newer) "Ada versi baru" else "Terpasang", if (newer) Tone.ACCENT else Tone.OK) }) {
+        status = if (newer) "Ada versi baru" to Tone.ACCENT else "Terpasang" to Tone.OK) {
         DetailLine("Aplikasi", VersionCompat.appLabel(BuildConfig.VERSION_NAME, BuildConfig.VERSION_CODE))
         DetailLine("Server", serverVersion?.let { "v$it" } ?: if (client == null) "belum tersambung" else "…")
         VersionCompat.mismatchWarning(BuildConfig.VERSION_NAME, serverVersion)?.let {

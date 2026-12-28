@@ -31,7 +31,6 @@ import id.codingserver.android.ui.common.kit.Kit
 import id.codingserver.android.ui.common.kit.PrimaryButton
 import id.codingserver.android.ui.common.kit.SecondaryButton
 import id.codingserver.android.ui.common.kit.SectionCard
-import id.codingserver.android.ui.common.kit.StatusPill
 import id.codingserver.android.ui.common.kit.Tone
 import id.codingserver.android.ui.theme.WarnAmber
 import kotlinx.coroutines.launch
@@ -49,7 +48,7 @@ private val NUMBERS = listOf(
 private val SWITCHES = listOf(
     Triple("sandbox_network", "Internet untuk program",
            "Program yang dijalankan bisa mengakses internet & jaringan rumah. Matikan lagi setelah selesai menguji."),
-    Triple("install_network", "Internet untuk instal dependensi", "Hanya langkah ⬇ Instal dependensi (pip/npm/go/composer)."),
+    Triple("install_network", "Internet untuk instal dependensi", "Hanya saat Instal dependensi (pip/npm/go/composer)."),
     Triple("terminal_network", "Internet untuk terminal", "Perintah di Terminal bisa mengakses internet & jaringan rumah."),
 )
 
@@ -86,15 +85,15 @@ fun SandboxSettingsCard(vm: AppViewModel) {
                 "dipakai setelah server dinyalakan ulang. Setiap perubahan dicatat di audit log.\n\n" +
                 "Mematikan sandbox (CS_SANDBOX=none) sengaja tidak bisa dari aplikasi: hanya lewat file " +
                 "deployment/configuration/coding_server.env di server.",
-        action = { data?.status?.let { StatusPill(if (it.sandbox_enabled) "Aktif" else "Mati", if (it.sandbox_enabled) Tone.OK else Tone.ERROR) } }) {
+        status = data?.status?.let { if (it.sandbox_enabled) "Aktif" to Tone.OK else "Mati" to Tone.ERROR }) {
             error?.let { ErrorState(it) }
             val d = data ?: run {
                 if (error == null) Text("Memuat…", style = MaterialTheme.typography.bodySmall)
                 return@SectionCard
             }
             val st = d.status
-            Text("Mode ${st.sandbox_mode} · bubblewrap ${if (st.bwrap_available) "terpasang" else "tidak ada"} · " +
-                 "port pratinjau ${st.preview_port ?: "mati"} · RAM server ${st.total_memory_mb} MB",
+            Text("Mode ${st.sandbox_mode}, bubblewrap ${if (st.bwrap_available) "terpasang" else "tidak ada"}, " +
+                 "port pratinjau ${st.preview_port ?: "mati"}, RAM server ${st.total_memory_mb} MB",
                  style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
 
             NUMBERS.forEach { (k, label) ->
@@ -106,8 +105,7 @@ fun SandboxSettingsCard(vm: AppViewModel) {
                     v, { nums[k] = it.filter(Char::isDigit).take(6) }, label = { Text(label) }, singleLine = true, shape = Kit.controlShape,
                     isError = bad, keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
                     supportingText = {
-                        Text("${s.min ?: "-"}–${s.max ?: "-"} · bawaan ${s.default.asInt() ?: "-"}" +
-                             if (s.changed) " · diubah" else "")
+                        Text("${s.min ?: "-"}–${s.max ?: "-"}, bawaan ${s.default.asInt() ?: "-"}" + if (s.changed) " (diubah)" else "")
                     },
                     modifier = Modifier.fillMaxWidth(),
                 )

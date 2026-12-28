@@ -9,6 +9,7 @@ import id.codingserver.android.ui.common.kit.ProjectList
 import id.codingserver.android.ui.common.kit.Tone
 import id.codingserver.android.ui.common.kit.ToneMath
 import id.codingserver.android.ui.common.kit.langMark
+import id.codingserver.android.ui.common.kit.langName
 import id.codingserver.android.ui.common.kit.usageTone
 import id.codingserver.android.ui.home.MenuColors
 import id.codingserver.android.ui.theme.AccentPalette
@@ -73,6 +74,8 @@ class KitTest {
         assertEquals("c++", langMark("cpp"))
         assertEquals("java", langMark("java"))
         assertNull(langMark(""))
+        assertEquals("C++", langName("cpp"))
+        assertEquals("Python", langName("python"))
     }
 
     @Test fun usageThresholds() {

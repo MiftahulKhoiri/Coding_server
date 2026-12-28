@@ -11,6 +11,7 @@ import androidx.compose.foundation.lazy.items
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.AccountTree
 import androidx.compose.material.icons.filled.Add
+import androidx.compose.material.icons.filled.Check
 import androidx.compose.material.icons.filled.CloudDownload
 import androidx.compose.material.icons.filled.Delete
 import androidx.compose.material.icons.filled.Folder
@@ -53,6 +54,7 @@ import id.codingserver.android.ui.common.kit.InputSheet
 import id.codingserver.android.ui.common.kit.Kit
 import id.codingserver.android.ui.common.kit.KitAction
 import id.codingserver.android.ui.common.kit.KitSheet
+import id.codingserver.android.ui.common.kit.langName
 import id.codingserver.android.ui.common.kit.LangTile
 import id.codingserver.android.ui.common.kit.ListRow
 import id.codingserver.android.ui.common.kit.LoadingState
@@ -62,8 +64,7 @@ import id.codingserver.android.ui.common.kit.ProjectList
 import id.codingserver.android.ui.common.kit.SearchField
 import id.codingserver.android.ui.common.kit.SecondaryButton
 import id.codingserver.android.ui.common.kit.ShellBar
-import id.codingserver.android.ui.common.kit.StatusPill
-import id.codingserver.android.ui.common.kit.Tone
+import id.codingserver.android.ui.common.kit.accentText
 import id.codingserver.android.ui.home.HomeMenu
 import kotlinx.coroutines.launch
 
@@ -114,14 +115,14 @@ fun ProjectsScreen(vm: AppViewModel, onOpen: (Project) -> Unit) {
                             supporting = ProjectList.describe(p) + if (p.description.isNotBlank()) "\n${p.description}" else "",
                             leading = { LangTile(p.language, Icons.Default.Folder, 44.dp) },
                             trailing = {
-                                if (current?.id == p.id) StatusPill("Dibuka", Tone.ACCENT, dot = false)
+                                if (current?.id == p.id) Icon(Icons.Default.Check, "Sedang dibuka", tint = accentText())
                                 IconButton({ menuFor = p }) { Icon(Icons.Default.MoreVert, "Aksi untuk ${p.name}") }
                             },
                             onLongClick = { menuFor = p }, onClick = { open(p) })
                     }
                 }
                 if (canWrite) ButtonRow(Modifier.padding(horizontal = Kit.gutter, vertical = Kit.s)) {
-                    SecondaryButton("Clone dari Git", { cloning = true }, Modifier.weight(1f), icon = Icons.Default.CloudDownload, busy = busyClone)
+                    SecondaryButton("Clone Git", { cloning = true }, Modifier.weight(1f), icon = Icons.Default.CloudDownload, busy = busyClone)
                     PrimaryButton("Proyek baru", { creating = true }, Modifier.weight(1f), icon = Icons.Default.Add)
                 }
             }
@@ -179,7 +180,7 @@ private fun CreateProjectSheet(onDismiss: () -> Unit, onCreate: (String, String,
             OutlinedTextField(desc, { desc = it }, label = { Text("Deskripsi (boleh kosong)") }, shape = Kit.controlShape,
                               modifier = Modifier.fillMaxWidth())
             FieldLabel("Mulai dari contoh")
-            ChoiceChips(LANGUAGES + "", lang, { lang = it }) { Text(it.ifBlank { "Kosong" }) }
+            ChoiceChips(LANGUAGES + "", lang, { lang = it }) { Text(if (it.isBlank()) "Kosong" else langName(it)) }
             ButtonRow(Modifier.padding(vertical = Kit.s)) {
                 SecondaryButton("Batal", { close {} }, Modifier.weight(1f))
                 PrimaryButton("Buat proyek", { close { onCreate(name.trim(), lang, desc.trim()) } }, Modifier.weight(1f), enabled = name.isNotBlank())

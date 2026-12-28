@@ -78,7 +78,7 @@ fun LoginScreen(vm: AppViewModel, onLoggedIn: () -> Unit, onChangeServer: () -> 
             IconTile(Icons.Default.Dns, tone, 56.dp)
             Column(verticalArrangement = Arrangement.spacedBy(Kit.xs)) {
                 Text("Masuk ke ${client?.server?.name ?: "server"}", style = MaterialTheme.typography.headlineSmall, fontWeight = FontWeight.SemiBold)
-                Text(client?.baseUrl.orEmpty(), style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                Text(client?.baseUrl.orEmpty().trimEnd('/'), style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
             }
             StatusPill(if (online == false) "Terputus, periksa jaringan atau alamat" else state, tone)
             OutlinedTextField(username, { username = it }, label = { Text("Nama pengguna") }, singleLine = true, shape = Kit.controlShape,

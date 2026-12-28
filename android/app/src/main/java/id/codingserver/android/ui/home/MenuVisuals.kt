@@ -82,7 +82,7 @@ fun MenuSquircle(icon: ImageVector, colors: IconColors, size: Dp = 60.dp, modifi
 fun MenuIconPreview(modifier: Modifier = Modifier) {
     Row(modifier, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
         listOf(MenuGroup.WORKSPACE to "editor", MenuGroup.DEVELOPMENT to "terminal", MenuGroup.AI to "ai_chat",
-               MenuGroup.TOOLS to "git", MenuGroup.SYSTEM to "settings").forEach { (g, r) ->
+               MenuGroup.TOOLS to "database", MenuGroup.SYSTEM to "settings").forEach { (g, r) ->
             MenuSquircle(menuIcon(r), iconColors(g), 40.dp)
         }
     }

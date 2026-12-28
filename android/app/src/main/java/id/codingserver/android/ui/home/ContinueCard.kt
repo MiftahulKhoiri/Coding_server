@@ -109,7 +109,8 @@ internal fun ContinueCard(vm: AppViewModel, onOpen: (String) -> Unit) {
                 starting = false
             }
         }
-        Column(Modifier.padding(Kit.m), verticalArrangement = Arrangement.spacedBy(Kit.m)) {
+        Column(Modifier.padding(start = Kit.m, end = Kit.m, top = Kit.m, bottom = if (files.others.isEmpty()) Kit.m else Kit.xs),
+               verticalArrangement = Arrangement.spacedBy(Kit.s)) {
             Row(
                 Modifier.fillMaxWidth().clip(Kit.controlShape)
                     .clickable(role = Role.Button, onClickLabel = "Ganti proyek", onClick = shell::pickProject).heightIn(min = Kit.touch),

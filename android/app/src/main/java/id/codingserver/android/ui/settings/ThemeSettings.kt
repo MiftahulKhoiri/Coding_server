@@ -115,7 +115,7 @@ private fun ThemePreview() {
     val cs = MaterialTheme.colorScheme
     Box(Modifier.fillMaxWidth().clip(RoundedCornerShape(12.dp)).background(cs.background)
         .border(1.dp, cs.outlineVariant, RoundedCornerShape(12.dp)).padding(10.dp)) {
-        Column(Modifier.fillMaxWidth().clip(RoundedCornerShape(10.dp)).background(cs.surfaceContainerHighest).padding(10.dp),
+        Column(Modifier.fillMaxWidth().clip(RoundedCornerShape(10.dp)).background(cs.surfaceContainer).padding(10.dp),
             verticalArrangement = Arrangement.spacedBy(6.dp)) {
             Text("Contoh kartu", color = cs.onSurface, style = MaterialTheme.typography.titleSmall)
             Text("Teks biasa di atas warna latar pilihanmu.", color = cs.onSurfaceVariant, style = MaterialTheme.typography.bodySmall)

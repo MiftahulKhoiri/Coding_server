@@ -38,7 +38,6 @@ import id.codingserver.android.ui.common.kit.LoadingState
 import id.codingserver.android.ui.common.kit.Meter
 import id.codingserver.android.ui.common.kit.PollEffect
 import id.codingserver.android.ui.common.kit.SectionCard
-import id.codingserver.android.ui.common.kit.StatusPill
 import id.codingserver.android.ui.common.kit.Tone
 import id.codingserver.android.ui.settings.BackupCard
 
@@ -66,7 +65,7 @@ fun MonitorScreen(vm: AppViewModel) {
         error?.let { ErrorState(it) { reload++ } }
         val r = res
         if (r == null && error == null) LoadingState(rows = 3)
-        if (r != null) SectionCard("Beban sekarang", action = { r.temperature_c?.let { StatusPill("$it °C", temperatureTone(it)) } }) {
+        if (r != null) SectionCard("Beban sekarang", status = r.temperature_c?.let { "$it °C" to temperatureTone(it) }) {
             Meter("CPU", r.cpu.percent, "${r.cpu.percent}%" + (r.cpu.freq_mhz?.let { ", ${it.toInt()} MHz" } ?: ""))
             if (r.cpu.per_cpu.size > 1) Text("Tiap inti: " + r.cpu.per_cpu.joinToString(" ") { "${it.toInt()}%" },
                 style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
@@ -83,9 +82,9 @@ fun MonitorScreen(vm: AppViewModel) {
                 i.resource_profile?.let { p ->
                     DetailLine("Batas", "${p.max_concurrent_jobs} program, ${p.memory_limit_mb} MB per program, ${p.max_terminal_sessions} terminal")
                 }
-                r?.network?.interfaces?.forEach { n ->
-                    DetailLine(n.`interface`, if (n.up) n.ipv4.joinToString().ifBlank { "aktif, tanpa alamat" } else "mati")
-                }
+                val (up, down) = r?.network?.interfaces.orEmpty().partition { it.up }
+                up.forEach { n -> DetailLine(n.`interface`, n.ipv4.joinToString().ifBlank { "aktif, tanpa alamat" }) }
+                if (down.isNotEmpty()) DetailLine("Jaringan mati", down.joinToString { it.`interface` })
             }
         }
         // Fitur yang jalan / terbatas / diblokir di server ini + cara memperbaiki.

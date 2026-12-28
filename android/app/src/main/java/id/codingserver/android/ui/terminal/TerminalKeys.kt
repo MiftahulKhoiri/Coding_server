@@ -74,7 +74,9 @@ internal fun TermuxKeys(term: TerminalController, theme: String) {
                             },
                         contentAlignment = Alignment.Center,
                     ) {
-                        Text(k.label, color = if (active) th.accent else th.fg, fontSize = 15.sp, maxLines = 1,
+                        // Tujuh tombol sebaris: pada teks "Sangat besar" ukurannya ditahan supaya HOME/PGUP tidak terpotong.
+                        val scale = androidx.compose.ui.platform.LocalDensity.current.fontScale
+                        Text(k.label, color = if (active) th.accent else th.fg, fontSize = (15f * minOf(scale, 1.05f) / scale).sp, maxLines = 1,
                              fontWeight = if (active) FontWeight.Bold else FontWeight.Normal)
                     }
                 }
