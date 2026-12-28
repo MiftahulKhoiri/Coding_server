@@ -56,7 +56,7 @@ fun DashboardScreen(vm: AppViewModel, onOpen: (String) -> Unit = {}, onOpenProje
            verticalArrangement = Arrangement.spacedBy(Kit.m)) {
         error?.let { ErrorState(it) { reload++ } }
         val d = data
-                SectionCard(client?.server?.name ?: "Server", supporting = client?.baseUrl?.trimEnd('/'), status = serverState(online)) {
+        SectionCard(client?.server?.name ?: "Server", supporting = client?.baseUrl?.trimEnd('/'), status = serverState(online)) {
             if (d != null) {
                 DetailLine("Mesin", listOfNotNull(d.info.board ?: d.info.hostname, d.info.architecture).joinToString(", "))
                 d.info.os?.let { DetailLine("Sistem", it) }

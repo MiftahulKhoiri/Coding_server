@@ -1,5 +1,29 @@
 # Changelog
 
+## 1.30.0 — 2026-12-29
+Tiga perbaikan besar aplikasi digabung: transfer file HP↔server, tata ulang tampilan tahap 1, dan animasi berpikir baru.
+**Server perlu diperbarui** (endpoint transfer file baru di backend). Aplikasi juga perlu diperbarui.
+
+### Transfer file HP ↔ server (unggah & unduh)
+- Backend: endpoint `POST /files/upload` (body mentah, bukan multipart), `GET /files/download` (biner utuh, dukung
+  Range), `GET /files/download-zip` (folder atau seluruh proyek sebagai ZIP dibuat sambil dikirim).
+- Hemat RAM untuk Pi 3 (1 GB): isi file tidak pernah ditampung di memori — unggahan ditulis per blok ke file sementara,
+  ZIP dibuat streaming. Batas `CS_MAX_UPLOAD_MB` (200) & `CS_MAX_ZIP_MB` (1024); sisa disk dijaga.
+- Keamanan: nama file klien tidak dipercaya (ambil nama dasar, tolak karakter kontrol & nama terlalu panjang), semua
+  path lewat anti-traversal/symlink, unggah ke dalam `.git` ditolak. Konflik nama: error / rename / overwrite
+  (versi lama masuk riwayat). Perbaikan: pemulihan file biner dari riwayat kini pakai byte asli (tidak rusak).
+- Aplikasi: unggah dari HP, unduh ke HP, terima file lewat "Bagikan", Explorer ditata ulang, dialog pilih folder tujuan.
+
+### Tata ulang tampilan (tahap 1)
+- Kit komponen bersama & skema warna satu aksen; bilah bawah tetap (Beranda, File, Editor, Terminal, AI) dengan beranda
+  berkartu "Lanjutkan"; navigasi dirombak (`ui/nav/AppRoot`, `NavBars`, `NavLogic`).
+- Server, Masuk, Ringkasan, Proyek, Git cepat, Monitor, dan Pengaturan (per kategori + pencarian) memakai kit baru.
+- Rapi pada teks besar & layar 360dp.
+
+### Animasi berpikir "hidup"
+- Animasi berpikir ditulis ulang: mesin napas/impuls bersama, gaya "Karakter hidup" (robot dengan ekspresi), semua gaya
+  diselaraskan. Poles setelah tinjauan visual: alis ramah, kata tidak bertumpuk, neuron merata, gelombang tidak mentok.
+
 ## 1.29.0 — 2026-12-15
 Hasil uji AI Agent mandiri (Qwen3.5-9B di Pi 5, 110 menit, task tidak selesai): sebagian besar waktunya habis karena
 server, bukan model. **Server dan aplikasi perlu diperbarui.**
