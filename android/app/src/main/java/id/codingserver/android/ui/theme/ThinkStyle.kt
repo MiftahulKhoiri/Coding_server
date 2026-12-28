@@ -6,12 +6,13 @@ package id.codingserver.android.ui.theme
  */
 enum class ThinkStyle(val key: String, val label: String, val subtitle: String) {
     AUTO("auto", "Berganti otomatis", "Gaya dipilih bergiliran"),
-    NEURAL("neural", "Jaringan neuron", "Gaya sekarang"),
-    ORBIT("orbit", "Orbit", "Inti berdenyut + partikel"),
-    WAVE("wave", "Gelombang", "Equalizer mengikuti stream"),
-    CONSTELLATION("constellation", "Konstelasi", "Bintang tersambung per langkah"),
-    KEYWORDS("keywords", "Kata kunci mengalir", "Kata dari isi pikiran"),
-    BUBBLE("bubble", "Gelembung pikiran", "Paling ringan");
+    CHARACTER("karakter", "Karakter hidup", "Robot kecil yang melirik, berkedip, dan bereaksi"),
+    NEURAL("neural", "Jaringan neuron", "Impuls bercabang saat teks tiba"),
+    ORBIT("orbit", "Orbit", "Satelit berekor mengitari inti yang bernapas"),
+    WAVE("wave", "Gelombang", "Tiap kiriman teks merambat jadi gelombang"),
+    CONSTELLATION("constellation", "Konstelasi", "Bintang jatuh untuk tiap kalimat pikiran"),
+    KEYWORDS("keywords", "Kata kunci mengalir", "Kata asli dari isi pikiran, melayang"),
+    BUBBLE("bubble", "Gelembung pikiran", "Kalimat pikiran di awan, paling mudah dibaca");
 
     companion object {
         fun fromKey(k: String?) = entries.firstOrNull { it.key == k } ?: AUTO

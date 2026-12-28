@@ -62,7 +62,9 @@ import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.graphics.drawscope.withTransform
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.text.font.FontFamily
@@ -427,6 +429,8 @@ private val NeuroR = Color(0xFFFF5370) // merah
 private val NEURON_COLORS = listOf(NeuroB, NeuroA, NeuroB, NeuroW, NeuroA, NeuroR)
 
 private fun neuronColor(i: Int): Color = NEURON_COLORS[(i * 7) % NEURON_COLORS.size]
+/** Warna impuls; indeks ≥ 2 = gelembung cahaya besar. */
+private val SPARK_COLORS = arrayOf(NeuroB, NeuroA, NeuroW, NeuroR)
 
 private val LIST_MARK = Regex("^(\\d+[.)]|[-*•])$")
 private val SENTENCE_SPLIT = Regex("(?<=[.!?])\\s+(?=[A-Z\u00C0-\u024F`\"'(\\[])")
@@ -486,20 +490,31 @@ internal fun buildNeuralNet(seed: Int): NeuralNet {
     val lry = r(0.70f, 0.90f); val rry = r(0.70f, 0.90f)
     val lcy = r(-0.08f, 0.08f); val rcy = r(-0.08f, 0.08f)
     val pool = mutableListOf<Neuron>()
-    while (pool.size < MAX_NEURONS) {
-        val x = rnd.nextFloat() * 2f - 1f
-        val y = rnd.nextFloat() * 2f - 1f
-        val left = x < 0
-        val dx = (x - if (left) lcx else rcx) / (if (left) lrx else rrx)
-        val dy = (y - if (left) lcy else rcy) / (if (left) lry else rry)
-        if (abs(x) > 0.05f && dx * dx + dy * dy <= 1f) pool += Neuron(x, y)
-    }
     fun d2(a: Neuron, b: Neuron) = (a.x - b.x) * (a.x - b.x) + (a.y - b.y) * (a.y - b.y)
+    fun candidate(): Neuron {
+        while (true) {
+            val x = rnd.nextFloat() * 2f - 1f
+            val y = rnd.nextFloat() * 2f - 1f
+            val left = x < 0
+            val dx = (x - if (left) lcx else rcx) / (if (left) lrx else rrx)
+            val dy = (y - if (left) lcy else rcy) / (if (left) lry else rry)
+            if (abs(x) > 0.05f && dx * dx + dy * dy <= 1f) return Neuron(x, y)
+        }
+    }
+    // Dari beberapa calon dipilih yang paling jauh dari neuron lain: jarak merata, tidak menggumpal di satu tempat.
+    while (pool.size < MAX_NEURONS) {
+        var pick = candidate(); var far = pool.minOfOrNull { d2(it, pick) } ?: 9f
+        repeat(5) {
+            val c = candidate(); val d = pool.minOfOrNull { d2(it, c) } ?: 9f
+            if (d > far) { pick = c; far = d }
+        }
+        pool += pick
+    }
     val order = mutableListOf<Neuron>()
     // inti: titik acak di dalam tiap belahan (jumlah & letak berbeda tiap sesi)
     repeat(START_NEURONS) { k ->
         val left = k % 2 == 0
-        val target = Neuron((if (left) lcx else rcx) + r(-0.25f, 0.25f), (if (left) lcy else rcy) + r(-0.4f, 0.4f))
+        val target = Neuron((if (left) lcx else rcx) + r(-0.25f, 0.25f), (if (left) lcy else rcy) + r(-0.55f, 0.55f))
         pool.minByOrNull { d2(it, target) }?.let { order += it; pool.remove(it) }
     }
     val best = MutableList(pool.size) { i -> order.minOf { d2(pool[i], it) } }
@@ -525,99 +540,120 @@ internal fun buildNeuralNet(seed: Int): NeuralNet {
     return NeuralNet(order, syn)
 }
 
-/** Panjang ekor cahaya (jumlah titik jejak) tiap sinyal. */
-private const val TRAIL = 9
-
-/** Satu impuls saraf yang mengalir di sepanjang sinaps; [big] = gelembung cahaya (putih/merah), sisanya percikan. */
-internal class Spark(var from: Int, var to: Int, val color: Color, val big: Boolean) {
+/** Satu impuls saraf yang merambat di sepanjang sinaps; [big] = gelembung cahaya (putih/merah), sisanya percikan. */
+internal class Spark(var from: Int, var to: Int, val colorIdx: Int, var power: Float) {
     var p = 0f                     // posisi di sinaps saat ini (0 = neuron asal, 1 = tujuan)
     var life = 0f                  // muncul perlahan (0→1)
     var dying = -1f                // >=0: sedang memudar sebelum dihapus
-    val tx = FloatArray(TRAIL)     // jejak (koordinat jaringan), terbaru di indeks head
-    val ty = FloatArray(TRAIL)
-    var head = -1
-    var count = 0
-    var sampleAcc = 0f
+    val big get() = colorIdx >= 2
 }
 
+private const val REFRACTORY = 0.85f     // dtk: neuron yang baru menembak "kelelahan" (redup, tidak bisa menembak lagi)
+private const val MAX_SPARKS = 46
+
 /**
- * Simulasi impuls saraf: tiap sinyal bergerak dengan kecepatan tetap di sepanjang sinaps, setibanya di neuron
- * melanjutkan ke sinaps tetangga (tidak melompat), meninggalkan ekor cahaya; neuron yang dilewati menyala lalu
- * meredup perlahan. Dijalankan per frame dari LiveBrain.
+ * Simulasi impuls saraf: neuron yang tersulut ([excite]) menembak ke BEBERAPA cabang sekaligus, tiap tetangga yang
+ * dicapai ikut menembak dengan tenaga lebih kecil → gelombang menyebar lalu padam sendiri. Sesudah menembak, neuron
+ * masuk masa refrakter ([fatigue]): menyala, lalu lebih redup dari biasa, lalu pulih. Tanpa teks pun ada letupan
+ * spontan yang jarang (otak istirahat). Dijalankan per frame dari NeuralScene.
  */
 internal class NeuroSim(private val net: NeuralNet, seed: Int) {
     private val rnd = kotlin.random.Random(seed)
     val sparks = ArrayList<Spark>()
     val glow = FloatArray(net.neurons.size)
-    private val adj: Array<MutableList<Int>> = Array(net.neurons.size) { mutableListOf() }
-    private var spawnAcc = 0f
+    /** 1 = baru menembak … 0 = pulih. */
+    val fatigue = FloatArray(net.neurons.size)
+    /** Sisa cahaya di sinaps yang baru dilewati impuls. */
+    val trace = FloatArray(net.synapses.size)
+    private val adj: Array<IntArray>
+    private val edge: Array<IntArray>
+    private var restAcc = 0f
     private var made = 0
 
     init {
-        net.synapses.forEach { (a, b) -> adj[a] += b; adj[b] += a }
+        val a = Array(net.neurons.size) { ArrayList<Int>() }
+        val e = Array(net.neurons.size) { ArrayList<Int>() }
+        net.synapses.forEachIndexed { k, (i, j) -> a[i] += j; a[j] += i; e[i] += k; e[j] += k }
+        adj = Array(a.size) { a[it].toIntArray() }
+        edge = Array(e.size) { e[it].toIntArray() }
     }
 
     private fun ready(i: Int, visible: Int, time: Float) = i < visible && time - birthTime(i) >= POP_SECS
 
-    private fun pickNext(at: Int, prev: Int, visible: Int, time: Float): Int {
-        val opts = adj[at].filter { it != prev && ready(it, visible, time) }
-        if (opts.isNotEmpty()) return opts[rnd.nextInt(opts.size)]
-        return if (ready(prev, visible, time)) prev else -1  // ujung cabang: berbalik
-    }
-
-    private fun spawn(visible: Int, time: Float) {
-        repeat(6) {
-            val a = rnd.nextInt(visible)
-            if (!ready(a, visible, time)) return@repeat
-            val b = pickNext(a, -1, visible, time)
-            if (b < 0) return@repeat
-            val big = made % 3 == 2
-            val col = if (big) (if (rnd.nextBoolean()) NeuroW else NeuroR) else (if (rnd.nextBoolean()) NeuroB else NeuroA)
-            sparks += Spark(a, b, col, big)
-            made++
-            return
+    /** Neuron [i] menembak ke paling banyak [branches] cabang (selain asal impuls [prev]). */
+    private fun fire(i: Int, prev: Int, power: Float, branches: Int, visible: Int, time: Float) {
+        glow[i] = minOf(1f, glow[i] + 0.35f + 0.65f * power)
+        fatigue[i] = 1f
+        val n = adj[i].size
+        val start = rnd.nextInt(n)
+        var left = branches
+        for (k in 0 until n) {
+            if (left == 0 || sparks.size >= minOf(MAX_SPARKS, 5 + visible / 3)) return
+            val to = adj[i][(start + k) % n]
+            if (to == prev || !ready(to, visible, time)) continue
+            sparks += Spark(i, to, if (made++ % 3 == 2) 2 + rnd.nextInt(2) else rnd.nextInt(2), power)
+            left--
         }
     }
 
-    fun step(dt: Float, visible: Int, time: Float) {
+    /** Impuls dari luar (teks baru tiba): [count] neuron acak tersulut dengan tenaga [power] 0..1. */
+    fun excite(count: Int, power: Float, branches: Int, visible: Int, time: Float) {
+        repeat(count) {
+            for (attempt in 0 until 6) {
+                val i = rnd.nextInt(visible)
+                if (!ready(i, visible, time) || fatigue[i] > 0.4f) continue
+                fire(i, -1, power, branches, visible, time)
+                break
+            }
+        }
+    }
+
+    /** [rest] = seberapa sering letupan spontan (1 = biasa, 0 = tidak ada). */
+    fun step(dt: Float, visible: Int, time: Float, rest: Float = 1f) {
         val decay = kotlin.math.exp(-dt * 2.2f)
-        for (i in glow.indices) glow[i] *= decay
-        val target = (3 + visible / 4).coerceAtMost(30)
-        spawnAcc += dt
-        if (sparks.size < target && spawnAcc >= 0.18f) { spawnAcc = 0f; spawn(visible, time) }
-        val it = sparks.iterator()
-        while (it.hasNext()) {
-            val s = it.next()
+        for (i in glow.indices) { glow[i] *= decay; if (fatigue[i] > 0f) fatigue[i] = maxOf(0f, fatigue[i] - dt / REFRACTORY) }
+        val fade = kotlin.math.exp(-dt * 1.9f)
+        for (k in trace.indices) trace[k] *= fade
+        restAcc += dt * rest
+        if (restAcc >= 0.16f) { restAcc = -0.2f * rnd.nextFloat(); excite(1, 0.45f + 0.3f * rnd.nextFloat(), 1, visible, time) }
+        var k = 0
+        while (k < sparks.size) {
+            val s = sparks[k]
             if (s.dying >= 0f) {
-                s.dying += dt * 2.5f
-                if (s.dying >= 1f) it.remove()
+                s.dying += dt * 4f
+                if (s.dying >= 1f) sparks.removeAt(k) else k++
                 continue
             }
-            s.life = minOf(1f, s.life + dt * 2.5f)
+            k++
+            s.life = minOf(1f, s.life + dt * 6f)
             val a = net.neurons[s.from]; val b = net.neurons[s.to]
             val len = kotlin.math.hypot(b.x - a.x, b.y - a.y).coerceAtLeast(0.03f)
-            val speed = if (s.big) 0.42f else 0.75f  // satuan jaringan per detik: cepat tapi tetap terbaca
-            s.p += dt * speed / len
-            s.sampleAcc += dt
-            if (s.sampleAcc >= 0.022f || s.count == 0) {
-                s.sampleAcc = 0f
-                val q = s.p.coerceAtMost(1f)
-                s.head = (s.head + 1) % TRAIL
-                s.tx[s.head] = a.x + (b.x - a.x) * q
-                s.ty[s.head] = a.y + (b.y - a.y) * q
-                s.count = minOf(TRAIL, s.count + 1)
-            }
-            if (s.p >= 1f) {
-                glow[s.to] = minOf(1f, glow[s.to] + if (s.big) 0.9f else 0.55f)
-                val next = pickNext(s.to, s.from, visible, time)
-                if (next < 0 || rnd.nextFloat() < 0.05f) { s.dying = 0f; continue }  // sesekali padam alami
-                s.from = s.to
-                s.to = next
-                s.p = (s.p - 1f).coerceIn(0f, 0.5f)
+            s.p += dt * (0.5f + 0.55f * s.power) / len          // satuan jaringan per detik: cepat tapi tetap terbaca
+            if (s.p >= 1f) arrive(s, visible, time)
+        }
+    }
+
+    private fun arrive(s: Spark, visible: Int, time: Float) {
+        val at = s.to; val prev = s.from
+        for (i in adj[at].indices) if (adj[at][i] == prev) trace[edge[at][i]] = minOf(1f, trace[edge[at][i]] + 0.5f + 0.5f * s.power)
+        val power = s.power * 0.86f - 0.03f
+        var next = -1
+        if (fatigue[at] < 0.4f && power >= 0.14f && rnd.nextFloat() >= 0.04f) {  // selain itu: neuron lelah / tenaga habis
+            val opts = adj[at]; val start = rnd.nextInt(opts.size)
+            for (o in opts.indices) {
+                val c = opts[(start + o) % opts.size]
+                if (c != prev && ready(c, visible, time)) { next = c; break }
             }
         }
-        // terlalu banyak (mis. jaringan baru saja penuh)? padamkan yang tertua perlahan
-        if (sparks.count { it.dying < 0f } > target + 3) sparks.firstOrNull { it.dying < 0f }?.dying = 0f
+        if (next < 0) {  // padam di sini
+            glow[at] = minOf(1f, glow[at] + 0.3f * s.power)
+            s.p = 1f; s.dying = 0f
+            return
+        }
+        // Impuls yang sama lanjut ke satu cabang; bila tenaganya masih besar, neuron juga menembak ke cabang lain.
+        if (power > 0.5f && rnd.nextFloat() < power) fire(at, prev, power * 0.8f, 1, visible, time)
+        else { glow[at] = minOf(1f, glow[at] + 0.35f + 0.5f * power); fatigue[at] = 1f }
+        s.from = at; s.to = next; s.power = power; s.p = 0f
     }
 }
 
@@ -634,79 +670,117 @@ fun LiveBrain(task: AgentTask, m: LiveMode.Thinking) {
     }
 }
 
-/** Gaya "Jaringan neuron" (perilaku sama seperti sebelum 1.27.0): jaringan tumbuh + impuls saraf. */
+/** Keadaan adegan neuron: waktu tumbuh (lebih cepat saat teks mengalir), posisi per frame, dan pemicu impuls. */
+private class NeuralStage(val net: NeuralNet, seed: Int) {
+    val sim = NeuroSim(net, seed)
+    var time = 10f                          // mulai dari ±25 neuron: sudah berbentuk, masih jauh dari penuh
+    /** Detik sejak tampil: neuron awal muncul beruntun, tidak serempak. */
+    var intro = 0f
+    val x = FloatArray(net.neurons.size)
+    val y = FloatArray(net.neurons.size)
+    private var lastT = -1f
+    private var ticks = 0
+    private var arrivals = 0
+    private var ahas = 0
+
+    fun step(life: ThinkLife) {
+        if (lastT < 0f) { ticks = life.ticks; arrivals = life.arrivals; ahas = life.ahas }
+        val dt = if (lastT < 0f) 0f else (life.t - lastT).coerceIn(0f, 0.1f)
+        lastT = life.t
+        if (dt <= 0f) return
+        time += dt * (0.8f + 1.4f * life.energy); intro += dt
+        val visible = grownCount(time)
+        // Kiriman teks menyulut beberapa pusat sekaligus; tiap token satu letupan kecil; akhir kalimat = gelombang besar.
+        if (arrivals != life.arrivals) {
+            arrivals = life.arrivals
+            sim.excite(1 + (2.4f * life.lastStrength).toInt(), 0.6f + 0.4f * life.lastStrength, 3, visible, time)
+        }
+        if (ticks != life.ticks) { ticks = life.ticks; sim.excite(1, 0.6f, 2, visible, time) }
+        if (ahas != life.ahas) { ahas = life.ahas; sim.excite(4, 1f, 4, visible, time) }
+        sim.step(dt, visible, time, 0.24f + 0.16f * life.energy - 0.17f * life.drowsy)
+    }
+
+    /** Seberapa tumbuh neuron [i], 0..1. */
+    fun grown(i: Int) = minOf((time - birthTime(i)) / POP_SECS, (intro - i * 0.05f) / POP_SECS).coerceIn(0f, 1f)
+
+    /** Hapus animasi: jaringan setengah tumbuh dengan beberapa impuls di jalan. */
+    fun settle() {
+        time = 55f; intro = 99f
+        val n = grownCount(time)
+        repeat(150) { if (it % 20 == 0) sim.excite(1, 0.95f, 3, n, time); sim.step(1f / 60f, n, time) }
+    }
+}
+
+/** Gaya "Jaringan neuron": jaringan tumbuh melayang pelan; teks yang tiba menyulut gelombang impuls yang bercabang. */
 @Composable
-internal fun NeuralScene(modifier: Modifier) {
+internal fun NeuralScene(c: ThinkClock, reduce: Boolean, modifier: Modifier) {
     // Bentuk jaringan baru tiap sesi berpikir (adegan masuk-ulang → seed baru).
     val seed = remember { kotlin.random.Random.nextInt() }
     val net = remember(seed) { buildNeuralNet(seed) }
-    val sim = remember(net) { NeuroSim(net, seed) }
-    // Waktu berjalan terus per frame; simulasi impuls ikut maju dengan selisih waktu antar-frame.
-    val time by androidx.compose.runtime.produceState(0f) {
-        val start = androidx.compose.runtime.withFrameMillis { it }
-        var last = start
-        while (true) androidx.compose.runtime.withFrameMillis { now ->
-            val dt = ((now - last) / 1000f).coerceIn(0f, 0.05f)
-            last = now
-            value = (now - start) / 1000f
-            sim.step(dt, grownCount(value), value)
-        }
-    }
-    val NEURONS = net.neurons
-    val SYNAPSES = net.synapses
-    // Jaringan tumbuh: mulai sedikit neuron, makin lama berpikir makin banyak (sampai berpikir selesai).
-    // Tiap sesi berpikir baru, adegan masuk-ulang → time mulai 0 lagi → kembali dari sedikit.
-    val visible = grownCount(time)
+    val stage = remember(c, net) { NeuralStage(net, seed).also { if (reduce) it.settle() } }
+    val glows = remember { Array(NEURON_COLORS.size) { Glow(neuronColor(it)) } }
+    val sparkGlow = remember { Array(SPARK_COLORS.size) { Glow(SPARK_COLORS[it]) } }
+    val aura = remember { Glow(NeuroA) }
     Canvas(modifier) {
-        val cx = size.width / 2
-        val cy = size.height / 2
-        val sx = size.width * 0.40f
-        val sy = size.height * 0.42f
-        fun pos(n: Neuron) = Offset(cx + n.x * sx, cy + n.y * sy)
-        fun pop(i: Int) = ((time - birthTime(i)) / POP_SECS).coerceIn(0f, 1f)
-        val breathe = 0.5f + 0.5f * sin(time * 1.6f)
+        c.frame.longValue  // berlangganan frame (hanya menggambar ulang)
+        val life = c.life; val sim = stage.sim
+        stage.step(life)
+        val time = stage.time; val visible = grownCount(time)
+        val dp1 = 1.dp.toPx()
+        val zoom = 1f + 0.022f * life.breath + 0.02f * life.burst.x
+        val cx = size.width / 2 + 5f * dp1 * lifeDrift(life.t * 0.16f, life.seed + 1)
+        val cy = size.height / 2 + 4f * dp1 * lifeDrift(life.t * 0.18f, life.seed + 2)
+        val sx = size.width * 0.40f * zoom; val sy = size.height * 0.42f * zoom
+        val nx = stage.x; val ny = stage.y
+        for (i in 0 until visible) {  // tiap neuron melayang sedikit sendiri-sendiri
+            val n = net.neurons[i]
+            nx[i] = cx + n.x * sx + 2.6f * dp1 * lifeNoise(life.t * 0.42f + i * 3.7f, 11)
+            ny[i] = cy + n.y * sy + 2.6f * dp1 * lifeNoise(life.t * 0.38f + i * 3.7f, 12)
+        }
         val fullness = visible.toFloat() / MAX_NEURONS
-        // aura ikut membesar & menguat seiring jaringan bertambah
-        val auraR = sx * (0.55f + 0.75f * fullness)
-        drawCircle(Brush.radialGradient(listOf(NeuroA.copy(alpha = 0.16f + 0.14f * fullness + 0.06f * breathe), Color.Transparent),
-                                        Offset(cx, cy), auraR), auraR, Offset(cx, cy))
-        // sinaps: garis memanjang dari induk ke neuron baru saat neuron itu tumbuh
-        SYNAPSES.forEach { (a, b) ->
-            if (b < visible) {
-                val g = pop(b)
-                val pa = pos(NEURONS[a]); val pb = pos(NEURONS[b])
-                val end = Offset(pa.x + (pb.x - pa.x) * g, pa.y + (pb.y - pa.y) * g)
-                drawLine(Brush.linearGradient(listOf(neuronColor(a).copy(alpha = 0.32f), neuronColor(b).copy(alpha = 0.22f)), pa, pb),
-                         pa, end, strokeWidth = 1.1.dp.toPx())
-            }
+        withTransform({ translate(cx, cy); scale(1.35f, 0.9f, Offset.Zero) }) {
+            glow(aura, 0f, 0f, size.height * (0.42f + 0.24f * fullness),
+                 0.14f + 0.08f * fullness + 0.08f * life.breath + 0.20f * life.pulse)
         }
-        // neuron: yang baru tumbuh berkilat (pop-in); yang dilewati impuls menyala lalu meredup perlahan
+        // sinaps: memanjang saat neuron baru tumbuh, menyala setelah dilewati impuls
+        for (k in net.synapses.indices) {
+            val (a, b) = net.synapses[k]
+            if (b >= visible) continue
+            val g = stage.grown(b)
+            val tr = sim.trace[k]
+            val end = Offset(nx[a] + (nx[b] - nx[a]) * g, ny[a] + (ny[b] - ny[a]) * g)
+            drawLine(neuronColor(b), Offset(nx[a], ny[a]), end, (0.9f + 1.0f * tr) * dp1, alpha = 0.17f + 0.55f * tr)
+        }
+        // neuron: menyala saat menembak, lalu lebih redup dari biasa selama masa refrakter
         for (i in 0 until visible) {
-            val p = pos(NEURONS[i])
-            val g = pop(i)
-            val glow = maxOf(sim.glow[i], if (g < 1f) 1f - g else 0f)
-            val base = neuronColor(i)
-            if (glow > 0.02f) drawCircle(Brush.radialGradient(listOf(base.copy(alpha = 0.45f * glow), base.copy(alpha = 0f)), p,
-                                                              12.dp.toPx() * (0.6f + 0.5f * glow)),
-                                         12.dp.toPx() * (0.6f + 0.5f * glow), p)
-            drawCircle(base.copy(alpha = (0.55f + 0.45f * glow) * g), (2.0f + 1.4f * glow).dp.toPx() * (0.4f + 0.6f * g), p)
+            val g = stage.grown(i)
+            if (g <= 0f) continue
+            val lit = maxOf(sim.glow[i], if (g < 1f) 1f - g else 0f)
+            if (lit > 0.03f) glow(glows[i % NEURON_COLORS.size], nx[i], ny[i], dp1 * (7f + 11f * lit), 0.75f * lit)
+            val r = 1.5f + 1.1f * hash01(seed, i)               // badan sel tidak seragam
+            val alpha = (0.62f + 0.38f * lit - 0.34f * sim.fatigue[i] * (1f - lit)).coerceIn(0.15f, 1f)
+            drawCircle(neuronColor(i), (r + 1.5f * lit) * dp1 * (0.4f + 0.6f * g), Offset(nx[i], ny[i]), alpha = alpha * g)
+            if (lit > 0.45f) drawCircle(Color.White, r * 0.62f * dp1, Offset(nx[i], ny[i]), alpha = lit * 0.9f)
         }
-        // impuls saraf: ekor cahaya seperti komet + kepala bercahaya; gelembung putih/merah lebih besar
-        sim.sparks.forEach { sp ->
-            val fade = sp.life * (if (sp.dying >= 0f) 1f - sp.dying else 1f)
-            if (fade <= 0f || sp.count == 0) return@forEach
-            val r = (if (sp.big) 3.4f else 2.1f).dp.toPx()
-            for (j in 0 until sp.count) {  // j = 0 terlama … count-1 terbaru
-                val idx = (sp.head - (sp.count - 1 - j) + TRAIL) % TRAIL
-                val t = (j + 1f) / sp.count
-                drawCircle(sp.color.copy(alpha = 0.32f * t * t * fade),
-                           r * (0.35f + 0.55f * t), Offset(cx + sp.tx[idx] * sx, cy + sp.ty[idx] * sy))
+        // impuls: ekor cahaya di sepanjang sinaps + kepala bercahaya
+        for (k in sim.sparks.indices) {
+            val sp = sim.sparks[k]
+            val fade = sp.life * (if (sp.dying >= 0f) 1f - sp.dying else 1f) * (0.45f + 0.55f * sp.power)
+            if (fade <= 0.02f || stage.grown(maxOf(sp.from, sp.to)) < 1f) continue
+            val col = SPARK_COLORS[sp.colorIdx]
+            val ax = nx[sp.from]; val ay = ny[sp.from]
+            val bx = nx[sp.to] - ax; val by = ny[sp.to] - ay
+            val p = sp.p.coerceIn(0f, 1f)
+            val r = (if (sp.big) 2.9f else 2.2f) * dp1 * (0.7f + 0.5f * sp.power)
+            val tail = (0.62f * p).coerceAtMost(0.55f)
+            for (j in 0 until 3) {
+                val q0 = p - tail * (j + 1) / 3f; val q1 = p - tail * j / 3f
+                drawLine(col, Offset(ax + bx * q0, ay + by * q0), Offset(ax + bx * q1, ay + by * q1), r * (1.3f - 0.36f * j),
+                         StrokeCap.Round, alpha = fade * (0.75f - 0.25f * j))
             }
-            val hp = Offset(cx + sp.tx[sp.head] * sx, cy + sp.ty[sp.head] * sy)
-            drawCircle(Brush.radialGradient(listOf(sp.color.copy(alpha = 0.55f * fade), sp.color.copy(alpha = 0f)), hp, r * 3.2f),
-                       r * 3.2f, hp)
-            drawCircle(sp.color.copy(alpha = 0.95f * fade), r * 0.8f, hp)
-            if (sp.big) drawCircle(Color.White.copy(alpha = 0.85f * fade), r * 0.38f, Offset(hp.x - r * 0.18f, hp.y - r * 0.18f))
+            val hx = ax + bx * p; val hy = ay + by * p
+            glow(sparkGlow[sp.colorIdx], hx, hy, r * 4.2f, 0.8f * fade)
+            drawCircle(Color.White, r * 0.62f, Offset(hx, hy), alpha = fade)
         }
     }
 }

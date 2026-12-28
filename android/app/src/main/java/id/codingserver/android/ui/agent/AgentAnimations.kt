@@ -167,31 +167,18 @@ private fun DrawScope.halo(color: Color, pulse: Float) {
     drawCircle(color.copy(alpha = 0.14f), radius = r * 0.78f)
 }
 
+/** Berpikir: robot mini dari gaya "Karakter hidup" (berkedip, melirik, antena menyala) di dalam lingkaran status. */
 @Composable
 private fun ThinkingAnim(color: Color) {
-    val tr = rememberInfiniteTransition(label = "think")
-    val t by tr.animateFloat(0f, 1f, infiniteRepeatable(tween(1400, easing = LinearEasing)), label = "t")
-    val pulse by tr.animateFloat(0f, 1f, infiniteRepeatable(tween(900, easing = FastOutSlowInEasing), RepeatMode.Reverse), label = "p")
+    val reduce = rememberReduceMotion()
+    val clock = remember(reduce) { ThinkClock(ThinkLife(71).also { it.alwaysBusy = true; if (reduce) it.settle() }) }
+    val rig = remember(clock) { RobotRig(71) }
+    val skin = remember(color) { RobotSkin(color) }
+    RunThinkClock(clock, reduce)
     Canvas(Modifier.fillMaxSize()) {
-        val s = size.minDimension
-        val c = center
-        halo(color, pulse)
-        // Gelembung pikiran
-        drawCircle(color, radius = s * 0.30f, center = c, style = Stroke(s * 0.035f))
-        drawCircle(color.copy(alpha = 0.7f), radius = s * 0.045f, center = c + Offset(-s * 0.24f, s * 0.30f))
-        drawCircle(color.copy(alpha = 0.5f), radius = s * 0.028f, center = c + Offset(-s * 0.33f, s * 0.40f))
-        // Tiga titik melompat bergantian
-        for (i in 0..2) {
-            val ph = ((t - i * 0.18f) % 1f + 1f) % 1f
-            val jump = max(0f, sin(ph * 2 * PI.toFloat())) * s * 0.08f
-            drawCircle(color, radius = s * 0.045f, center = Offset(c.x + (i - 1) * s * 0.13f, c.y - jump))
-        }
-        // Percikan ide yang mengorbit
-        for (k in 0..1) {
-            val a = (t + k * 0.5f) * 2 * PI.toFloat()
-            val p = c + Offset(cos(a) * s * 0.42f, sin(a) * s * 0.42f)
-            sparkle(p, s * 0.05f * (0.6f + 0.4f * pulse), color.copy(alpha = 0.9f))
-        }
+        clock.frame.longValue  // berlangganan frame (hanya menggambar ulang)
+        halo(color, clock.life.breath)
+        miniRobot(clock.life, rig, skin)
     }
 }
 
