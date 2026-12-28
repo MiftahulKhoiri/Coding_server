@@ -1,28 +1,21 @@
 package id.codingserver.android.ui.monitor
 
-import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.CheckCircle
 import androidx.compose.material.icons.outlined.Circle
 import androidx.compose.material.icons.outlined.Lock
-import androidx.compose.material3.AlertDialog
-import androidx.compose.material3.Button
-import androidx.compose.material3.Card
 import androidx.compose.material3.Checkbox
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Text
-import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -42,7 +35,13 @@ import id.codingserver.android.data.api.RuntimeInstall
 import id.codingserver.android.data.api.RuntimeJob
 import id.codingserver.android.data.api.Runtimes
 import id.codingserver.android.data.api.apiCall
-import id.codingserver.android.ui.theme.OkGreen
+import id.codingserver.android.ui.common.kit.ConfirmSheet
+import id.codingserver.android.ui.common.kit.ErrorState
+import id.codingserver.android.ui.common.kit.KitTextButton
+import id.codingserver.android.ui.common.kit.PrimaryButton
+import id.codingserver.android.ui.common.kit.SectionCard
+import id.codingserver.android.ui.common.kit.Tone
+import id.codingserver.android.ui.common.kit.toneColors
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 
@@ -80,19 +79,9 @@ fun RuntimesCard(client: ApiClient?, isAdmin: Boolean) {
     }
 
     val running = job?.running == true
-    Card(Modifier.fillMaxWidth()) {
-        Column(Modifier.padding(10.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
-            Row(verticalAlignment = Alignment.CenterVertically) {
-                Column(Modifier.weight(1f)) {
-                    Text("Bahasa pemrograman", style = MaterialTheme.typography.titleSmall)
-                    data?.let { d ->
-                        Text("${d.runtimes.count { it.installed }} dari ${d.runtimes.size} terpasang · ${d.arch} · RAM ${d.memory_mb} MB",
-                            style = MaterialTheme.typography.bodySmall)
-                    }
-                }
-                OutlinedButton(onClick = { reload++ }, enabled = !running) { Text("Periksa ulang") }
-            }
-            error?.let { Text(it, color = MaterialTheme.colorScheme.error, style = MaterialTheme.typography.bodySmall) }
+    SectionCard("Bahasa pemrograman", supporting = data?.let { d -> "${d.runtimes.count { it.installed }} dari ${d.runtimes.size} terpasang" },
+                action = { KitTextButton("Periksa ulang", { reload++ }, enabled = !running) }) {
+            error?.let { ErrorState(it) { reload++ } }
 
             data?.runtimes?.forEach { r ->
                 RuntimeRow(
@@ -115,39 +104,28 @@ fun RuntimesCard(client: ApiClient?, isAdmin: Boolean) {
                 Row(verticalAlignment = Alignment.CenterVertically) {
                     Text(if (chosen.isEmpty()) "Centang bahasa yang mau dipasang" else "Dipilih: ${chosen.size}",
                         style = MaterialTheme.typography.bodySmall, modifier = Modifier.weight(1f))
-                    Button(enabled = chosen.isNotEmpty() && !running && client != null, onClick = {
-                        val c = client ?: return@Button
+                    PrimaryButton("Pasang", enabled = chosen.isNotEmpty() && !running && client != null, onClick = {
+                        val c = client ?: return@PrimaryButton
                         val ids = chosen.toList()
                         scope.launch {
                             apiCall { c.api.installRuntimes(RuntimeInstall(ids)) }
                                 .onSuccess { job = it; chosen.clear(); error = null }
                                 .onFailure { error = it.message }
                         }
-                    }) { Text("Instal") }
+                    })
                 }
             }
 
             job?.let { JobPanel(it) }
-        }
     }
 
     confirmRemove?.let { r ->
-        AlertDialog(
-            onDismissRequest = { confirmRemove = null },
-            title = { Text("Hapus ${r.language}?") },
-            text = { Text("Runtime yang dipasang dari aplikasi akan dihapus dari server. Proyek ${r.language} tidak bisa " +
-                "dijalankan sampai dipasang lagi. File proyek tidak ikut terhapus.") },
-            confirmButton = {
-                TextButton(onClick = {
-                    val c = client
-                    confirmRemove = null
-                    if (c != null) scope.launch {
-                        apiCall { c.api.removeRuntime(r.engine_id) }.onSuccess { job = it }.onFailure { error = it.message }
-                    }
-                }) { Text("Hapus", color = MaterialTheme.colorScheme.error) }
-            },
-            dismissButton = { TextButton(onClick = { confirmRemove = null }) { Text("Batal") } },
-        )
+        ConfirmSheet("Hapus ${r.language}?", "Proyek ${r.language} tidak bisa dijalankan sampai dipasang lagi. File proyek tidak ikut terhapus.",
+            "Hapus ${r.language}", onDismiss = { confirmRemove = null }, onConfirm = {
+                client?.let { c ->
+                    scope.launch { apiCall { c.api.removeRuntime(r.engine_id) }.onSuccess { job = it }.onFailure { error = it.message } }
+                }
+            })
     }
 }
 
@@ -158,7 +136,7 @@ private fun RuntimeRow(
 ) {
     Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.fillMaxWidth()) {
         when {
-            r.installed -> Icon(Icons.Filled.CheckCircle, contentDescription = "Terpasang", tint = OkGreen,
+            r.installed -> Icon(Icons.Filled.CheckCircle, contentDescription = "Terpasang", tint = toneColors(Tone.OK).fg,
                 modifier = Modifier.size(22.dp))
             isAdmin && r.installable -> Checkbox(checked = checked, enabled = enabled, onCheckedChange = onCheck)
             r.installable -> Icon(Icons.Outlined.Circle, contentDescription = "Belum terpasang",
@@ -180,7 +158,7 @@ private fun RuntimeRow(
                 else -> "Belum tersedia untuk arsitektur server ini"
             }
             Text(sub, style = MaterialTheme.typography.bodySmall,
-                color = if (r.installed) OkGreen else MaterialTheme.colorScheme.onSurfaceVariant)
+                color = MaterialTheme.colorScheme.onSurfaceVariant)
             if (!r.installed && r.warning != null) {
                 Text(r.warning, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.error)
             }
@@ -195,10 +173,10 @@ private fun RuntimeRow(
         }
         val tools = r.editor_tools
         if (isAdmin && r.installed && tools != null && !(tools.lsp_ok && tools.format_ok)) {
-            TextButton(enabled = enabled, onClick = onTools) { Text("Pasang alat") }
+            KitTextButton("Pasang alat", onTools, enabled = enabled)
         }
         if (isAdmin && r.installed && r.managed) {
-            TextButton(enabled = enabled, onClick = onRemove) { Text("Hapus") }
+            KitTextButton("Hapus", onRemove, enabled = enabled, danger = true)
         }
     }
 }
@@ -215,7 +193,7 @@ private fun JobPanel(j: RuntimeJob) {
         else -> {
             val failed = j.results.filterValues { !it.ok }
             Text(if (failed.isEmpty()) "Selesai: ${j.engine_ids.joinToString()}" else "Selesai dengan kegagalan",
-                color = if (failed.isEmpty()) OkGreen else MaterialTheme.colorScheme.error,
+                color = if (failed.isEmpty()) toneColors(Tone.OK).fg else MaterialTheme.colorScheme.error,
                 style = MaterialTheme.typography.bodyMedium)
             failed.forEach { (id, res) ->
                 Text("$id: ${res.error ?: "gagal"}", color = MaterialTheme.colorScheme.error, style = MaterialTheme.typography.bodySmall)
