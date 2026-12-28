@@ -156,6 +156,11 @@ class AppViewModel(application: Application) : AndroidViewModel(application) {
     val openRoute: StateFlow<String?> = _openRoute.asStateFlow()
     fun requestRoute(route: String) { _openRoute.value = route }
 
+    /** Halaman Pengaturan yang sedang dibuka (kunci SettingsPage); null = daftar kategori. */
+    private val _settingsPage = MutableStateFlow<String?>(null)
+    val settingsPage: StateFlow<String?> = _settingsPage.asStateFlow()
+    fun selectSettingsPage(key: String?) { _settingsPage.value = key }
+
     /** Folder proyek (relatif) yang diminta dibuka di terminal baru (dari Project Explorer); "" = akar proyek. */
     private val _terminalAt = MutableStateFlow<String?>(null)
     val terminalAt: StateFlow<String?> = _terminalAt.asStateFlow()

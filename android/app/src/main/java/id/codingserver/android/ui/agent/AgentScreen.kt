@@ -111,7 +111,8 @@ fun AgentScreen(vm: AppViewModel, onOpenModels: () -> Unit) {
     val client by vm.client.collectAsState()
     val project by vm.project.collectAsState()
     val target by vm.agentTarget.collectAsState()
-    var selected by remember { mutableStateOf<String?>(null) }
+    // Task yang sedang dilihat tetap terbuka saat pindah tujuan lalu kembali.
+    var selected by androidx.compose.runtime.saveable.rememberSaveable { mutableStateOf<String?>(null) }
 
     // Izin notifikasi (Android 13+) agar pemantau latar belakang bisa memberi kabar task selesai/butuh persetujuan.
     val ctx = LocalContext.current
@@ -132,7 +133,7 @@ fun AgentScreen(vm: AppViewModel, onOpenModels: () -> Unit) {
     val sel = selected
     // Detail task tetap bisa dibuka (mis. dari notifikasi) walau proyeknya belum/berbeda dibuka.
     if (sel != null) { TaskDetail(vm, c, p?.id ?: "", sel, onBack = { selected = null }); return }
-    if (p == null) { Text("Buka proyek dulu untuk memakai AI Agent.", Modifier.padding(16.dp)); return }
+    if (p == null) { id.codingserver.android.ui.common.kit.NoProjectState(); return }
     TaskList(vm, c, p.id, p.name, onOpen = { selected = it }, onOpenModels = onOpenModels)
 }
 

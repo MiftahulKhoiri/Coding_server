@@ -22,18 +22,17 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.AutoFixHigh
 import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.Dns
-import androidx.compose.material.icons.filled.PlayArrow
+import androidx.compose.material.icons.filled.Code
 import androidx.compose.material.icons.filled.Psychology
 import androidx.compose.material.icons.filled.Refresh
+import androidx.compose.material.icons.filled.StopCircle
 import androidx.compose.material.icons.filled.SwapHoriz
 import androidx.compose.material.icons.filled.Terminal
-import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
-import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
@@ -46,11 +45,10 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
@@ -59,15 +57,20 @@ import id.codingserver.android.data.api.Resources
 import id.codingserver.android.data.api.apiCall
 import id.codingserver.android.ui.AppViewModel
 import id.codingserver.android.ui.RunningProcess
-import id.codingserver.android.ui.common.UsageBar
 import id.codingserver.android.ui.common.formatBytes
-import kotlinx.coroutines.delay
+import id.codingserver.android.ui.common.kit.ConfirmSheet
+import id.codingserver.android.ui.common.kit.Kit
+import id.codingserver.android.ui.common.kit.ListRow
+import id.codingserver.android.ui.common.kit.Meter
+import id.codingserver.android.ui.common.kit.PollEffect
+import id.codingserver.android.ui.common.kit.SectionCard
+import id.codingserver.android.ui.common.kit.dangerText
 import kotlinx.coroutines.launch
 
 /**
  * Panel cepat (seperti Quick Settings Android). Semua angka/status dari API yang sama dengan layar aslinya:
  * status server = health loop AppViewModel, model AI = /ai/status (sekali saat panel dibuka), CPU/RAM =
- * /system/resources (seperti Server Monitor, diperbarui tiap 3 dtk HANYA selama panel terbuka), proses =
+ * /system/resources (diperbarui tiap 3 dtk HANYA selama panel terbuka), proses =
  * [AppViewModel.runningProcesses] (diperbarui tiap 5 dtk selama terbuka). Data yang tidak bisa dimuat disembunyikan.
  */
 @Composable
@@ -88,35 +91,24 @@ fun QuickPanel(vm: AppViewModel, onOpen: (String) -> Unit, onClose: () -> Unit) 
     var refresh by remember { mutableIntStateOf(0) }
     var confirmStop by remember { mutableStateOf<RunningProcess?>(null) }
 
-    LaunchedEffect(client) {
+    LaunchedEffect(client, refresh) {
         val c = client ?: return@LaunchedEffect
         apiCall { c.api.aiStatus() }.onSuccess { ai = it }
         aiTried = true
     }
-    LaunchedEffect(client) {
-        val c = client ?: return@LaunchedEffect
-        while (true) {
-            apiCall { c.api.resources() }.onSuccess { res = it }.onFailure { res = null }
-            delay(3000)
-        }
-    }
-    LaunchedEffect(client, refresh) {
-        while (true) {
-            procs = vm.runningProcesses()
-            delay(5000)
-        }
-    }
+    PollEffect(client, everyMs = 3_000) { client?.let { c -> res = apiCall { c.api.resources() }.getOrNull() } }
+    PollEffect(client, refresh, everyMs = 5_000) { procs = vm.runningProcesses() }
 
     val threshold = with(LocalDensity.current) { 40.dp.toPx() }
     Surface(
-        shape = RoundedCornerShape(bottomStart = 28.dp, bottomEnd = 28.dp),
-        color = cs.surface, tonalElevation = 6.dp, shadowElevation = 8.dp,
+        shape = RoundedCornerShape(bottomStart = 28.dp, bottomEnd = 28.dp), color = cs.surfaceContainerLow, shadowElevation = 8.dp,
         modifier = Modifier.fillMaxWidth().heightIn(max = 640.dp),
     ) {
-        Column(Modifier.verticalScroll(rememberScrollState()).padding(16.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+        Column(Modifier.verticalScroll(rememberScrollState()).padding(horizontal = Kit.gutter).padding(bottom = Kit.m),
+               verticalArrangement = Arrangement.spacedBy(Kit.s)) {
             // Judul (geser ke atas untuk menutup)
             Row(
-                Modifier.fillMaxWidth().pointerInput(Unit) {
+                Modifier.fillMaxWidth().padding(top = Kit.xs).pointerInput(Unit) {
                     var total = 0f
                     detectVerticalDragGestures(onDragStart = { total = 0f }) { change, dy ->
                         total += dy
@@ -127,81 +119,57 @@ fun QuickPanel(vm: AppViewModel, onOpen: (String) -> Unit, onClose: () -> Unit) 
                 verticalAlignment = Alignment.CenterVertically,
             ) {
                 Text("Panel cepat", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold,
-                     modifier = Modifier.weight(1f))
+                     modifier = Modifier.weight(1f).padding(start = Kit.xs))
                 IconButton(onClick = { refresh++ }) { Icon(Icons.Default.Refresh, "Muat ulang") }
                 IconButton(onClick = onClose) { Icon(Icons.Default.Close, "Tutup panel") }
             }
 
             // ---- ubin 2 kolom ----
-            val green = MenuGroup.DEVELOPMENT
-            val purple = MenuGroup.AI
             val tiles = buildList {
-                add(QsTile("Server", "${client?.server?.name ?: "-"} · " +
-                    when (online) { true -> "online"; false -> "offline"; null -> "…" },
-                    Icons.Default.Dns, if (online == true) green else null) { onOpen("monitor") })
+                add(QsTile("Server", "${client?.server?.name ?: "-"} ${serverState(online).first.lowercase()}",
+                    Icons.Default.Dns, online == true) { onOpen("monitor") })
                 val aiSub = ai?.let { st ->
                     when (st.status) {
                         "ready" -> st.model ?: "Siap"
                         "loading" -> "Memuat ${st.target ?: ""}".trim()
-                        "error" -> "Gagal"
-                        else -> "Tidak ada model dimuat"
+                        "error" -> "Gagal dimuat"
+                        else -> "Belum ada model"
                     }
                 } ?: if (aiTried) "Buka" else "…"
-                add(QsTile("Model AI", aiSub, Icons.Default.Psychology, if (ai?.status == "ready") green else null) { onOpen("ai_models") })
+                add(QsTile("Model AI", aiSub, Icons.Default.Psychology, ai?.status == "ready") { onOpen("ai_models") })
                 if (HomeMenu.isAllowed("agent", perms)) {
                     val n = procs?.count { it.kind == RunningProcess.Kind.AGENT }
-                    add(QsTile("AI Agent", when { n == null -> "…"; n > 0 -> "Berjalan ($n)"; else -> "Diam" },
-                        Icons.Default.AutoFixHigh, if ((n ?: 0) > 0) purple else null) { onOpen("agent") })
+                    add(QsTile("AI Agent", when { n == null -> "…"; n > 0 -> "$n berjalan"; else -> "Tidak ada tugas" },
+                        Icons.Default.AutoFixHigh, (n ?: 0) > 0) { onOpen("agent") })
                 }
-                if (HomeMenu.isAllowed("terminal", perms))
-                    add(QsTile("Terminal", "Buka", Icons.Default.Terminal, null) { onOpen("terminal") })
+                if (HomeMenu.isAllowed("terminal", perms)) add(QsTile("Terminal", "Buka", Icons.Default.Terminal, false) { onOpen("terminal") })
                 val file = tabs.firstOrNull { it.id == activeId }?.name
-                add(QsTile("Jalankan", file ?: "Tidak ada file aktif", Icons.Default.PlayArrow, null) { onOpen("editor") })
-                add(QsTile("Ganti server", "Koneksi Server", Icons.Default.SwapHoriz, null) { onOpen("servers") })
+                add(QsTile("Editor", file ?: "Belum ada file", Icons.Default.Code, false) { onOpen("editor") })
+                add(QsTile("Ganti server", "Daftar server", Icons.Default.SwapHoriz, false) { onOpen("servers") })
             }
             tiles.chunked(2).forEach { row ->
-                Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                Row(horizontalArrangement = Arrangement.spacedBy(Kit.s)) {
                     row.forEach { t -> QsTileView(t, Modifier.weight(1f)) }
                     if (row.size == 1) Spacer(Modifier.weight(1f))
                 }
             }
 
-            // ---- beban server ----
             res?.let { r ->
-                Surface(shape = RoundedCornerShape(20.dp), color = cs.surfaceContainerHigh, modifier = Modifier.fillMaxWidth()) {
-                    Column(Modifier.padding(14.dp)) {
-                        Text("Beban server", style = MaterialTheme.typography.titleSmall)
-                        UsageBar("CPU", r.cpu.percent, "${r.cpu.percent}%")
-                        UsageBar("RAM", r.memory.percent, "${formatBytes(r.memory.used)} / ${formatBytes(r.memory.total)}")
-                    }
+                SectionCard("Beban server") {
+                    Meter("CPU", r.cpu.percent, "${r.cpu.percent}%")
+                    Meter("RAM", r.memory.percent, "${formatBytes(r.memory.used)} dari ${formatBytes(r.memory.total)}")
                 }
             }
 
-            // ---- proses berjalan ----
-            Surface(shape = RoundedCornerShape(20.dp), color = cs.surfaceContainerHigh, modifier = Modifier.fillMaxWidth()) {
-                Column(Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                    Text("Proses berjalan", style = MaterialTheme.typography.titleSmall)
-                    val list = procs
-                    when {
-                        list == null -> Text("Memuat…", style = MaterialTheme.typography.bodySmall, color = cs.onSurfaceVariant)
-                        list.isEmpty() -> Text("Tidak ada proses berjalan", style = MaterialTheme.typography.bodySmall,
-                                               color = cs.onSurfaceVariant)
-                        else -> list.forEach { p ->
-                            Row(verticalAlignment = Alignment.CenterVertically) {
-                                Column(Modifier.weight(1f)) {
-                                    Text(p.title, style = MaterialTheme.typography.bodyMedium, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                                    if (p.detail.isNotBlank()) Text(p.detail, style = MaterialTheme.typography.labelSmall,
-                                                                    color = cs.onSurfaceVariant, maxLines = 1)
-                                }
-                                TextButton(onClick = {
-                                    if (p.kind == RunningProcess.Kind.AGENT) vm.openAgentTask(p.targetId)
-                                    onOpen(p.route)
-                                }) { Text("Lihat") }
-                                TextButton(onClick = { confirmStop = p }) { Text("Hentikan", color = cs.error) }
-                            }
-                        }
-                    }
+            val list = procs
+            SectionCard("Proses berjalan", padded = false,
+                        supporting = when { list == null -> "Memuat…"; list.isEmpty() -> "Tidak ada"; else -> null }) {
+                list.orEmpty().forEach { p ->
+                    ListRow(processTitle(p), supporting = p.detail, titleLines = 1, supportingLines = 1, leading = { ProcessTile(p) },
+                            trailing = { IconButton({ confirmStop = p }) { Icon(Icons.Default.StopCircle, "Hentikan", tint = dangerText()) } },
+                            onClick = { openProcess(vm, p, onOpen) })
                 }
+                if (list.isNullOrEmpty()) Spacer(Modifier.height(Kit.s))
             }
             // pegangan
             Box(Modifier.align(Alignment.CenterHorizontally).width(36.dp).height(4.dp).clip(CircleShape)
@@ -210,50 +178,33 @@ fun QuickPanel(vm: AppViewModel, onOpen: (String) -> Unit, onClose: () -> Unit) 
     }
 
     confirmStop?.let { p ->
-        AlertDialog(
-            onDismissRequest = { confirmStop = null },
-            title = { Text("Hentikan proses?") },
-            text = { Text(p.title) },
-            confirmButton = {
-                TextButton(onClick = {
-                    confirmStop = null
-                    scope.launch {
-                        vm.stopProcess(p).onSuccess { vm.toast("Dihentikan: ${p.title}") }
-                            .onFailure { vm.toast(it.message ?: "Gagal menghentikan") }
-                        refresh++
-                    }
-                }) { Text("Hentikan") }
-            },
-            dismissButton = { TextButton(onClick = { confirmStop = null }) { Text("Batal") } },
-        )
+        ConfirmSheet("Hentikan proses?", processTitle(p), "Hentikan", onDismiss = { confirmStop = null }, onConfirm = {
+            scope.launch {
+                vm.stopProcess(p).onSuccess { vm.toast("Dihentikan: ${processTitle(p)}") }
+                    .onFailure { vm.toast(it.message ?: "Gagal menghentikan") }
+                refresh++
+            }
+        })
     }
 }
 
-private data class QsTile(val title: String, val subtitle: String, val icon: ImageVector, val activeGroup: MenuGroup?,
-                          val onClick: () -> Unit)
+private data class QsTile(val title: String, val subtitle: String, val icon: ImageVector, val active: Boolean, val onClick: () -> Unit)
 
-/** Ubin panel cepat: aktif = warna penuh (warna kelompok / primary bila "Ikut tema"), nonaktif = surface2. */
+/** Ubin panel cepat. Aktif (tersambung, siap, berjalan) = wadah aksen; lainnya = permukaan biasa. */
 @Composable
 private fun QsTileView(t: QsTile, modifier: Modifier) {
     val cs = MaterialTheme.colorScheme
-    val group = t.activeGroup
-    val active = group != null
-    // Ubin aktif berwarna penuh: warna ikon kelompok (atau primary bila "Ikut tema"); nonaktif = surface2.
-    val bg = if (group != null) iconColors(group).fg else cs.surfaceContainerHigh
-    val fg = if (active) (if (bg.luminance() > 0.4f) Color(0xFF0F1115) else Color.White) else cs.onSurface
+    val fg = if (t.active) cs.onPrimaryContainer else cs.onSurface
     Row(
-        modifier.height(72.dp).clip(RoundedCornerShape(24.dp)).background(bg).clickable(onClick = t.onClick)
-            .padding(horizontal = 14.dp),
+        modifier.heightIn(min = 64.dp).clip(Kit.cardShape).background(if (t.active) cs.primaryContainer else cs.surfaceContainerHigh)
+            .clickable(role = Role.Button, onClick = t.onClick).padding(horizontal = 14.dp, vertical = Kit.s),
         verticalAlignment = Alignment.CenterVertically,
     ) {
-        Box(Modifier.size(36.dp).clip(CircleShape).background(if (active) fg.copy(alpha = 0.12f) else cs.surfaceContainerHighest),
-            contentAlignment = Alignment.Center) {
-            Icon(t.icon, null, tint = if (active) fg else cs.onSurfaceVariant, modifier = Modifier.size(20.dp))
-        }
-        Column(Modifier.padding(start = 10.dp)) {
+        Icon(t.icon, null, tint = if (t.active) fg else cs.onSurfaceVariant, modifier = Modifier.size(22.dp))
+        Column(Modifier.padding(start = Kit.m)) {
             Text(t.title, style = MaterialTheme.typography.labelLarge, fontWeight = FontWeight.SemiBold, color = fg,
                  maxLines = 1, overflow = TextOverflow.Ellipsis)
-            Text(t.subtitle, style = MaterialTheme.typography.labelSmall, color = fg.copy(alpha = 0.8f),
+            Text(t.subtitle, style = MaterialTheme.typography.bodySmall, color = if (t.active) fg else cs.onSurfaceVariant,
                  maxLines = 1, overflow = TextOverflow.Ellipsis)
         }
     }
