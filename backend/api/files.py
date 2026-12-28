@@ -1,10 +1,15 @@
 import time
 
-from fastapi import APIRouter, Depends, Query
+from fastapi import APIRouter, Depends, Query, Request
+from fastapi.responses import FileResponse, StreamingResponse
+from starlette.concurrency import run_in_threadpool
+from starlette.requests import ClientDisconnect
 
-from backend.dependencies import Services, current_user, project_dir, require, services
+from backend.core.exceptions import AppError
+from backend.dependencies import Services, client_ip, current_user, project_dir, require, services
 from backend.schemas.models import (FavoriteRequest, FileContent, FileCreate, FileEntry, FileMove, FileRename,
-                                    FileWrite, FormatRequest, GrepRequest, OkResponse, ReplaceRequest, RestoreRequest)
+                                    FileWrite, FormatRequest, GrepRequest, OkResponse, ReplaceRequest, RestoreRequest,
+                                    UploadResult)
 
 router = APIRouter(prefix="/files", tags=["files"])
 
@@ -105,6 +110,51 @@ async def format_code(body: FormatRequest, user: dict = Depends(require("write")
 @router.get("/format/status", summary="Formatter yang terpasang di server")
 def format_status(_: dict = Depends(current_user), svc: Services = Depends(services)):
     return svc.fmt.status()
+
+
+# ---------- unggah & unduh (HP <-> server) ----------
+@router.post("/upload", response_model=UploadResult, status_code=201,
+             summary="Unggah satu file: body permintaan = isi file mentah (bukan multipart/JSON)")
+async def upload(request: Request, project_id: str, name: str = Query(min_length=1, max_length=1024), path: str = "",
+                 conflict: str = "error", size: int | None = Query(None, ge=0),
+                 user: dict = Depends(require("write")), svc: Services = Depends(services)):
+    """``path`` = folder tujuan; ``conflict`` = error (409 ``file_exists``) | rename | overwrite (versi lama masuk
+    riwayat). ``size`` opsional untuk body chunked agar batas ukuran & disk diperiksa sebelum isi dikirim."""
+    root = project_dir(svc, project_id, user)
+    length = request.headers.get("content-length", "")
+    try:
+        res = await svc.transfer.upload(project_id, root, path, name, request.stream(), conflict=conflict, actor=user,
+                                        size=int(length) if length.isdigit() else size)
+    except ClientDisconnect:
+        raise AppError("Unggahan terputus sebelum selesai", code="upload_aborted")
+    svc.projects.touch(project_id)
+    svc.db.audit("file_upload", user=user, target=f"{project_id}:{res['path']}", ip=client_ip(request),
+                 detail={"size": res["size"], "conflict": conflict})
+    return res
+
+
+@router.get("/download", summary="Unduh satu file (biner utuh, mendukung Range)")
+def download(request: Request, project_id: str, path: str, user: dict = Depends(require("read")),
+             svc: Services = Depends(services)):
+    file, name = svc.transfer.file_for_download(project_dir(svc, project_id, user), path)
+    if request.headers.get("range", "bytes=0-").startswith("bytes=0-"):  # potongan lanjutan tidak dicatat berulang
+        svc.db.audit("file_download", user=user, target=f"{project_id}:{path}", ip=client_ip(request))
+    return FileResponse(file, filename=name, headers={"X-Content-Type-Options": "nosniff"})
+
+
+@router.get("/download-zip", summary="Unduh folder atau seluruh proyek (path kosong) sebagai ZIP")
+async def download_zip(request: Request, project_id: str, path: str = "", user: dict = Depends(require("read")),
+                       svc: Services = Depends(services)):
+    root = project_dir(svc, project_id, user)
+    base, plan = await run_in_threadpool(svc.transfer.zip_plan, root, path)
+    top = base.name  # akar proyek: folder bernama id proyek (selalu aman sebagai nama file)
+    svc.db.audit("file_download_zip", user=user, target=f"{project_id}:{path}", detail=plan, ip=client_ip(request))
+    return StreamingResponse(svc.transfer.zip_stream(base, top), media_type="application/zip", headers={
+        "Content-Disposition": FileResponse(base, filename=svc.transfer.zip_name(top)).headers["content-disposition"],
+        "X-Content-Type-Options": "nosniff",
+        # Ukuran ZIP belum diketahui (dibuat sambil dikirim): isi sebelum dikompres untuk perkiraan progres.
+        "X-Zip-Files": str(plan["files"]), "X-Zip-Content-Size": str(plan["size"]),
+    })
 
 
 @router.get("/history")

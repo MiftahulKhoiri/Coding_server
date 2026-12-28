@@ -435,6 +435,7 @@ Setelah mengubah file ini, jalankan `./scripts/restart.sh`.
 | `CS_TERMINAL_NETWORK` | `false` (file contoh: `true`) | internet di terminal |
 | `CS_API_DOCS` | `false` | buka `/docs`, `/redoc`, `/openapi.json` (tanpa login) |
 | `CS_WEB_PROXY_MAX_BODY_MB` | `25` | batas data yang diteruskan **Buka web** |
+| `CS_MAX_UPLOAD_MB` / `CS_MAX_ZIP_MB` | 200 / 1024 | batas satu file unggahan dari HP / isi satu ZIP unduhan |
 | `CS_HTTP_ALLOW_PRIVATE` | `false` | HTTP client boleh ke IP lokal (192.168.x.x) |
 | `CS_BACKUP_RETENTION` | 7 | jumlah backup harian yang disimpan |
 | `CS_AI_BASE_URL` / `CS_AI_MODEL` | – | koneksi AI awal (opsional, bisa diatur dari APK) |

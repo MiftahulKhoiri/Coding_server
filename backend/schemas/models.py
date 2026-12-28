@@ -146,6 +146,11 @@ class FileEntry(BaseModel):
     truncated: bool | None = None
 
 
+class UploadResult(FileEntry):
+    sha256: str
+    renamed: bool = False
+
+
 class FileContent(FileEntry):
     binary: bool
     content: str | None

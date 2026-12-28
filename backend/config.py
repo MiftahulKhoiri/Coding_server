@@ -187,6 +187,9 @@ class Settings:
     api_docs: bool = False
     # Batas body permintaan yang diteruskan proxy "Buka web" ke program pengguna (MB).
     web_proxy_max_body_mb: int = 25
+    # Transfer file HP <-> server: batas satu file unggahan & isi satu ZIP unduhan (MB, sebelum dikompres).
+    max_upload_mb: int = 200
+    max_zip_mb: int = 1024
 
     @property
     def sandbox_enabled(self) -> bool:
@@ -265,6 +268,7 @@ def build_settings(env: dict[str, str] | None = None) -> Settings:
         "rate_limit_api_per_minute",
         "agent_max_concurrent", "agent_max_steps", "agent_model_timeout", "agent_task_timeout",
         "install_timeout", "session_memory_limit_mb", "lsp_max_sessions", "web_proxy_max_body_mb",
+        "max_upload_mb", "max_zip_mb",
     ):
         val = g(name)
         if val and val.strip().lower() != "auto":

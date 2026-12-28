@@ -29,6 +29,7 @@ from backend.services.http_service import HttpService
 from backend.services.monitor_service import MonitorService
 from backend.services.project_service import ProjectService
 from backend.services.terminal_service import TerminalService
+from backend.services.transfer_service import TransferService
 from backend.services.runtime_service import RuntimeService
 from backend.services.debug_service import DebugService
 
@@ -46,6 +47,7 @@ class Services:
     auth: AuthService
     projects: ProjectService
     files: FileService
+    transfer: TransferService
     execution: ExecutionService
     terminal: TerminalService
     database: DatabaseService
@@ -73,7 +75,7 @@ def build_services(settings: Settings, registry: EngineRegistry) -> Services:
     holder: dict = {}
     svc = Services(
         settings=settings, db=db, registry=registry, auth=AuthService(settings, db),
-        projects=ProjectService(settings, db), files=files,
+        projects=ProjectService(settings, db), files=files, transfer=TransferService(settings, files),
         execution=ExecutionService(settings, db, registry), terminal=TerminalService(settings),
         database=DatabaseService(settings), git=GitService(settings, db), http=HttpService(settings, db),
         monitor=MonitorService(settings), backup=BackupService(settings), build=BuildService(settings),

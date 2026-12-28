@@ -213,10 +213,10 @@ class FileService:
                 pass
             self.db.execute("DELETE FROM file_history WHERE id=?", (r["id"],))
 
-    def write(self, project_id: str, root: Path, rel: str, content: str, *, actor: dict | None = None,
+    def write(self, project_id: str, root: Path, rel: str, content: str | bytes, *, actor: dict | None = None,
               actor_type: str = "user", expected_sha256: str | None = None, create_only: bool = False, note: str = "") -> dict:
         p = self.resolve(root, rel, allow_root=False)
-        data = content.encode("utf-8")
+        data = content if isinstance(content, bytes) else content.encode("utf-8")
         if len(data) > self.s.max_file_size_bytes:
             raise AppError("Konten terlalu besar", code="file_too_large")
         if p.is_symlink():
@@ -439,13 +439,17 @@ class FileService:
             "SELECT id, path, action, sha256, size, actor_id, actor_type, note, created_at FROM file_history "
             "WHERE project_id=? ORDER BY id DESC LIMIT ?", (project_id, limit))
 
-    def history_content(self, project_id: str, history_id: int) -> tuple[dict, str]:
+    def _history_bytes(self, project_id: str, history_id: int) -> tuple[dict, bytes]:
         row = self.db.one("SELECT * FROM file_history WHERE id=? AND project_id=?", (history_id, project_id))
         if not row or not row["snapshot"]:
             raise NotFound("Versi tidak ditemukan")
-        data = (self.s.history_dir / project_id / row["snapshot"]).read_bytes()
+        return row, (self.s.history_dir / project_id / row["snapshot"]).read_bytes()
+
+    def history_content(self, project_id: str, history_id: int) -> tuple[dict, str]:
+        row, data = self._history_bytes(project_id, history_id)
         return row, data.decode("utf-8", errors="replace")
 
     def restore(self, project_id: str, root: Path, history_id: int, actor: dict | None) -> dict:
-        row, content = self.history_content(project_id, history_id)
+        # Byte asli, bukan teks hasil decode: file biner (gambar, PDF) akan rusak bila dipulihkan sebagai teks.
+        row, content = self._history_bytes(project_id, history_id)
         return self.write(project_id, root, row["path"], content, actor=actor, note=f"restore dari versi #{history_id}")
