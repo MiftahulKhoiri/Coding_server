@@ -534,3 +534,4 @@ class AgentTaskCreate(BaseModel):
     title: str | None = Field(default=None, max_length=120)
     auto_apply: bool | None = None  # None = ikuti mode izin agent (Model AI → AI Agent)
     max_steps: int | None = Field(default=None, ge=3, le=500)  # None = pakai pengaturan (Model AI → AI Agent)
+    mode: str = "kode"  # 'kode' (tulis kode) atau 'analisis' (baca saja: laporan temuan, tanpa mengubah file)

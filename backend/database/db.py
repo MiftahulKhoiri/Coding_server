@@ -10,10 +10,15 @@ from contextlib import contextmanager
 from pathlib import Path
 from typing import Any, Iterator
 
-SCHEMA_VERSION = 3
+SCHEMA_VERSION = 4
 
 # Kolom tambahan (migrasi ringan, idempoten): tabel -> [(kolom, definisi)]
 MIGRATIONS: dict[str, list[tuple[str, str]]] = {
+    "agent_tasks": [
+        # Mode task agent: 'kode' (menulis/mengubah kode seperti biasa) atau 'analisis' (baca saja: riset
+        # proyek lalu hasilkan laporan terstruktur, tanpa mengubah file). DB lama default ke 'kode'.
+        ("mode", "TEXT NOT NULL DEFAULT 'kode'"),
+    ],
     "users": [
         ("display_name", "TEXT NOT NULL DEFAULT ''"),  # nama tampilan profil
         ("email", "TEXT NOT NULL DEFAULT ''"),
@@ -138,6 +143,7 @@ CREATE TABLE IF NOT EXISTS agent_tasks (
     id TEXT PRIMARY KEY,
     user_id INTEGER NOT NULL, project_id TEXT NOT NULL,
     title TEXT NOT NULL, description TEXT NOT NULL,
+    mode TEXT NOT NULL DEFAULT 'kode',
     status TEXT NOT NULL DEFAULT 'PENDING', stage TEXT NOT NULL DEFAULT 'PENDING',
     progress REAL NOT NULL DEFAULT 0, current_op TEXT NOT NULL DEFAULT '',
     connection_id TEXT, model TEXT,

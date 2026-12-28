@@ -22,7 +22,8 @@ def tools(user: dict = Depends(current_user), svc: Services = Depends(services))
 @router.post("/tasks", status_code=201, summary="Buat task agen (langsung masuk antrean)")
 async def create(body: AgentTaskCreate, user: dict = Depends(require("execute")), svc: Services = Depends(services)):
     project_dir(svc, body.project_id, user)
-    return svc.agent.create(user, body.project_id, body.description, body.title, body.auto_apply, body.max_steps)
+    return svc.agent.create(user, body.project_id, body.description, body.title, body.auto_apply, body.max_steps,
+                            body.mode)
 
 
 @router.get("/tasks")

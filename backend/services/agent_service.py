@@ -59,7 +59,8 @@ DIFF_REVIEW_CHARS = 12_000
 ACT_TEXT = 40_000          # karakter maks. teks model/kode/output yang dikirim ke layar Live aplikasi
 ACT_FILE = 120_000         # ukuran maks. isi file yang ditampilkan di editor Live
 FILE_TOOLS = {"write_file", "edit_file", "read_file"}
-ROLE_LABEL = {"planner": "Perencana", "executor": "Pelaksana", "reviewer": "Peninjau", "online": "Online"}
+ROLE_LABEL = {"planner": "Perencana", "executor": "Pelaksana", "reviewer": "Peninjau", "online": "Online",
+              "peneliti": "Peneliti"}
 ESC_LEVEL = {"planner": 1, "online": 2}
 # Instruksi peran dikirim sebagai pesan di AKHIR riwayat (bukan di system prompt) saat peran berganti, supaya
 # system prompt sama untuk semua peran dan prefix (cache prompt) tidak berubah saat Perencana↔Pelaksana↔Peninjau.
@@ -123,19 +124,44 @@ Tool yang tersedia untukmu:
 """
 
 
+ANALYSIS_SYSTEM_PROMPT = """Kamu AI Peneliti kode di CODING_SERVER. Tugasmu MEMAHAMI proyek, bukan mengubahnya.
+
+MODE ANALISIS = BACA SAJA. Kamu tidak punya tool untuk menulis/mengubah/menghapus file, menjalankan, atau menguji
+kode — jangan memintanya. Pahami proyek lewat project_info, list_dir, read_file, search, list_tests, git_status,
+git_diff, lalu susun temuan.
+
+Setiap balasan tepat satu blok ```json berisi {{"thought": "alasan singkat", "tool": "nama_tool", "args": {{...}}}}.
+Hanya SATU tool per balasan.
+
+Cara kerja:
+- Mulai dari project_info, lalu telusuri file penting (read_file/search) sampai kamu paham struktur & alurnya.
+- Kumpulkan temuan sambil membaca; JANGAN menebak tanpa membuka file. Sebut file + nomor baris yang nyata.
+- update_plan boleh dipakai untuk menata langkah penelusuran (opsional).
+- Bila sudah cukup paham, panggil finish_analysis dengan laporan 3 bagian:
+  1) architecture: struktur & alur proyek (modul utama, bagaimana bagian saling terhubung).
+  2) findings jenis "bug": tiap item sertakan file, line, severity (HIGH/MEDIUM/LOW), description, suggestion.
+  3) findings jenis "pengembangan": peluang pengembangan; sertakan description, suggestion, dan effort (perkiraan usaha).
+- Jangan mengarang temuan untuk memenuhi jumlah; laporkan apa adanya. Kalau ragu suatu hal bug, jelaskan di description.
+
+Tool yang tersedia untukmu:
+{tools}
+"""
+
+
 def _now() -> float:
     return time.time()
 
 
-def tools_text(ai_perms: set[str]) -> str:
+def tools_text(ai_perms: set[str], mode: str = "kode") -> str:
     def sig(t) -> str:
         return ", ".join(k + ("" if a.required else "?") + ": " + a.type for k, a in t.args.items())
 
-    return "\n".join(f"- {t.name}({sig(t)}): {t.description}" for t in agent_tools.available(ai_perms))
+    return "\n".join(f"- {t.name}({sig(t)}): {t.description}" for t in agent_tools.available(ai_perms, mode))
 
 
-def system_prompt(ai_perms: set[str]) -> str:
-    return SYSTEM_PROMPT.format(tools=tools_text(ai_perms))
+def system_prompt(ai_perms: set[str], mode: str = "kode") -> str:
+    base = ANALYSIS_SYSTEM_PROMPT if mode == "analisis" else SYSTEM_PROMPT
+    return base.format(tools=tools_text(ai_perms, mode))
 
 
 _STR_KEYS = ("thought", "path", "content", "search", "replace", "query", "id", "summary", "limitations",
@@ -627,7 +653,7 @@ class AgentService:
         self._notify(task_id)
 
     def public(self, row: dict, detail: bool = False) -> dict:
-        out = {k: row.get(k) for k in ("id", "user_id", "project_id", "title", "description", "status", "stage",
+        out = {k: row.get(k) for k in ("id", "user_id", "project_id", "title", "description", "mode", "status", "stage",
                                        "progress", "current_op", "connection_id", "model", "error", "max_steps",
                                        "steps_used", "created_at", "started_at", "updated_at", "finished_at",
                                        "last_activity")}
@@ -707,10 +733,15 @@ class AgentService:
         return "ya (risiko HIGH tetap butuh persetujuan)"
 
     def create(self, user: dict, project_id: str, description: str, title: str | None = None,
-               auto_apply: bool | None = False, max_steps: int | None = None) -> dict:
+               auto_apply: bool | None = False, max_steps: int | None = None, mode: str = "kode") -> dict:
         perms = intersect_for_ai(user["perms"])
         if "read" not in perms:
             raise Forbidden("Agen AI tidak punya hak baca untuk pengguna ini")
+        mode = (mode or "kode").strip().lower()
+        if mode not in ("kode", "analisis"):
+            raise AppError("Mode task harus 'kode' atau 'analisis'", code="bad_task_mode")
+        if mode == "analisis":  # baca saja: paksa tanpa auto-apply (tidak ada perubahan untuk diterapkan)
+            auto_apply = False
         if auto_apply is None:  # ikuti mode izin agent global
             auto_apply = (self.svc.ai.agent_models().get("approval_mode") != "manual"
                           and "write" in user["perms"])
@@ -728,10 +759,10 @@ class AgentService:
         tid = uuid.uuid4().hex[:12]
         now = _now()
         self.db.execute(
-            "INSERT INTO agent_tasks(id, user_id, project_id, title, description, status, stage, auto_apply, "
-            "max_steps, created_at, updated_at) VALUES(?,?,?,?,?,?,?,?,?,?,?)",
+            "INSERT INTO agent_tasks(id, user_id, project_id, title, description, mode, status, stage, auto_apply, "
+            "max_steps, created_at, updated_at) VALUES(?,?,?,?,?,?,?,?,?,?,?,?)",
             (tid, user["id"], project_id, (title or description.splitlines()[0])[:120], description[:20_000],
-             "PENDING", "PENDING", int(auto_apply), max(3, min(int(max_steps), self.s.agent_max_steps)), now, now),
+             mode, "PENDING", "PENDING", int(auto_apply), max(3, min(int(max_steps), self.s.agent_max_steps)), now, now),
         )
         self._event(tid, "status", {"status": "PENDING", "message": "Task dibuat"})
         self.db.audit("agent_task_create", user=user, target=tid, detail={"project_id": project_id})
@@ -886,12 +917,13 @@ class AgentService:
 
     # ---------- loop agen ----------
     def _messages(self, row: dict, ai_perms: set[str]) -> list[dict]:
+        mode = row.get("mode") or "kode"
         if row.get("checkpoint"):
             try:
                 msgs = json.loads(row["checkpoint"])["messages"]
                 if msgs and msgs[0].get("role") == "system":
                     # Aturan & daftar tool terbaru juga berlaku untuk task yang dilanjutkan dari checkpoint.
-                    msgs[0] = {"role": "system", "content": system_prompt(ai_perms)}
+                    msgs[0] = {"role": "system", "content": system_prompt(ai_perms, mode)}
                 return msgs
             except (ValueError, KeyError):
                 pass
@@ -899,7 +931,7 @@ class AgentService:
         user_msg = (f"Proyek: {proj['name']} (bahasa utama: {proj.get('language') or '-'})\n"
                     f"Auto-apply: {self._auto_apply_text(row)}\n"
                     f"Batas langkah: {row['max_steps']}\n\nTUGAS:\n{row['description']}")
-        return [{"role": "system", "content": system_prompt(ai_perms)},
+        return [{"role": "system", "content": system_prompt(ai_perms, mode)},
                 {"role": "user", "content": user_msg}]
 
     @staticmethod
@@ -1069,7 +1101,8 @@ class AgentService:
         """(connection_id, model) untuk peran; peran kosong turun ke peran lain lalu ke model aktif."""
         ai = self.svc.ai
         order = {"planner": ("planner", "executor"), "executor": ("executor",),
-                 "reviewer": ("reviewer", "planner", "executor"), "online": ("online",)}[role]
+                 "reviewer": ("reviewer", "planner", "executor"), "online": ("online",),
+                 "peneliti": ("planner", "executor")}[role]
         for r in order:
             t = ai.role_target(r)
             if t:
@@ -1101,6 +1134,8 @@ class AgentService:
     def _pick_role(task: dict) -> str:
         if task.get("_esc_left", 0) > 0 and task.get("_esc_role"):
             return task["_esc_role"]
+        if task.get("_mode") == "analisis":
+            return "peneliti"
         if task.get("_review_pending"):
             return "reviewer"
         if not task["_plan"]:
@@ -1427,6 +1462,10 @@ class AgentService:
         root = svc.projects.project_dir(row["project_id"])
         svc.projects.get(row["project_id"], user)  # akses proyek masih sah?
         ai_perms = intersect_for_ai(user["perms"])
+        if (row.get("mode") or "kode") == "analisis":
+            # Mode analisis = baca saja: batasi ke hak 'read' sehingga tool tulis/eksekusi tidak tersedia
+            # (gerbang ini di luar prompt — model tidak bisa mengubah kode walau mencoba).
+            ai_perms = ai_perms & {"read"}
         ck = json.loads(row["checkpoint"]) if row.get("checkpoint") else {}
         task = self._task_state(task_id, row, ck)
         messages = self._messages(row, ai_perms)
@@ -1561,8 +1600,8 @@ class AgentService:
         except ToolError as e:
             obs, ok = f"ERROR: {e}", False
         self._record_tool_result(st, name, act, targs, obs, ok, runs_before)
-        if name == "finish" and ok:
-            self._finish(task_id, task, st.steps_used, task.get("_finish") or {})
+        if name in ("finish", "finish_analysis") and ok:
+            self._finish(task_id, task, st.steps_used, task.get("_finish") or {}, analysis=task.get("_analysis"))
             return True
         return False
 
@@ -1591,6 +1630,7 @@ class AgentService:
         """Status kerja task dari baris DB + checkpoint (peran/eskalasi/peninjauan ikut checkpoint)."""
         ast = ck.get("agent_state") or {}
         return {"id": task_id, "project_id": row["project_id"], "auto_apply": bool(row["auto_apply"]),
+                "_mode": row.get("mode") or "kode",
                 "_plan": json.loads(row.get("plan") or "[]"), "_runs": ck.get("runs", []),
                 "_esc_role": ast.get("esc_role"), "_esc_left": int(ast.get("esc_left") or 0),
                 "_reviews": int(ast.get("reviews") or 0), "_review_pending": bool(ast.get("review_pending")),
@@ -1706,7 +1746,8 @@ class AgentService:
             total += len(chunk)
         return "\n\n".join(parts) if parts else None
 
-    def _finish(self, task_id: str, task: dict, steps_used: int, fin: dict, incomplete: str | None = None) -> None:
+    def _finish(self, task_id: str, task: dict, steps_used: int, fin: dict, incomplete: str | None = None,
+                analysis: dict | None = None) -> None:
         props = self.db.all("SELECT id, path, action, status, risk, additions, deletions FROM ai_proposals "
                             "WHERE task_id=? ORDER BY id", (task_id,))
         report = {
@@ -1714,6 +1755,9 @@ class AgentService:
             "ai_generated": {k: fin.get(k) for k in ("summary", "limitations", "remaining")},
             "note": "Bagian 'verified' dihitung server dari data nyata; 'ai_generated' adalah klaim model.",
         }
+        if analysis:
+            # Mode analisis: laporan temuan terstruktur (arsitektur + bug + pengembangan) dari model.
+            report["analysis"] = analysis
         if incomplete:
             report["incomplete"] = incomplete
         status = "FAILED" if incomplete else "COMPLETED"

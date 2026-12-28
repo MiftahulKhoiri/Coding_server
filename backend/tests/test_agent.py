@@ -840,3 +840,95 @@ def test_context_snapshot_marks_compacted_messages(client, auth, project, model,
     evs = [e for e in client.get(f"/api/v1/agent/tasks/{tid}/events", headers=auth).json()["events"]
            if e["kind"] == "context_compact"]
     assert evs and evs[0]["data"]["chars_after"] < evs[0]["data"]["chars_before"]
+
+
+# ---------------- mode analisis (baca saja: laporan temuan) ----------------
+def test_analysis_mode_reports_findings_and_is_read_only(client, auth, project, model):
+    w = lambda p, c: client.put("/api/v1/files/write", json={"project_id": project, "path": p, "content": c},
+                                headers=auth)
+    w("app.py", "def add(a, b):\n    return a - b\n")
+    SCRIPT.extend([
+        J("project_info"),
+        J("read_file", path="app.py"),
+        J("finish_analysis", architecture="Satu modul app.py berisi fungsi add.",
+          findings=[
+              {"kind": "bug", "file": "app.py", "line": 2, "severity": "high",
+               "description": "add mengurangi, bukan menjumlah", "suggestion": "ganti - jadi +"},
+              {"kind": "pengembangan", "file": "app.py",
+               "description": "tambah type hints", "suggestion": "def add(a: int, b: int) -> int", "effort": "kecil"},
+          ], summary="1 bug, 1 pengembangan"),
+    ])
+    tid = client.post("/api/v1/agent/tasks",
+                      json={"project_id": project, "description": "Analisis app.py", "mode": "analisis"},
+                      headers=auth).json()["id"]
+    t = wait_status(client, auth, tid, {"COMPLETED", "FAILED"}, timeout=60)
+    assert t["status"] == "COMPLETED", t
+    assert t["mode"] == "analisis"
+    an = t["report"]["analysis"]
+    assert an["architecture"].startswith("Satu modul")
+    assert len(an["findings"]) == 2
+    bug = next(f for f in an["findings"] if f["kind"] == "bug")
+    assert bug["file"] == "app.py" and bug["line"] == 2 and bug["severity"] == "HIGH"
+    assert any(f["kind"] == "pengembangan" and f["effort"] == "kecil" for f in an["findings"])
+    # baca saja: tidak ada proposal perubahan file & file tak berubah
+    assert t["report"]["verified"]["files_changed"] == []
+    assert client.get(f"/api/v1/agent/tasks/{tid}/proposals", headers=auth).json()["proposals"] == []
+    assert "a - b" in client.get("/api/v1/files/read", params={"project_id": project, "path": "app.py"},
+                                 headers=auth).json()["content"]
+    # system prompt mode analisis dikirim ke model (baca saja); write_file tidak ditawarkan, finish_analysis ya
+    sys = SEEN[0]["messages"][0]["content"]
+    assert "BACA SAJA" in sys and "write_file" not in sys and "finish_analysis" in sys
+
+
+def test_analysis_mode_rejects_write_tools(client, auth, project, model):
+    w = lambda p, c: client.put("/api/v1/files/write", json={"project_id": project, "path": p, "content": c},
+                                headers=auth)
+    w("app.py", "x = 1\n")
+    SCRIPT.extend([
+        J("write_file", path="app.py", content="x = 2\n"),  # harus ditolak: tidak tersedia di mode analisis
+        J("finish_analysis", architecture="app.py sepele", findings=[]),
+    ])
+    tid = client.post("/api/v1/agent/tasks",
+                      json={"project_id": project, "description": "coba ubah", "mode": "analisis"},
+                      headers=auth).json()["id"]
+    t = wait_status(client, auth, tid, {"COMPLETED", "FAILED"}, timeout=60)
+    assert t["status"] == "COMPLETED", t
+    obs = [e for e in client.get(f"/api/v1/agent/tasks/{tid}/events", headers=auth).json()["events"]
+           if e["kind"] == "observation" and e["data"]["tool"] == "write_file"]
+    assert obs and obs[0]["data"]["ok"] is False
+    # perubahan tidak pernah terjadi: tanpa proposal & file utuh
+    assert client.get(f"/api/v1/agent/tasks/{tid}/proposals", headers=auth).json()["proposals"] == []
+    assert client.get("/api/v1/files/read", params={"project_id": project, "path": "app.py"},
+                      headers=auth).json()["content"] == "x = 1\n"
+
+
+def test_analysis_mode_forces_no_auto_apply(client, auth, project, model):
+    # Mode analisis baca saja: auto_apply dipaksa mati walau diminta True.
+    tid = client.post("/api/v1/agent/tasks",
+                      json={"project_id": project, "description": "x", "mode": "analisis", "auto_apply": True},
+                      headers=auth).json()["id"]
+    assert client.get(f"/api/v1/agent/tasks/{tid}", headers=auth).json()["auto_apply"] is False
+
+
+def test_analysis_mode_rejects_bad_mode(client, auth, project, model):
+    r = client.post("/api/v1/agent/tasks",
+                    json={"project_id": project, "description": "x", "mode": "ngawur"}, headers=auth)
+    assert r.status_code >= 400
+
+
+def test_analysis_finding_normalizer_unit():
+    from backend.services.agent_tools import _norm_finding, available
+    f = _norm_finding({"jenis": "dev", "berkas": "a.py", "baris": "10", "deskripsi": "x", "usulan": "y",
+                       "usaha": "sedang"}, 1)
+    assert f["kind"] == "pengembangan" and f["file"] == "a.py" and f["line"] == 10 and f["effort"] == "sedang"
+    b = _norm_finding({"file": "b.py", "description": "bug", "severity": "low"}, 2)
+    assert b["kind"] == "bug" and b["severity"] == "LOW" and b["line"] is None
+    with pytest.raises(ToolError):
+        _norm_finding({"file": "c.py"}, 3)  # tanpa description
+    # mode analisis hanya menawarkan tool baca + finish_analysis (tanpa write/edit/run/finish biasa)
+    names = {t.name for t in available({"read"}, "analisis")}
+    assert "finish_analysis" in names and "read_file" in names and "project_info" in names
+    assert not (names & {"write_file", "edit_file", "delete_file", "run_file", "run_tests", "build_file", "finish"})
+    # mode kode: sebaliknya (finish biasa ada, finish_analysis tidak)
+    kode = {t.name for t in available({"read", "write", "execute", "build"}, "kode")}
+    assert "finish" in kode and "finish_analysis" not in kode and "write_file" in kode

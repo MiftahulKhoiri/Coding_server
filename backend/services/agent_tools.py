@@ -46,6 +46,8 @@ class Tool:
     args: dict[str, Arg] = field(default_factory=dict)
     timeout: float = 60.0
     handler: Callable[["ToolContext", dict], Awaitable[str]] | None = None
+    # Mode task tempat tool ini tersedia: 'kode' (tulis kode) dan/atau 'analisis' (baca saja).
+    modes: tuple[str, ...] = ("kode", "analisis")
 
     def schema(self) -> dict:
         return {"name": self.name, "description": self.description, "permission": self.perm,
@@ -474,6 +476,54 @@ async def _finish(ctx: ToolContext, a: dict) -> str:
     return "Selesai."
 
 
+# ---------------- mode analisis (baca saja: laporan temuan) ----------------
+MAX_FINDINGS = 50
+FINDING_KINDS = ("bug", "pengembangan")
+
+
+def _norm_finding(f: Any, i: int) -> dict:
+    """Satu temuan analisis dari model. Toleran nama kunci Inggris/Indonesia; nilai dipangkas & divalidasi."""
+    if not isinstance(f, dict):
+        raise ToolError("Setiap temuan harus objek JSON {kind, file, description, suggestion, ...}")
+
+    def pick(*keys: str) -> str:
+        for k in keys:
+            v = f.get(k)
+            if v not in (None, ""):
+                return str(v)
+        return ""
+
+    kind = pick("kind", "jenis", "type").lower()
+    kind = "pengembangan" if kind.startswith(("peng", "dev", "enh", "feat")) else "bug"
+    line_raw = pick("line", "baris")
+    line = int(line_raw) if line_raw.strip().lstrip("-").isdigit() else None
+    desc = pick("description", "deskripsi", "detail")
+    if not desc:
+        raise ToolError(f"Temuan #{i} tanpa 'description'")
+    sev = pick("severity", "keparahan").upper()[:8] or ("MEDIUM" if kind == "bug" else "")
+    return {"id": i, "kind": kind, "file": pick("file", "path", "berkas")[:400], "line": line,
+            "title": pick("title", "judul")[:200], "severity": sev,
+            "description": desc[:3000], "suggestion": pick("suggestion", "usulan", "fix", "perbaikan")[:3000],
+            "effort": pick("effort", "usaha", "dampak", "impact")[:200]}
+
+
+async def _finish_analysis(ctx: ToolContext, a: dict) -> str:
+    """Akhiri task mode analisis dengan laporan terstruktur 3 bagian. TIDAK mengubah file (mode baca saja)."""
+    raw = a.get("findings") or a.get("temuan") or []
+    if not isinstance(raw, list):
+        raise ToolError("'findings' harus array temuan")
+    findings = [_norm_finding(f, i) for i, f in enumerate(raw[:MAX_FINDINGS], 1)]
+    arch = str(a.get("architecture") or a.get("arsitektur") or "").strip()
+    if not arch:
+        raise ToolError("Bagian 'architecture' (arsitektur & alur proyek) wajib diisi")
+    ctx.task["_analysis"] = {"architecture": arch[:12000], "findings": findings,
+                             "summary": str(a.get("summary") or "")[:3000]}
+    # Agar jalur laporan yang sudah ada tetap jalan (ringkasan klaim model).
+    ctx.task["_finish"] = {"summary": a.get("summary"), "limitations": a.get("limitations"), "remaining": None}
+    bugs = sum(1 for f in findings if f["kind"] == "bug")
+    return f"Analisis selesai: {len(findings)} temuan ({bugs} bug, {len(findings) - bugs} pengembangan)."
+
+
 TOOLS: dict[str, Tool] = {t.name: t for t in [
     Tool("project_info", "Ringkasan proyek: bahasa, file build, perintah uji, repo git.", "read", "INSPECTING",
          handler=_project_info),
@@ -516,20 +566,31 @@ TOOLS: dict[str, Tool] = {t.name: t for t in [
     Tool("git_diff", "Diff git (perubahan yang sudah diterapkan).", "read", "REVIEWING",
          {"path": Arg("string")}, handler=_git_diff),
     Tool("finish", "Akhiri task dengan ringkasan, keterbatasan, dan sisa pekerjaan.", "read", "REVIEWING",
-         {"summary": Arg("string", True), "limitations": Arg("string"), "remaining": Arg("string")}, handler=_finish),
+         {"summary": Arg("string", True), "limitations": Arg("string"), "remaining": Arg("string")}, handler=_finish,
+         modes=("kode",)),
+    Tool("finish_analysis", "Akhiri task ANALISIS dengan laporan: architecture (arsitektur & alur), findings "
+         "(array temuan; tiap temuan: kind=bug|pengembangan, file, line?, severity/effort, description, suggestion). "
+         "Mode analisis TIDAK mengubah file — ini satu-satunya cara menyelesaikan task analisis.", "read", "REVIEWING",
+         {"architecture": Arg("string", True), "findings": Arg("array", True), "summary": Arg("string"),
+          "limitations": Arg("string")}, handler=_finish_analysis, modes=("analisis",)),
 ]}
 
 
-def available(ai_perms: set[str]) -> list[Tool]:
-    return [t for t in TOOLS.values() if t.perm in ai_perms]
+def available(ai_perms: set[str], mode: str = "kode") -> list[Tool]:
+    return [t for t in TOOLS.values() if t.perm in ai_perms and mode in t.modes]
 
 
 async def call(ctx: ToolContext, name: str, args: Any) -> str:
+    mode = ctx.task.get("_mode") or "kode"
     tool = TOOLS.get(name)
     if tool is None:
-        raise ToolError(f"Tool '{name}' tidak ada. Tool tersedia: {', '.join(t.name for t in available(ctx.ai_perms))}")
+        raise ToolError(f"Tool '{name}' tidak ada. Tool tersedia: "
+                        f"{', '.join(t.name for t in available(ctx.ai_perms, mode))}")
     if tool.perm not in ctx.ai_perms:
         raise ToolError(f"Tool '{name}' butuh izin '{tool.perm}' yang tidak dimiliki agen untuk pengguna ini")
+    if mode not in tool.modes:
+        raise ToolError(f"Tool '{name}' tidak tersedia di mode '{mode}'. "
+                        f"Tool tersedia: {', '.join(t.name for t in available(ctx.ai_perms, mode))}")
     clean = tool.validate(args)
     try:
         return await asyncio.wait_for(tool.handler(ctx, clean), tool.timeout)
