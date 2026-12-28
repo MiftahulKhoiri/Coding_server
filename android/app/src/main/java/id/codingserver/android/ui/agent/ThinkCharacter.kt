@@ -138,7 +138,7 @@ internal class RobotRig(private val seed: Int) {
         val a = (lean.x * 1.5f) * RAD
         val len = -BULB_REST - 48f
         antX.step(x + sin(lean.x * RAD) * 88f + sin(a) * len, dt)
-        antY.step(y + 40f - cos(lean.x * RAD) * 88f - cos(a) * len + 9f * life.drowsy, dt)
+        antY.step(y + 40f - cos(lean.x * RAD) * (88f + 102f * squash.x) - cos(a) * len + 9f * life.drowsy, dt)
         if (life.pulse > 0.3f) antX.v += 260f * dt * lifeNoise(t * 9f, seed + 53) * life.pulse
         val aha = life.aha
         open.step(0.94f + 0.05f * life.breath + 0.3f * aha - life.drowsy * (0.58f + 0.3f * nod), dt)
@@ -201,7 +201,8 @@ internal class RobotRig(private val seed: Int) {
 
     private fun DrawScope.drawAntenna(life: ThinkLife, skin: RobotSkin) {
         val a = lean.x * RAD
-        val bx = x + sin(a) * 88f; val by = y + 40f - cos(a) * 88f + 4f
+        val reach = 84f + 102f * squash.x                    // pangkal ikut puncak kepala saat badan memipih/meregang
+        val bx = x + sin(a) * reach; val by = y + 40f - cos(a) * reach
         stemPath.rewind()
         stemPath.moveTo(bx, by)
         stemPath.quadraticTo(bx + (bulbX - bx) * 0.15f, by + (bulbY - by) * 0.65f, bulbX, bulbY)
