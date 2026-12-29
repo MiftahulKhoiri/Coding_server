@@ -1,5 +1,21 @@
 # Changelog
 
+## 1.31.0 — 2026-12-29
+AI Agent dapat **mode Analisis** (baca saja): backend. **Server perlu diperbarui** (migrasi DB kecil: kolom
+`agent_tasks.mode`, SCHEMA_VERSION 4). Belum ada perubahan tampilan APK — layar hasil Analisis menyusul setelah
+redesign tampilan tahap 2.
+
+### Mode Analisis (riset kode, tanpa mengubah file)
+- Task agent kini punya **mode**: `kode` (seperti biasa) atau `analisis` (baca saja). `AgentTaskCreate.mode`
+  diteruskan ke pembuatan task; `analisis` memaksa auto-apply mati.
+- **Gerbang baca-saja**: di mode analisis hak agent dibatasi `read` saja sehingga tool tulis/eksekusi tidak tersedia
+  (gerbang di luar prompt — model tidak bisa mengubah kode walau mencoba). Tool difilter per-mode.
+- Agent memakai peran & prompt sistem **Peneliti**, lalu menghasilkan laporan terstruktur lewat `finish_analysis`:
+  `report.analysis = {architecture, findings[], summary}`. Tiap temuan: `kind` (bug|pengembangan), `file`, `line`,
+  `severity`/`effort`, `description`, `suggestion`.
+- Diuji dengan model lokal nyata (Qwen2.5-Coder-7B di llama-server Pi 5): alur baca-saja → `finish_analysis` berjalan,
+  tanpa proposal perubahan file.
+
 ## 1.30.0 — 2026-12-29
 Tiga perbaikan besar aplikasi digabung: transfer file HP↔server, tata ulang tampilan tahap 1, dan animasi berpikir baru.
 **Server perlu diperbarui** (endpoint transfer file baru di backend). Aplikasi juga perlu diperbarui.
